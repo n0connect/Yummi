@@ -114,7 +114,7 @@ internal/
 ```
 
 ### Chat -> Single Command:
-`conductor.ChatWithHistory()` returns `suggest_command` proposals -> `POST /chat/approve` -> `execution.Store.Enqueue()` -> `executor` (`scope.ExtractTargets` -> hostname policy + DNS -> gateway egress verdict for every target -> temporary rules only after every target is allowed -> `sandbox.Bridge.Exec`) -> `execution.status` events.
+`conductor.ChatWithHistory()` returns `suggest_command` proposals -> `POST /chat/approve` -> `execution.Store.Enqueue()` -> `executor` (`scope.ExtractTargets` -> hostname policy + DNS -> gateway egress verdict for every address of every target -> `sandbox.Bridge.Exec`) -> `execution.status` events.
 
 ---
 

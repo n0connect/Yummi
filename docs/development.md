@@ -2,7 +2,7 @@
 
 # Development
 
-This page assumes you've already completed [Installation](installation.md) - a working Go >= 1.27.2 toolchain with a C compiler, Rust/Cargo, and Node 22. It covers the fast, granular workflows for iterating on one piece of Yummi without rebuilding everything.
+This page assumes you've already completed [Installation](installation.md) - a working Go >= 1.27.5 toolchain with a C compiler, Rust/Cargo, and Node 22. It covers the fast, granular workflows for iterating on one piece of Yummi without rebuilding everything.
 
 ## Table of contents
 

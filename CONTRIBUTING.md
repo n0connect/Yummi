@@ -66,7 +66,7 @@ make start     # build missing images + run; UI at http://localhost:3000
 make start BUILD=1 # rebuild all five images after source/config changes
 ```
 
-Native development needs Go 1.27.2 (all three modules), a C compiler for
+Native development needs Go 1.27.5 (all three modules), a C compiler for
 orchestrator cgo, Rust/Cargo, and Node 22. Container startup alone needs
 a running Linux container engine with Compose, Make/Bash, curl, and the
 selected model backend. Several legacy scripts and the CLI still hardcode

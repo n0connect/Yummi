@@ -183,7 +183,7 @@ internal; the separate UI-only normal ingress bridge makes loopback publishing
 work without placing sandbox or broker on ingress.
 
 `block_all` denies gateway-forwarded sandbox egress, including DNS and established
-connections. The other modes retain an explicit gateway-routed UDP/53 resolution
+connections. The other modes retain an explicit gateway-routed UDP/53 (configured resolvers only)
 exception after destination blocks. Every forwarded sandbox packet rechecks current
 scope. In rules-only/ask mode, expiry/removal also blocks established flows that
 depended on that approval and have no other matching allow. `allow_all` does not
@@ -209,15 +209,14 @@ Operator / UI                Orchestrator                    Gateway Daemon     
       |-- 4. POST /chat/approve -->|                               |                            |
       |                            |-- 5. CheckHostname / Scope -->|                            |
       |                            |<-- 6. Verdict: "allow" -------|                            |
-      |                            |-- 7. AddTemporaryRule* ------->| (Opens nftables rule)      |
-      |                            |                               |                            |
-      |                            |-- 8. docker exec (proxied) ------------------------------->|
+      |                            |                               | (Already open in nftables) |
+      |                            |-- 7. docker exec (proxied) ------------------------------->|
       |                            |      "nmap -sV 10.0.0.5"      |                            | (Executes command)
-      |                            |<-- 9. Command Output (Stdout/Stderr) ----------------------|
-      |<-- 10. WS /ws/events ------|                               |                            |
+      |                            |<-- 8. Command Output (Stdout/Stderr) ----------------------|
+      |<-- 9. WS /ws/events -------|                               |                            |
 ```
 
-*Temporary rules are opened as needed by the executor; `allow_all` needs no temporary authorization. A blocked verdict fails execution; `needs_approval` holds the record for operator egress approval, then requeues it after authorization.
+The executor asks about every address of the target and opens nothing: `allow` means that the packet filter already lets it through. A blocked verdict fails the execution. `needs_approval` holds it for the operator; approval opens a one-hour rule for the held addresses and requeues it. That hour starts with the approval and is not extended by use.
 
 ### Autonomous Agent Task Execution <a id="flow-agentic-task"></a>
 

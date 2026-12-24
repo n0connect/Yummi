@@ -10,7 +10,7 @@
   <a href="https://github.com/n0connect/yummi/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/n0connect/yummi/actions/workflows/ci.yml/badge.svg?branch=main" /></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache%202.0-brightgreen?style=flat-square" /></a>
   <a href="CHANGELOG.md"><img alt="Version" src="https://img.shields.io/badge/version-v1.1.1b-brightgreen?style=flat-square" /></a>
-  <a href="docs/installation.md"><img alt="Go" src="https://img.shields.io/badge/Go-1.27.2%2B-00ADD8?style=flat-square" /></a>
+  <a href="docs/installation.md"><img alt="Go" src="https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat-square" /></a>
   <a href="gateway/Cargo.toml"><img alt="Rust" src="https://img.shields.io/badge/Rust-stable-DEA584?style=flat-square" /></a>
   <a href="ui/package.json"><img alt="React" src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square" /></a>
 </p>
@@ -39,7 +39,7 @@ Yummi translates natural language into security workflows with recorded tool evi
 
 ### Security Boundary & Traffic Governance
 - **Fail-Closed Rust Gateway** — Packet filtering is enforced by an independent Rust daemon (`yummi-gateway`) via Linux kernel `nftables` rules. Startup installs `block_all`. If the daemon terminates, its last installed rules persist; a crash does not automatically replace a previously allowed mode with lockdown. The AI agent never manages firewall rules.
-- **Runtime 4-Way Egress Mode** — Operator controls egress on the fly: `block_all` (drops gateway-forwarded sandbox egress, including DNS and established flows), `block_all_except_rules` (strict scope, permits only explicitly authorized targets and active temporary rules), `allow_all` (blanket external connectivity for public destinations), or `ask_every_time` (destination-by-destination interactive operator approval). Resets to `block_all` on daemon restart.
+- **Runtime 4-Way Egress Mode** — Operator controls egress on the fly: `block_all` (drops gateway-forwarded sandbox egress, including DNS and established flows), `block_all_except_rules` (strict scope, permits only explicitly authorized targets, active temporary rules and DNS to the configured resolvers), `allow_all` (blanket external connectivity for public destinations), or `ask_every_time` (destination-by-destination interactive operator approval). Resets to `block_all` on daemon restart.
 - **Tamper-Evident Audit Chain** — Gateway policy decisions and rule/mode changes are hash-chained using SHA-256 in a local SQLite WAL journal.
 
 ### Offensive Arsenal & Pwnbox Environment
@@ -115,6 +115,7 @@ Comprehensive guides and technical references live in the [`docs/`](docs/) direc
 - **[Agent Internals](docs/agent/overview.md)** — Graph state machine, Eino ADK, memory store, and verification oracles
 - **[Skills & Sub-Agents](docs/agent/skills-and-subagents.md)** — Built-in playbooks and specialist sub-agents
 - **[API Reference](docs/api-reference.md)** — Registered REST endpoints, request examples and WebSocket envelopes
+- **[Errors and Logging](docs/errors-and-logging.md)** — Error codes, the log modules and where to look a code up
 - **[Development](docs/development.md)** — Multi-module Go workflow, Rust builds, and test harnesses
 
 ---

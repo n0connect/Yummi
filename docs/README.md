@@ -15,6 +15,7 @@ docs/
   usage-guide.md            Web UI operation (8 tabs), approval workflows, CLI commands
   development.md            Build targets, multi-module testing, development harnesses
   api-reference.md          REST API endpoints and WebSocket event specifications
+  errors-and-logging.md     Error codes, the log module of each program, adding a code
 
   agent/                    Agent design and execution behavior
     overview.md             Agent architecture: graph state machine vs. Eino ADK vs. Brain

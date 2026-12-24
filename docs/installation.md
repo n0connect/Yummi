@@ -19,10 +19,10 @@ For native development and the broader Make targets:
 
 | Tool | Checked-in requirement or use |
 |---|---|
-| Go | All three `go.mod` files declare **1.27.2**. |
+| Go | All three `go.mod` files declare **1.27.5**. |
 | C compiler | Native orchestrator builds need SQLite cgo bindings. |
 | Rust/Cargo | Stable toolchain for the Edition 2021 gateway crate; the container builder uses Rust 1.86. |
-| Node.js/npm | Node 22 matches `ui/Dockerfile`; CI uses Node 20. |
+| Node.js/npm | Node 22.22.2 or newer, as in `ui/Dockerfile` and CI. |
 | Python 3 | Archived QC checks (`make _test-qc`). |
 | uv | Optional `brain/` installation and tests; see [brain README](../brain/README.md). |
 | golangci-lint | `make lint`. |
@@ -35,11 +35,11 @@ The orchestrator uses `github.com/mattn/go-sqlite3`. Native builds require `CGO_
 
 ### Go version <a id="go-version-skew"></a>
 
-Check `go version` against `go.mod`, `orchestrator/go.mod`, and `sandbox-mcp/go.mod`. Go may download the required toolchain when `GOTOOLCHAIN=auto`; an older installed binary alone is no guarantee that offline builds work. The Go container builders use `golang:1.27.2-bookworm`.
+Check `go version` against `go.mod`, `orchestrator/go.mod`, and `sandbox-mcp/go.mod`. Go may download the required toolchain when `GOTOOLCHAIN=auto`; an older installed binary alone is no guarantee that offline builds work. The Go container builders use `golang:1.27.5-bookworm`.
 
 ### Node version <a id="node-version"></a>
 
-Use Node 22 to match the UI container build. The UI package does not declare a separate `engines` minimum. For native UI work, run `cd ui && npm ci` before starting Vite.
+Use Node 22 to match the UI container build. The minimum is declared as `engines` in `ui/package.json`. For native UI work, run `cd ui && npm ci` before starting Vite.
 
 ## Platform support <a id="platform-support"></a>
 
@@ -86,7 +86,7 @@ The install script uses `YUMMI_HOME` (default `~/.yummi`) for local files. Compo
 
 Use a Linux container VM. OrbStack is the engine that resolved the project's recorded Docker Desktop forwarding problem; see the caveats above. Start the engine yourself before `make start` and confirm `docker info` succeeds. Then use the Linux clone/config/start steps.
 
-For native builds, install Xcode Command Line Tools, Go 1.27.2 or a compatible auto-downloading toolchain, Rust/Cargo, and Node 22. Host architecture and available upstream image layers determine whether a build runs natively or needs emulation; no cross-platform success is implied by a macOS build.
+For native builds, install Xcode Command Line Tools, Go 1.27.5 or a compatible auto-downloading toolchain, Rust/Cargo, and Node 22. Host architecture and available upstream image layers determine whether a build runs natively or needs emulation; no cross-platform success is implied by a macOS build.
 
 ## Windows / WSL2 <a id="windows"></a>
 
@@ -188,12 +188,12 @@ curl -fsS http://127.0.0.1:9080/api/v1/system/status
 curl -fsS http://127.0.0.1:9080/api/v1/gateway/egress-mode
 ```
 
-`make doctor` first runs `./bin/yummi --doctor`; **any failure**, including a missing binary, invokes `scripts/doctor.sh`. The CLI checks Docker/Compose, daemon, architecture, and local state directories. The fallback script adds model checks and a live forwarding canary: when the stack is reachable, it temporarily switches egress to `allow`, adds a temporary `1.1.1.1/32` rule, and runs sandbox curl, then attempts to remove the rule and restore the prior mode. It is therefore a state-changing diagnostic, and restoration is best-effort. Neither result alone proves the full security boundary. Explicit disposable checks are available with `make test-security-boundaries`; see [Development](development.md).
+`make doctor` first runs `./bin/yummi --doctor`; **any failure**, including a missing binary, invokes `scripts/doctor.sh`. The CLI checks Docker/Compose, daemon, architecture, and local state directories. The fallback script adds model checks and a live forwarding canary: when the stack is reachable, it switches to `block_all_except_rules`, adds a 30-second rule for `1.1.1.1/32` and runs curl in the sandbox. It removes the rule and restores the prior mode on every way out, Ctrl-C included, and fails if the mode could not be restored. It is therefore a state-changing diagnostic. Neither result alone proves the full security boundary. Explicit disposable checks are available with `make test-security-boundaries`; see [Development](development.md).
 
 ## Troubleshooting <a id="troubleshooting"></a>
 
 - **Old behavior after edits:** use `make start BUILD=1`; existing images are otherwise reused.
-- **Go version error:** all three modules require Go 1.27.2; check toolchain availability.
+- **Go version error:** all three modules require Go 1.27.5; check toolchain availability.
 - **Missing C compiler:** install host build tools for native orchestrator cgo builds.
 - **Ollama unavailable:** verify its daemon, selected model, and container-reachable listener. For native API development, set `YUMMI_OLLAMA_URL` explicitly; its native default is empty. An endpoint override replaces the model backend instead.
 - **External commands blocked:** inspect GATEWAY mode and scope. `block_all` denies forwarded egress including DNS even when allow rules exist, and returns on every gateway restart.

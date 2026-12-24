@@ -69,13 +69,13 @@ The orchestrator communicates with gateway over a Unix domain socket (`/run/yumm
 
 | Method | Purpose |
 |---|---|
-| `check_scope` | Check an IP target (or apply mode-only semantics to an unresolved name) and return a verdict (`allow` / `block` / `needs_approval`). |
+| `check_scope` | Check an IP target (or apply mode-only semantics to an unresolved name; an optional `purpose` records an allowed check in the audit chain) and return a verdict (`allow` / `block` / `needs_approval`). |
 | `check_hostname` | Name-level verdict (`allow` / `block` / `neutral`) against configured hostname patterns. |
 | `get_hostname_policy` | Configured plus runtime hostname allow/block patterns. |
 | `add_hostname_rule` / `remove_hostname_rule` | Edit hostname patterns in memory; resets on restart. |
 | `get_status` | Security level, rules-active status, uptime. |
 | `ping` | Liveness heartbeat. |
-| `add_temporary_rule` | Add an agent-sourced TTL allow rule (`{network, ttl_secs, description?}`). |
+| `add_temporary_rule` | Open a destination an operator approved for a held execution (`{network, ttl_secs, description?}`). |
 | `add_manual_rule` | Add an operator-sourced TTL allow rule (`{network, ttl_secs, reason}`). |
 | `remove_rule` | Drop a rule by ID. |
 | `list_rules` | Active rules (tagged by `source: config|agent|manual`). |
@@ -94,7 +94,7 @@ The gateway enforces a 4-way master switch over the `nftables` FORWARD chain:
 - **`ask_every_time`** (`ask`): Prompts the operator for interactive authorization on each new destination IP/hostname.
 
 Egress mode resets to **`block_all`** on every gateway daemon restart (fail-closed by design).
-UDP/53 DNS resolution is an explicit exception in the three other modes, after
+UDP/53 to the resolvers in `network.dns_resolvers` is an explicit exception in the three other modes, after
 configured destination blocks. Every forwarded sandbox-sourced packet rechecks
 current scope. In rules-only/ask mode, approval expiry/removal blocks established
 flows that depended on that approval and have no other matching allow; `allow_all`

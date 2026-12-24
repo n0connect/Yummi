@@ -36,11 +36,14 @@ Routes are defined in [routes.go](../orchestrator/internal/api/routes.go). Opera
   ```json
   {
     "type": "about:blank",
-    "title": "Invalid session ID format",
-    "status": 400,
-    "detail": "Session IDs must match ^[a-zA-Z0-9-]{1,64}$"
+    "title": "The rule could not be added.",
+    "status": 502,
+    "code": "OR-GTW-009",
+    "detail": "connect to gateway",
+    "cause": { "code": "OR-GTW-001", "title": "The gateway cannot be reached. Check that its container is running." }
   }
   ```
+  Go by `code`: it is stable, `title` and `detail` are English text for people. `detail` and `cause` are optional; `cause` is the failure behind this one. Technical detail is in the LOGS tab under the same code. See [Errors and Logging](errors-and-logging.md).
 - **Validation**: Path variables `{sessionID}`, `{id}` are strictly validated before store access.
 - **CORS & Origin Security**: Restricted strictly to loopback origins (`localhost`, `127.0.0.1`, `::1`).
 

@@ -82,7 +82,8 @@ Operators control external egress via a 4-way master switch (`EgressMode`):
 | **`ask_every_time`** | `ask_every_time`, `ask` | Holds new destination requests in `awaiting_egress_approval` until interactive operator confirmation. | Controlled testing requiring per-target visibility and manual sign-off. |
 
 > [!IMPORTANT]
-> UDP/53 remains a gateway-routed resolution exception in the other modes, after
+> UDP/53 to the resolvers in `network.dns_resolvers` (default `1.1.1.1` and
+> `1.0.0.1`) remains a gateway-routed exception in the other modes, after
 > configured destination blocks. It is not an exception in `block_all`. Forwarded
 > sandbox packets recheck current scope. In rules-only/ask mode, expiry/removal
 > revokes established flows that depended on that approval and have no other
@@ -190,7 +191,7 @@ When single-command execution output triggers a threat pattern, status moves to 
 
 `allow_all` policy verdicts bypass configured IP block evaluation after the address floor, while the kernel still applies configured block CIDRs. A reported API `allow` therefore does not guarantee packet reachability.
 
-Gateway IPC scope checks, hostname decisions, rule changes, and egress-mode changes attempt to append events to SQLite in WAL mode (`gateway/src/audit/`). Observer socket diagnostics may add records too. This is not a complete packet capture: forwarded packets do not create an audit row for every connection or packet, and audit-write failures are logged without necessarily rolling back a successful policy change.
+Gateway IPC scope checks (refused and held ones always, allowed ones when a command is about to run), hostname decisions, rule changes, and egress-mode changes attempt to append events to SQLite in WAL mode (`gateway/src/audit/`). Observer socket diagnostics may add records too. This is not a complete packet capture: forwarded packets do not create an audit row for every connection or packet, and audit-write failures are logged without necessarily rolling back a successful policy change.
 
 The chain hashes timestamp, source IP, destination IP, decision, reason, and previous hash (not every database column):
 

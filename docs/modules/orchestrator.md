@@ -19,8 +19,10 @@ This page maps `orchestrator/` packages by **architectural boundary** — what e
 
 ## Entry Point <a id="entry-point"></a>
 
-`cmd/orchestrator/main.go` wires the operator router and the separate read-only
-sandbox policy listener. Compose publishes neither listener directly: host
+`cmd/orchestrator` wires the packages together: `services.go` (storage,
+gateway, sandbox), `models.go` (which model serves what), `agent.go` (graph or
+Eino backend) and `server.go` (the operator router and the separate read-only
+sandbox policy listener). Compose publishes neither listener directly: host
 loopback ports 3000/9080 go through UI nginx on the UI-only ingress bridge.
 The main API uses exact socket-peer authorization on internal control;
 `172.20.0.3:9081` exposes policy checks without operator routes. See
@@ -36,6 +38,7 @@ instantiated explicitly without reflection or magic containers.
 | **`internal/agent`** | Defines `TaskRunner` lifecycle interface, graph state machine (`graph.go`), tag protocol (`protocol.go`), gates (`gate.go`), output-based verification heuristics (`oracle.go`), and delegation (`node_handoff.go`). | Command execution mechanics (`exec.go` strictly enqueues). |
 | **`internal/agent/eino`** | Alternate `TaskRunner` implementation using CloudWeGo Eino ADK for native tool-calling on larger models. Discovers sandbox MCP tools (typed/cataloged wrappers, recon utilities, tmux terminals, browser automation, and research), and reuses `Execer`, `Verify`, `Gate`, `threatscan`, and `conductor.Validator`. | Process execution mechanics (uses orchestrator executor). |
 | **`internal/api`** | REST routes, WebSocket bridges (`terminal.go`, `desktop.go`), and SSE logs. Handlers organized by domain (`handlers_session.go`, `handlers_assets.go`, `handlers_report.go`, `handlers_proxy.go`, `handlers_gateway.go`, `handlers_system.go`, `handlers_scope.go`). | LLM internals and packet-policy enforcement. |
+| **`internal/apperr`**, **`internal/logging`** | The error module (registered codes) and the log module (the only sink, redaction, LOGS buffer). See [Errors and Logging](../errors-and-logging.md). | Decisions about what to do on a failure. |
 | **`internal/conductor`** | AI conductor engine (`engine.go`), risk classification floor (`validator.go`), TTL proposal store (`approval.go`), model tiers (`tier.go`), and persona fixtures (`golden.go`). | Network firewall rules and command execution. |
 | **`internal/knowledge`** | World model: targets, security findings, procedural tactics, persistent context, Attack Surface Management (`assets.go`), and program scope rules (`program_scope.go`). | Firewall manipulation and execution dispatch. |
 | **`internal/report`** | Multi-Format Reporting Engine: compiles session data into HackerOne Markdown, Bugcrowd VRT Markdown, Executive Management summaries, and JSON with program-scope classification/warnings. | Session persistence and network execution. |

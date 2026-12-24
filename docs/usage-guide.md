@@ -132,7 +132,7 @@ Operator control panel for the fail-closed network trust boundary:
   - `block_all_except_rules` (Strict Scope): Default-drop, permits traffic matching active rules or configured scope.
   - `allow_all` (Blanket Allow): Permits forwarded traffic subject to configured destination blocks and unconditional address restrictions. Execution also enforces hostname policy.
   - `ask_every_time` (Interactive Authorization): Holds each new destination for operator sign-off.
-  - *Resets to `block_all` on gateway restart.* In other modes, gateway-routed UDP/53 has a DNS exception after destination blocks. Rule expiry/removal revokes established flows dependent on that rule in restricted modes. Command approval alone does not grant egress.
+  - *Resets to `block_all` on gateway restart.* In other modes, gateway-routed UDP/53 to the configured resolvers has a DNS exception after destination blocks. An approved destination stays open for one hour from the approval; using it does not extend that. Rule expiry/removal revokes established flows dependent on that rule in restricted modes. Command approval alone does not grant egress.
 
 ![Gateway tab: kernel enforcement status, the 4-way egress mode switch, hostname policy, and the active nftables rules table — the operator's one view of the trust boundary](assets/screenshots/usage-guide/gateway-tab.png)
 

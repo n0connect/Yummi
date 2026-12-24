@@ -13,7 +13,7 @@ sandbox is the unified Dockerized Kali Linux environment where pentest commands 
 | User | `1000:1000` (`pentester`) | Non-root execution for agent commands and desktop session. |
 | Root filesystem | Writable | Unified environment: XFCE, D-Bus, VNC, and operator tools require runtime state (`~/.cache`, `~/.config`, `/run/user/1000`). |
 | Container capabilities | `NET_RAW`, `NET_ADMIN`, minimal prep caps (`CHOWN`, `FOWNER`, `DAC_OVERRIDE`, `SETUID`, `SETGID`) | The root entrypoint needs `NET_ADMIN` to replace the default route, and prep caps for filesystem setup/privilege drop; raw-packet tools need `NET_RAW`. Agent commands still run as UID 1000. |
-| DNS | `1.1.1.1` / `1.0.0.1` (Cloudflare) | Cloudflare upstreams match the orchestrator resolver. Answers may still differ over time. Gateway-forwarded UDP/53 is permitted only in non-`block_all` modes, after configured blocks; resolving a name grants no target access. |
+| DNS | `1.1.1.1` / `1.0.0.1` (Cloudflare) | Cloudflare upstreams match the orchestrator resolver. Answers may still differ over time. Gateway-forwarded UDP/53 is permitted to these two addresses only (`network.dns_resolvers` in the gateway configuration), in non-`block_all` modes, after configured blocks; resolving a name grants no target access. |
 | `no-new-privileges` | `false` | Required for nmap's file capabilities to be effective for UID 1000. |
 
 ---
