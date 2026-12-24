@@ -1,6 +1,9 @@
 package conductor
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // safeLocalBinaries is the set of programs a chained pipeline's segments may
 // invoke to qualify for isSafeLocalPipeline's floor below. Deliberately
@@ -37,119 +40,189 @@ var safeLocalBinaries = map[string]bool{
 }
 
 // isSafeLocalPipeline reports whether cmd is a chain of ONLY local,
-// read-only-or-append-only, non-network commands from safeLocalBinaries —
+// read-only-or-append-only, non-network commands from safeLocalBinaries,
 // e.g. "cat a.txt b.txt | sort -u > out.txt" or "echo ---; ls -la". This is
 // a narrow, deliberate widening of classifyRisk's own allowlist-not-
 // blacklist philosophy: a chained shell command is not automatically less
-// safe than an unchained one when every segment individually names a
+// safe than an unchained one when every command in it individually names a
 // program known incapable of reaching the network or spawning arbitrary
-// other programs. Redirection (">"/">>") is allowed within a segment — it
-// opens a file, it doesn't execute anything — but command/process
-// substitution and background execution are refused outright, because the
-// shell evaluates those before any "safe" command in the pipeline ever
-// runs, regardless of which binaries are named. Anything this function
-// doesn't confidently recognize — including a single unrecognized binary,
-// or an unquoted-vs-quoted ambiguity it can't resolve — falls through to
-// classifyRisk's existing critical-by-default floor unchanged; this is a
-// discount on the risk BADGE only, see classifyRisk's own doc comment for
-// what it does and does not affect.
+// other programs.
+//
+// A task that auto-approves everything below "high" runs such a chain without
+// asking, so a line counts only when plainCommands understands all of it.
+// Everything else keeps classifyRisk's critical-by-default floor.
 func isSafeLocalPipeline(cmd string) bool {
-	if strings.Contains(cmd, "$(") || strings.Contains(cmd, "`") ||
-		strings.Contains(cmd, "<(") || strings.Contains(cmd, ">(") {
+	commands, ok := plainCommands(cmd)
+	if !ok || len(commands) < 2 {
+		// A single, unchained command is already classifyRisk's job via
+		// simpleCommandPattern; this floor exists specifically for chains.
 		return false
 	}
-	segments, bareAmpersand := splitUnquotedPipeline(cmd)
-	if bareAmpersand || len(segments) < 2 {
-		// A single, unchained segment is already classifyRisk's job via
-		// simpleCommandPattern — this floor exists specifically for chains.
-		// A bare "&" (background execution) is refused outright.
-		return false
-	}
-	for _, seg := range segments {
-		fields := strings.Fields(seg)
-		if len(fields) == 0 || !safeLocalBinaries[fields[0]] || startsProgram(fields) {
+	for _, c := range commands {
+		if len(c.words) == 0 || !safeLocalBinaries[c.words[0]] || startsProgram(c) {
 			return false
 		}
 	}
 	return true
 }
 
-// programArgs are the few ways a program of safeLocalBinaries does run another
-// one after all. GNU tools accept any unambiguous prefix of a long option, hence
-// the shortened --compress-program.
-var programArgs = map[string][]string{
-	"rg":   {"--pre"},
-	"sort": {"--comp"},
-	"ip":   {"netns", "-b", "vrf"},
+// programOptions are the options with which a program of safeLocalBinaries does
+// run another one after all. sort accepts every unambiguous prefix of
+// --compress-program, and --co is the shortest.
+var programOptions = map[string][]string{
+	"rg":   {"--pre", "--hostname-bin"},
+	"sort": {"--co"},
 }
 
-func startsProgram(fields []string) bool {
-	for _, arg := range fields[1:] {
-		for _, prefix := range programArgs[fields[0]] {
-			if strings.HasPrefix(arg, prefix) {
-				return true
-			}
+func startsProgram(c plainCommand) bool {
+	name, args := c.words[0], c.words[1:]
+	if name == "ip" {
+		return !ipOnlyShows(args)
+	}
+	options, risky := programOptions[name]
+	if !risky {
+		return false
+	}
+	// "rg *" takes a file named --pre=x for an option.
+	return c.optionGlob || slices.ContainsFunc(args, func(arg string) bool {
+		return slices.ContainsFunc(options, func(option string) bool {
+			return strings.HasPrefix(arg, option)
+		})
+	})
+}
+
+var (
+	ipDisplayOptions = []string{"-4", "-6", "-s", "-d", "-o", "-j", "-p", "-br", "-brief", "-c", "-color"}
+	ipObjects        = []string{"a", "addr", "address", "l", "link", "r", "route", "ru", "rule", "n", "neigh", "neighbor", "neighbour"}
+	ipReadVerbs      = []string{"show", "list", "ls", "get"}
+)
+
+// ipOnlyShows reports whether the arguments of ip only display something. ip
+// abbreviates freely ("ip net exec" starts a program), so what it may do is
+// listed here and not what it must not do.
+func ipOnlyShows(args []string) bool {
+	for len(args) > 0 && slices.Contains(ipDisplayOptions, args[0]) {
+		args = args[1:]
+	}
+	if len(args) == 0 || !slices.Contains(ipObjects, args[0]) {
+		return false
+	}
+	return len(args) == 1 || slices.Contains(ipReadVerbs, args[1])
+}
+
+// plainCommand is one command of a line: its words as bash passes them on, with
+// quotes removed and without redirections.
+type plainCommand struct {
+	words []string
+	// optionGlob is set when an unquoted wildcard can become an option: bash
+	// replaces it with file names, and those may start with a dash.
+	optionGlob bool
+}
+
+// networkFiles are no files: bash opens a connection for them.
+var networkFiles = []string{"/dev/tcp/", "/dev/udp/"}
+
+// plainCommands takes a line apart at &&, ||, ;, | and line breaks, the way bash
+// does. ok is false as soon as the line holds anything whose meaning is not
+// modelled here: escapes, expansions, substitutions, comments, subshells,
+// functions, brace lists, here-documents, background jobs, an open quote or a
+// redirection to the network. Inside single quotes all of that is plain text;
+// inside double quotes only expansions and escapes are not.
+func plainCommands(line string) (commands []plainCommand, ok bool) {
+	var (
+		current  plainCommand
+		word     strings.Builder
+		inWord   bool // also true for an empty quoted word
+		redirect bool // the next word is the file of a redirection
+		quote    rune
+	)
+	endWord := func() bool {
+		if !inWord {
+			return true
 		}
+		text := word.String()
+		word.Reset()
+		inWord = false
+		if !redirect {
+			current.words = append(current.words, text)
+			return true
+		}
+		redirect = false
+		return !slices.ContainsFunc(networkFiles, func(prefix string) bool {
+			return strings.HasPrefix(text, prefix)
+		})
 	}
-	return false
-}
+	endCommand := func() bool {
+		if !endWord() || redirect {
+			return false
+		}
+		commands = append(commands, current)
+		current = plainCommand{}
+		return true
+	}
 
-// splitUnquotedPipeline splits cmd into segments at &&, ||, ;, | and line breaks — but
-// only when those characters appear outside a '...'/"..." span, mirroring
-// hasUnquotedShellMetachar's own quote tracking (validator_fuzz_test.go) so
-// a literal operator character inside a quoted argument (e.g. grep "a|b")
-// is never mistaken for a real chain boundary — a bug the fuzzer caught in
-// an earlier, quote-blind version of this split. Text from an unquoted ">"
-// to the next real separator (a redirection target) is dropped from its
-// segment rather than treated as a new pipeline stage — the target is a
-// file path, not a command, but any operator characters INSIDE it must
-// still respect quoting, which is why this drop happens in the same
-// quote-tracking pass rather than as a separate naive string operation.
-// Also reports whether a standalone "&" (background execution) was found
-// outside quotes.
-func splitUnquotedPipeline(cmd string) (segments []string, bareAmpersand bool) {
-	var current strings.Builder
-	inSingle, inDouble, inRedirectTarget := false, false, false
-	runes := []rune(cmd)
-	flush := func() {
-		segments = append(segments, strings.TrimSpace(current.String()))
-		current.Reset()
-		inRedirectTarget = false
-	}
+	runes := []rune(line)
 	for i := 0; i < len(runes); i++ {
 		r := runes[i]
+		doubled := i+1 < len(runes) && runes[i+1] == r
 		switch {
-		case r == '\'' && !inDouble:
-			inSingle = !inSingle
-		case r == '"' && !inSingle:
-			inDouble = !inDouble
-		case inSingle || inDouble:
-			if !inRedirectTarget {
-				current.WriteRune(r)
+		case quote != 0 && r == quote:
+			quote = 0
+		case quote == '"' && (r == '$' || r == '`' || r == '\\' && escapes(runes[i+1:])):
+			return nil, false
+		case quote != 0:
+			word.WriteRune(r)
+		case r == '\'' || r == '"':
+			quote, inWord = r, true
+		case r == ' ' || r == '\t':
+			if !endWord() {
+				return nil, false
 			}
-			continue
-		case r == '&' && i+1 < len(runes) && runes[i+1] == '&':
-			flush()
-			i++
-			continue
-		case r == '|' && i+1 < len(runes) && runes[i+1] == '|':
-			flush()
-			i++
-			continue
-		case r == '&':
-			bareAmpersand = true
-		// A line break ends a command exactly like ";" does.
-		case r == ';' || r == '|' || r == '\n' || r == '\r':
-			flush()
-			continue
-		case r == '>':
-			inRedirectTarget = true
-			continue
-		}
-		if !inRedirectTarget && r != '\'' && r != '"' {
-			current.WriteRune(r)
+		case r == ';' || r == '\n' || r == '|' || (r == '&' && doubled):
+			if !endCommand() {
+				return nil, false
+			}
+			if doubled && (r == '|' || r == '&') {
+				i++
+			}
+		case r == '>' || r == '<':
+			if endsInDescriptor(string(runes[:i])) {
+				word.Reset()
+				inWord = false
+			}
+			if (doubled && r == '<') || !endWord() || redirect {
+				return nil, false
+			}
+			redirect = true
+			if doubled {
+				i++
+			}
+		case strings.ContainsRune("\\$`#&(){}\r", r):
+			return nil, false
+		default:
+			if strings.ContainsRune("*?[", r) && (word.Len() == 0 || strings.HasPrefix(word.String(), "-")) {
+				current.optionGlob = true
+			}
+			word.WriteRune(r)
+			inWord = true
 		}
 	}
-	flush()
-	return segments, bareAmpersand
+	if quote != 0 || !endCommand() {
+		return nil, false
+	}
+	return commands, true
+}
+
+// escapes reports whether a backslash inside double quotes, followed by rest,
+// is more than a plain character.
+func escapes(rest []rune) bool {
+	return len(rest) == 0 || strings.ContainsRune("\\$`\"\n", rest[0])
+}
+
+// endsInDescriptor reports whether text, the line up to a redirection, ends in
+// the number of a file descriptor, like the 2 of "2>file". It belongs to the
+// redirection and is no argument.
+func endsInDescriptor(text string) bool {
+	rest := strings.TrimRight(text, "0123456789")
+	return rest != text && (rest == "" || strings.ContainsRune(" \t\n;|&", rune(rest[len(rest)-1])))
 }
