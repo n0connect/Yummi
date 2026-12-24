@@ -3,7 +3,6 @@ package knowledge
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"math"
 	"regexp"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/scope"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 )
@@ -147,7 +147,7 @@ func (s *Store) RecordTactic(ctx context.Context, command, outcome string, tags 
 			 WHERE tool=? AND command_pattern=? AND outcome=?`,
 			now, tool, pattern, outcome)
 		if err != nil {
-			return fmt.Errorf("bump tactic: %w", err)
+			return apperr.Wrap(apperr.StoreWrite, err, "bump tactic")
 		}
 		id := uuid.NewString()
 		if n, _ := res.RowsAffected(); n == 0 {
@@ -156,7 +156,7 @@ func (s *Store) RecordTactic(ctx context.Context, command, outcome string, tags 
 				 VALUES(?,?,?,?,?,?,?,?,?)`,
 				id, tool, pattern, outcome, string(tagsJSON), note, 1, now, now)
 			if err != nil {
-				return fmt.Errorf("insert tactic: %w", err)
+				return apperr.Wrap(apperr.StoreWrite, err, "insert tactic")
 			}
 		} else {
 			// Bumped an existing row: re-fetch its id for the embed-on-write hook
@@ -206,27 +206,7 @@ func (s *Store) ListTactics(tool string, limit int) []Tactic {
 		rows, err := s.db.Query(
 			`SELECT id,tool,command_pattern,outcome,COALESCE(context_tags,''),COALESCE(note,''),hit_count,last_used_at,created_at
 			 FROM procedural_memory WHERE tool=? LIMIT ?`, tool, procedureCandidateCap)
-		if err != nil {
-			return nil
-		}
-		defer func() { _ = rows.Close() }()
-		out := make([]Tactic, 0)
-		for rows.Next() {
-			var tac Tactic
-			var tagsJSON string
-			if err := rows.Scan(&tac.ID, &tac.Tool, &tac.CommandPattern, &tac.Outcome,
-				&tagsJSON, &tac.Note, &tac.HitCount, &tac.LastUsedAt, &tac.CreatedAt); err != nil {
-				continue
-			}
-			if tagsJSON != "" {
-				_ = json.Unmarshal([]byte(tagsJSON), &tac.ContextTags)
-			}
-			out = append(out, tac)
-		}
-		if err := rows.Err(); err != nil {
-			return nil
-		}
-		return rankTactics(out, limit)
+		return rankTactics(listRows(rows, err, "list tactics", scanTactic), limit)
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()

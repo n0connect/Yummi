@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
 )
@@ -44,7 +45,7 @@ Respond with ONLY a JSON object, no prose, matching exactly:
 func DraftSkill(ctx context.Context, chat ChatFunc, traj Trajectory) (skill.Skill, error) {
 	traj = SanitizeTrajectory(traj)
 	if traj.empty() {
-		return skill.Skill{}, fmt.Errorf("draft skill: empty trajectory, nothing to learn from")
+		return skill.Skill{}, apperr.New(apperr.TrajectoryEmpty, "draft skill: empty trajectory, nothing to learn from")
 	}
 
 	var b strings.Builder
@@ -69,20 +70,20 @@ func DraftSkill(ctx context.Context, chat ChatFunc, traj Trajectory) (skill.Skil
 
 	reply, err := chat(ctx, draftSystemPrompt, b.String())
 	if err != nil {
-		return skill.Skill{}, fmt.Errorf("draft skill: chat: %w", err)
+		return skill.Skill{}, apperr.Wrap(apperr.SkillDraftFailed, err, "draft skill: chat")
 	}
 
 	var s skill.Skill
 	if err := json.Unmarshal([]byte(stripCodeFence(reply)), &s); err != nil {
-		return skill.Skill{}, fmt.Errorf("draft skill: parse LLM response: %w", err)
+		return skill.Skill{}, apperr.Wrap(apperr.SkillDraftFailed, err, "draft skill: parse LLM response")
 	}
 	if strings.TrimSpace(s.Name) == "" {
-		return skill.Skill{}, fmt.Errorf("draft skill: LLM response missing a name")
+		return skill.Skill{}, apperr.New(apperr.SkillDraftFailed, "draft skill: LLM response missing a name")
 	}
 	s.Provenance = skill.Provenance{Origin: "auto", Source: "task:" + traj.TaskID}
 	s = skill.Normalize(s)
 	if err := skill.ValidateSchema(s); err != nil {
-		return skill.Skill{}, fmt.Errorf("draft skill: validation: %w", err)
+		return skill.Skill{}, apperr.Wrap(apperr.SkillDraftFailed, err, "draft skill: validation")
 	}
 	return s, nil
 }

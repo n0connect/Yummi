@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 )
 
@@ -78,7 +79,7 @@ func handoffNode(ctx context.Context, s *GraphState) (string, error) {
 		go func(i int, role, subgoal string, sub SubAgentRunner) {
 			defer wg.Done()
 			if sub == nil {
-				results[i] = handoffResult{role: role, subgoal: subgoal, err: fmt.Errorf("unknown specialist role %q", role)}
+				results[i] = handoffResult{role: role, subgoal: subgoal, err: apperr.New(apperr.SpecialistUnknown, "unknown specialist role %q", role)}
 				return
 			}
 			delegationID, childCtx, beginErr := s.cfg.Delegations.Begin(subCtx, s.taskID, role, subgoal)

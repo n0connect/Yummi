@@ -10,11 +10,12 @@ package sandboxmcp
 
 import (
 	"context"
-	"fmt"
 	"os/exec"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // Client maintains one persistent MCP session. newTransport is swappable so
@@ -44,6 +45,7 @@ func NewClient(container string) *Client {
 		// otherwise successful calls. CommandTransport.Close owns termination.
 		cmd := exec.CommandContext(context.WithoutCancel(ctx), "docker", "exec", "-i", "--user", "1000:1000",
 			container, "/usr/local/bin/yummi-sandbox-mcp")
+		cmd.Stderr = &toolLog{container: container}
 		return &mcp.CommandTransport{Command: cmd}
 	})
 }
@@ -56,7 +58,7 @@ func (c *Client) ensureSession(ctx context.Context) (*mcp.ClientSession, error) 
 	}
 	session, err := c.mcpClient.Connect(ctx, c.newTransport(ctx), nil)
 	if err != nil {
-		return nil, fmt.Errorf("sandboxmcp: connect: %w", err)
+		return nil, apperr.Wrap(apperr.SandboxToolsOffline, err, "sandboxmcp: connect")
 	}
 	c.session = session
 	return c.session, nil
@@ -146,12 +148,12 @@ func withReconnect[T any](c *Client, ctx context.Context, call func(*mcp.ClientS
 		return result, nil
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return zero, fmt.Errorf("sandboxmcp: call did not complete before context was done: %w", err)
+		return zero, apperr.Wrap(apperr.SandboxToolsOffline, err, "sandboxmcp: call did not complete before context was done")
 	}
 
 	session, err = c.reconnect(ctx, session)
 	if err != nil {
-		return zero, fmt.Errorf("sandboxmcp: reconnect failed: %w", err)
+		return zero, apperr.Wrap(apperr.SandboxToolsOffline, err, "sandboxmcp: reconnect failed")
 	}
 	return call(session)
 }

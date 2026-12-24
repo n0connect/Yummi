@@ -2,10 +2,11 @@ package conductor
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // PendingProposal represents a proposal waiting for user approval.
@@ -55,7 +56,7 @@ func (s *ApprovalStore) Put(sessionID string, proposal Proposal) {
 // Approve marks a proposal approved and removes it from the pending store.
 func (s *ApprovalStore) Approve(sessionID, proposalID string) (PendingProposal, error) {
 	if s == nil {
-		return PendingProposal{}, fmt.Errorf("approval store not configured")
+		return PendingProposal{}, apperr.New(apperr.ProposalsUnavailable, "approval store not configured")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -63,11 +64,11 @@ func (s *ApprovalStore) Approve(sessionID, proposalID string) (PendingProposal, 
 	k := s.key(sessionID, proposalID)
 	item, ok := s.items[k]
 	if !ok {
-		return PendingProposal{}, fmt.Errorf("proposal not found")
+		return PendingProposal{}, apperr.New(apperr.ProposalNotFound, "proposal not found")
 	}
 	if time.Now().UTC().After(item.ExpiresAt) {
 		delete(s.items, k)
-		return PendingProposal{}, fmt.Errorf("proposal expired")
+		return PendingProposal{}, apperr.New(apperr.ProposalNotFound, "proposal expired")
 	}
 	delete(s.items, k)
 	return item, nil

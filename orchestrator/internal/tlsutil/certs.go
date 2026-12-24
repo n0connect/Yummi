@@ -16,12 +16,13 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
-	"fmt"
 	"math/big"
 	"net"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // Default filenames inside the TLS directory. Kept flat on purpose — one dir,
@@ -49,7 +50,7 @@ type Bundle struct {
 func GenerateSelfSignedCA(subject string) (*x509.Certificate, *ecdsa.PrivateKey, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return nil, nil, fmt.Errorf("generate CA key: %w", err)
+		return nil, nil, apperr.Wrap(apperr.TLSMaterial, err, "generate CA key")
 	}
 
 	serial, err := randomSerial()
@@ -73,11 +74,11 @@ func GenerateSelfSignedCA(subject string) (*x509.Certificate, *ecdsa.PrivateKey,
 
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
-		return nil, nil, fmt.Errorf("self-sign CA: %w", err)
+		return nil, nil, apperr.Wrap(apperr.TLSMaterial, err, "self-sign CA")
 	}
 	parsed, err := x509.ParseCertificate(der)
 	if err != nil {
-		return nil, nil, fmt.Errorf("parse CA cert: %w", err)
+		return nil, nil, apperr.Wrap(apperr.TLSMaterial, err, "parse CA cert")
 	}
 	return parsed, key, nil
 }
@@ -95,12 +96,12 @@ func GenerateLeafCert(
 	clientAuth bool,
 ) (*x509.Certificate, *ecdsa.PrivateKey, error) {
 	if ca == nil || caKey == nil {
-		return nil, nil, errors.New("CA cert and key required")
+		return nil, nil, apperr.New(apperr.TLSMaterial, "CA cert and key required")
 	}
 
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return nil, nil, fmt.Errorf("generate leaf key: %w", err)
+		return nil, nil, apperr.Wrap(apperr.TLSMaterial, err, "generate leaf key")
 	}
 	serial, err := randomSerial()
 	if err != nil {
@@ -128,11 +129,11 @@ func GenerateLeafCert(
 
 	der, err := x509.CreateCertificate(rand.Reader, template, ca, &key.PublicKey, caKey)
 	if err != nil {
-		return nil, nil, fmt.Errorf("sign leaf cert: %w", err)
+		return nil, nil, apperr.Wrap(apperr.TLSMaterial, err, "sign leaf cert")
 	}
 	parsed, err := x509.ParseCertificate(der)
 	if err != nil {
-		return nil, nil, fmt.Errorf("parse leaf cert: %w", err)
+		return nil, nil, apperr.Wrap(apperr.TLSMaterial, err, "parse leaf cert")
 	}
 	return parsed, key, nil
 }
@@ -142,10 +143,10 @@ func GenerateLeafCert(
 // operators can rotate by deleting files.
 func LoadOrGenerate(dir string) (*Bundle, error) {
 	if dir == "" {
-		return nil, errors.New("tls dir required")
+		return nil, apperr.New(apperr.TLSMaterial, "tls dir required")
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("create tls dir: %w", err)
+		return nil, apperr.Wrap(apperr.TLSMaterial, err, "create tls dir")
 	}
 
 	caCertPath := filepath.Join(dir, caCertFile)
@@ -217,7 +218,7 @@ func LoadOrGenerate(dir string) (*Bundle, error) {
 // same CA and pins the minimum version to TLS 1.3.
 func NewServerTLSConfig(b *Bundle) (*tls.Config, error) {
 	if b == nil || b.CACert == nil {
-		return nil, errors.New("bundle required")
+		return nil, apperr.New(apperr.TLSMaterial, "bundle required")
 	}
 	pool := x509.NewCertPool()
 	pool.AddCert(b.CACert)
@@ -234,7 +235,7 @@ func NewServerTLSConfig(b *Bundle) (*tls.Config, error) {
 // Trusts only the local CA; client cert is mandatory.
 func NewClientTLSConfig(b *Bundle, serverName string) (*tls.Config, error) {
 	if b == nil || b.CACert == nil {
-		return nil, errors.New("bundle required")
+		return nil, apperr.New(apperr.TLSMaterial, "bundle required")
 	}
 	pool := x509.NewCertPool()
 	pool.AddCert(b.CACert)
@@ -254,7 +255,7 @@ func randomSerial() (*big.Int, error) {
 	limit := new(big.Int).Lsh(big.NewInt(1), 128)
 	n, err := rand.Int(rand.Reader, limit)
 	if err != nil {
-		return nil, fmt.Errorf("random serial: %w", err)
+		return nil, apperr.Wrap(apperr.TLSMaterial, err, "random serial")
 	}
 	return n, nil
 }
@@ -265,32 +266,32 @@ func loadCAPair(certPath, keyPath string) (*x509.Certificate, *ecdsa.PrivateKey,
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil, nil
 		}
-		return nil, nil, fmt.Errorf("read ca cert: %w", err)
+		return nil, nil, apperr.Wrap(apperr.TLSMaterial, err, "read ca cert")
 	}
 	keyBytes, err := os.ReadFile(keyPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil, nil
 		}
-		return nil, nil, fmt.Errorf("read ca key: %w", err)
+		return nil, nil, apperr.Wrap(apperr.TLSMaterial, err, "read ca key")
 	}
 
 	certBlock, _ := pem.Decode(certBytes)
 	if certBlock == nil {
-		return nil, nil, errors.New("ca cert: no PEM block")
+		return nil, nil, apperr.New(apperr.TLSMaterial, "ca cert: no PEM block")
 	}
 	cert, err := x509.ParseCertificate(certBlock.Bytes)
 	if err != nil {
-		return nil, nil, fmt.Errorf("parse ca cert: %w", err)
+		return nil, nil, apperr.Wrap(apperr.TLSMaterial, err, "parse ca cert")
 	}
 
 	keyBlock, _ := pem.Decode(keyBytes)
 	if keyBlock == nil {
-		return nil, nil, errors.New("ca key: no PEM block")
+		return nil, nil, apperr.New(apperr.TLSMaterial, "ca key: no PEM block")
 	}
 	key, err := x509.ParseECPrivateKey(keyBlock.Bytes)
 	if err != nil {
-		return nil, nil, fmt.Errorf("parse ca key: %w", err)
+		return nil, nil, apperr.Wrap(apperr.TLSMaterial, err, "parse ca key")
 	}
 	return cert, key, nil
 }
@@ -304,11 +305,11 @@ func loadLeafPair(certPath, keyPath string) (tls.Certificate, *x509.Certificate,
 	}
 	pair, err := tls.LoadX509KeyPair(certPath, keyPath)
 	if err != nil {
-		return tls.Certificate{}, nil, fmt.Errorf("load leaf pair: %w", err)
+		return tls.Certificate{}, nil, apperr.Wrap(apperr.TLSMaterial, err, "load leaf pair")
 	}
 	parsed, err := x509.ParseCertificate(pair.Certificate[0])
 	if err != nil {
-		return tls.Certificate{}, nil, fmt.Errorf("parse leaf cert: %w", err)
+		return tls.Certificate{}, nil, apperr.Wrap(apperr.TLSMaterial, err, "parse leaf cert")
 	}
 	return pair, parsed, nil
 }
@@ -316,7 +317,7 @@ func loadLeafPair(certPath, keyPath string) (tls.Certificate, *x509.Certificate,
 func buildTLSCertificate(cert *x509.Certificate, key *ecdsa.PrivateKey) (tls.Certificate, error) {
 	keyBytes, err := x509.MarshalECPrivateKey(key)
 	if err != nil {
-		return tls.Certificate{}, fmt.Errorf("marshal ec key: %w", err)
+		return tls.Certificate{}, apperr.Wrap(apperr.TLSMaterial, err, "marshal ec key")
 	}
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyBytes})
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
@@ -331,7 +332,7 @@ func writeCertPEM(path string, der []byte) error {
 func writeECKeyPEM(path string, key *ecdsa.PrivateKey) error {
 	b, err := x509.MarshalECPrivateKey(key)
 	if err != nil {
-		return fmt.Errorf("marshal ec key: %w", err)
+		return apperr.Wrap(apperr.TLSMaterial, err, "marshal ec key")
 	}
 	block := &pem.Block{Type: "EC PRIVATE KEY", Bytes: b}
 	return os.WriteFile(path, pem.EncodeToMemory(block), 0o600)

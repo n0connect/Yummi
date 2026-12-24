@@ -22,6 +22,9 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/logging"
 )
 
 const (
@@ -45,7 +48,7 @@ var desktopDialer = websocket.Dialer{
 func HandleDesktopWSBridge(desktopAddr string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if desktopAddr == "" {
-			http.Error(w, "desktop sandbox not configured", http.StatusServiceUnavailable)
+			writeError(w, apperr.DesktopUnavailable, nil)
 			return
 		}
 
@@ -58,8 +61,10 @@ func HandleDesktopWSBridge(desktopAddr string) http.HandlerFunc {
 
 		upstreamConn, _, err := desktopDialer.Dial("ws://"+desktopAddr+"/", nil)
 		if err != nil {
-			slog.Error("desktop ws: upstream dial failed", "addr", desktopAddr, "error", err)
-			_ = clientConn.WriteMessage(websocket.TextMessage, []byte("desktop sandbox unreachable: "+err.Error()))
+			err = apperr.Wrap(apperr.DesktopUnavailable, err, "dial %s", desktopAddr)
+			logging.Failure("open sandbox desktop", err)
+			// The viewer may already be gone; the connection closes either way.
+			_ = clientConn.WriteMessage(websocket.TextMessage, []byte("desktop sandbox unreachable: "+apperr.Public(err)))
 			return
 		}
 		defer func() { _ = upstreamConn.Close() }()

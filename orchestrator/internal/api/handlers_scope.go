@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 )
 
@@ -21,12 +22,12 @@ func HandleListScopeRules(ks *knowledge.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessionID := chi.URLParam(r, "sessionID")
 		if !isValidSessionID(sessionID) {
-			writeError(w, http.StatusBadRequest, "Invalid session ID format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 		rules, err := ks.ListScopeRules(r.Context(), sessionID)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error(), err)
+			writeError(w, apperr.CodeOf(err), err)
 			return
 		}
 		if rules == nil {
@@ -44,7 +45,7 @@ func HandleCreateScopeRules(ks *knowledge.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessionID := chi.URLParam(r, "sessionID")
 		if !isValidSessionID(sessionID) {
-			writeError(w, http.StatusBadRequest, "Invalid session ID format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 
@@ -53,7 +54,7 @@ func HandleCreateScopeRules(ks *knowledge.Store) http.HandlerFunc {
 			Rules []scopeRuleRequest `json:"rules,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			writeError(w, http.StatusBadRequest, "Invalid request body JSON", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 
@@ -62,7 +63,7 @@ func HandleCreateScopeRules(ks *knowledge.Store) http.HandlerFunc {
 			reqs = append(reqs, body.scopeRuleRequest)
 		}
 		if len(reqs) == 0 {
-			writeError(w, http.StatusBadRequest, "At least one scope rule (pattern + kind) is required", nil)
+			reject(w, apperr.FieldRequired, "at least one scope rule (pattern + kind) is required")
 			return
 		}
 
@@ -75,7 +76,7 @@ func HandleCreateScopeRules(ks *knowledge.Store) http.HandlerFunc {
 				Note:      req.Note,
 			})
 			if err != nil {
-				writeError(w, http.StatusBadRequest, err.Error(), err)
+				writeError(w, apperr.CodeOf(err), err)
 				return
 			}
 			saved = append(saved, rule)
@@ -90,16 +91,16 @@ func HandleDeleteScopeRule(ks *knowledge.Store) http.HandlerFunc {
 		sessionID := chi.URLParam(r, "sessionID")
 		ruleID := chi.URLParam(r, "ruleID")
 		if !isValidSessionID(sessionID) {
-			writeError(w, http.StatusBadRequest, "Invalid session ID format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 		ok, err := ks.DeleteScopeRule(r.Context(), sessionID, ruleID)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error(), err)
+			writeError(w, apperr.CodeOf(err), err)
 			return
 		}
 		if !ok {
-			writeError(w, http.StatusNotFound, "Scope rule not found", nil)
+			writeError(w, apperr.ScopeRuleNotFound, nil)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -115,7 +116,7 @@ func HandleClassifyScope(ks *knowledge.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessionID := chi.URLParam(r, "sessionID")
 		if !isValidSessionID(sessionID) {
-			writeError(w, http.StatusBadRequest, "Invalid session ID format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 
@@ -124,7 +125,7 @@ func HandleClassifyScope(ks *knowledge.Store) http.HandlerFunc {
 			Hostnames []string `json:"hostnames,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "Invalid request body JSON", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 		hosts := req.Hostnames
@@ -132,13 +133,13 @@ func HandleClassifyScope(ks *knowledge.Store) http.HandlerFunc {
 			hosts = append(hosts, req.Hostname)
 		}
 		if len(hosts) == 0 {
-			writeError(w, http.StatusBadRequest, "hostname or hostnames is required", nil)
+			reject(w, apperr.FieldRequired, "hostname or hostnames is required")
 			return
 		}
 
 		rules, err := ks.ListScopeRules(r.Context(), sessionID)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error(), err)
+			writeError(w, apperr.CodeOf(err), err)
 			return
 		}
 

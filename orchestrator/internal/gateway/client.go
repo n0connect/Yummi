@@ -5,11 +5,12 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net"
 	"strings"
 	"time"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // Client connects to gateway IPC socket.
@@ -54,7 +55,7 @@ func (c *Client) GetEgressMode() (string, error) {
 		return "", err
 	}
 	if resp.Type != "egress_mode" {
-		return "", fmt.Errorf("unexpected response: %s", resp.Type)
+		return "", apperr.New(apperr.GatewayProtocol, "unexpected response: %s", resp.Type)
 	}
 	return resp.Mode, nil
 }
@@ -65,14 +66,14 @@ func (c *Client) GetEgressMode() (string, error) {
 // Returns the mode the gateway reports it is now in.
 func (c *Client) SetEgressMode(mode string) (string, error) {
 	if !validEgressMode(mode) {
-		return "", fmt.Errorf("invalid egress mode %q: must be one of block_all, block_except_rules, allow_all, ask", mode)
+		return "", apperr.New(apperr.FieldInvalid, "invalid egress mode %q: must be one of block_all, block_except_rules, allow_all, ask", mode)
 	}
 	resp, err := c.send(Request{Type: "set_egress_mode", Mode: mode})
 	if err != nil {
 		return "", err
 	}
 	if resp.Type != "egress_mode" {
-		return "", fmt.Errorf("unexpected response: %s", resp.Type)
+		return "", apperr.New(apperr.GatewayProtocol, "unexpected response: %s", resp.Type)
 	}
 	return resp.Mode, nil
 }
@@ -82,7 +83,13 @@ func (c *Client) SetEgressMode(mode string) (string, error) {
 // CheckScope but reads the richer verdict field. If the gateway is older and
 // returns no verdict, it degrades safely by mapping in_scope→"allow"/"block".
 func (c *Client) CheckEgress(ip string) (string, error) {
-	resp, err := c.send(Request{Type: "check_scope", IP: ip})
+	return c.CheckEgressFor(ip, "")
+}
+
+// CheckEgressFor is CheckEgress for a command that is about to run: with a
+// purpose, the gateway records an allowed check in its audit chain too.
+func (c *Client) CheckEgressFor(ip, purpose string) (string, error) {
+	resp, err := c.send(Request{Type: "check_scope", IP: ip, Purpose: purpose})
 	if err != nil {
 		return "", err
 	}
@@ -137,9 +144,6 @@ func (c *Client) AddHostnameRule(list, pattern string) (*HostnamePolicy, error) 
 	if err != nil {
 		return nil, err
 	}
-	if resp.Type == "error" {
-		return nil, fmt.Errorf("gateway: %s", resp.Message)
-	}
 	return &HostnamePolicy{Allow: resp.Allow, Block: resp.Block}, nil
 }
 
@@ -149,9 +153,6 @@ func (c *Client) RemoveHostnameRule(list, pattern string) (*HostnamePolicy, erro
 	resp, err := c.send(Request{Type: "remove_hostname_rule", List: list, Pattern: pattern})
 	if err != nil {
 		return nil, err
-	}
-	if resp.Type == "error" {
-		return nil, fmt.Errorf("gateway: %s", resp.Message)
 	}
 	return &HostnamePolicy{Allow: resp.Allow, Block: resp.Block}, nil
 }
@@ -188,7 +189,7 @@ func (c *Client) Ping() error {
 		return err
 	}
 	if resp.Type != "pong" {
-		return fmt.Errorf("unexpected response: %s", resp.Type)
+		return apperr.New(apperr.GatewayProtocol, "unexpected response: %s", resp.Type)
 	}
 	return nil
 }
@@ -208,7 +209,7 @@ func (c *Client) AddTemporaryRule(network string, ttlSecs uint64, description st
 		return "", 0, "", err
 	}
 	if resp.Type != "rule_added" {
-		return "", 0, "", fmt.Errorf("unexpected response: %s", resp.Type)
+		return "", 0, "", apperr.New(apperr.GatewayProtocol, "unexpected response: %s", resp.Type)
 	}
 	return resp.RuleID, resp.ExpiresAt, resp.KernelWarning, nil
 }
@@ -225,7 +226,7 @@ func (c *Client) RemoveRule(ruleID string) (kernelWarning string, err error) {
 		return "", err
 	}
 	if resp.Type != "rule_removed" {
-		return "", fmt.Errorf("unexpected response: %s", resp.Type)
+		return "", apperr.New(apperr.GatewayProtocol, "unexpected response: %s", resp.Type)
 	}
 	return resp.KernelWarning, nil
 }
@@ -255,7 +256,7 @@ func (c *Client) GetAuditLog(limit int) ([]AuditRowView, bool, error) {
 // avoid an unnecessary round trip.
 func (c *Client) AddManualRule(network string, ttlSecs uint64, reason string) (ruleID string, expiresAt int64, kernelWarning string, err error) {
 	if strings.TrimSpace(reason) == "" {
-		return "", 0, "", fmt.Errorf("reason is required for manual rules")
+		return "", 0, "", apperr.New(apperr.FieldInvalid, "reason is required for manual rules")
 	}
 	resp, err := c.send(Request{
 		Type:    "add_manual_rule",
@@ -267,7 +268,7 @@ func (c *Client) AddManualRule(network string, ttlSecs uint64, reason string) (r
 		return "", 0, "", err
 	}
 	if resp.Type != "rule_added" {
-		return "", 0, "", fmt.Errorf("unexpected response: %s", resp.Type)
+		return "", 0, "", apperr.New(apperr.GatewayProtocol, "unexpected response: %s", resp.Type)
 	}
 	return resp.RuleID, resp.ExpiresAt, resp.KernelWarning, nil
 }
@@ -366,7 +367,7 @@ func (c *Client) send(req Request) (*Response, error) {
 	}
 
 	if resp.Type == "error" {
-		return nil, fmt.Errorf("gateway error: %s", resp.Message)
+		return nil, apperr.New(apperr.GatewayRefused, "gateway error: %s", resp.refusal())
 	}
 	return resp, nil
 }
@@ -407,7 +408,7 @@ func (c *Client) send(req Request) (*Response, error) {
 func (c *Client) roundTrip(req Request) (resp *Response, dispatched bool, err error) {
 	rawConn, err := net.DialTimeout("unix", c.socketPath, c.timeout)
 	if err != nil {
-		return nil, false, fmt.Errorf("connect to gateway: %w", err)
+		return nil, false, apperr.Wrap(apperr.GatewayUnavailable, err, "connect to gateway")
 	}
 
 	// Optionally upgrade to mTLS.
@@ -416,24 +417,24 @@ func (c *Client) roundTrip(req Request) (resp *Response, dispatched bool, err er
 		tlsConn := tls.Client(rawConn, c.tlsConfig)
 		if err := tlsConn.SetDeadline(time.Now().Add(c.timeout)); err != nil {
 			_ = rawConn.Close()
-			return nil, false, fmt.Errorf("set deadline: %w", err)
+			return nil, false, apperr.Wrap(apperr.GatewayUnavailable, err, "set deadline")
 		}
 		if err := tlsConn.Handshake(); err != nil {
 			_ = rawConn.Close()
-			return nil, false, fmt.Errorf("mTLS handshake: %w", err)
+			return nil, false, apperr.Wrap(apperr.GatewayUnavailable, err, "mTLS handshake")
 		}
 		conn = tlsConn
 	}
 	defer func() { _ = conn.Close() }()
 
 	if err := conn.SetDeadline(time.Now().Add(c.timeout)); err != nil {
-		return nil, false, fmt.Errorf("set deadline: %w", err)
+		return nil, false, apperr.Wrap(apperr.GatewayUnavailable, err, "set deadline")
 	}
 
 	// Write length-prefixed JSON
 	data, err := json.Marshal(req)
 	if err != nil {
-		return nil, false, fmt.Errorf("marshal request: %w", err)
+		return nil, false, apperr.Wrap(apperr.ModelRequestInvalid, err, "marshal request")
 	}
 
 	lenBuf := make([]byte, 4)
@@ -443,29 +444,29 @@ func (c *Client) roundTrip(req Request) (resp *Response, dispatched bool, err er
 	// already be in flight even if a Write call below returns an error.
 	dispatched = true
 	if err := writeAll(conn, lenBuf); err != nil {
-		return nil, true, fmt.Errorf("write length: %w", err)
+		return nil, true, apperr.Wrap(apperr.GatewayUnavailable, err, "write length")
 	}
 	if err := writeAll(conn, data); err != nil {
-		return nil, true, fmt.Errorf("write payload: %w", err)
+		return nil, true, apperr.Wrap(apperr.GatewayUnavailable, err, "write payload")
 	}
 
 	// Read response
 	if _, err := io.ReadFull(conn, lenBuf); err != nil {
-		return nil, true, fmt.Errorf("read response length: %w", err)
+		return nil, true, apperr.Wrap(apperr.GatewayUnavailable, err, "read response length")
 	}
 	respLen := binary.BigEndian.Uint32(lenBuf)
 	if respLen > 1048576 {
-		return nil, true, fmt.Errorf("response too large: %d bytes", respLen)
+		return nil, true, apperr.New(apperr.GatewayProtocol, "response too large: %d bytes", respLen)
 	}
 
 	respBuf := make([]byte, respLen)
 	if _, err := io.ReadFull(conn, respBuf); err != nil {
-		return nil, true, fmt.Errorf("read response: %w", err)
+		return nil, true, apperr.Wrap(apperr.GatewayUnavailable, err, "read response")
 	}
 
 	var out Response
 	if err := json.Unmarshal(respBuf, &out); err != nil {
-		return nil, true, fmt.Errorf("unmarshal response: %w", err)
+		return nil, true, apperr.Wrap(apperr.GatewayProtocol, err, "unmarshal response")
 	}
 
 	return &out, true, nil

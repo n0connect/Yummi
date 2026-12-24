@@ -9,8 +9,8 @@ package eino
 
 import (
 	"context"
-	"fmt"
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"strings"
 	"time"
 
@@ -100,7 +100,7 @@ func NewOllamaChatModel(ctx context.Context, baseURL, modelName, apiKey string, 
 	}
 	cm, err := openai.NewChatModel(ctx, cfg)
 	if err != nil {
-		return nil, fmt.Errorf("eino: construct chat model: %w", err)
+		return nil, apperr.Wrap(apperr.ModelRequestInvalid, err, "eino: construct chat model")
 	}
 	return cm, nil
 }

@@ -2,7 +2,7 @@ package api
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 )
 
@@ -59,10 +60,10 @@ func allowedAgentTerminalVerb(tool string) bool {
 // this view. A non-read verb is refused before any MCP traffic.
 func agentTerminalCall(ctx context.Context, c agentTerminalCaller, tool string, args map[string]any) (string, error) {
 	if !allowedAgentTerminalVerb(tool) {
-		return "", fmt.Errorf("terminal view is read-only: %q is not permitted", tool)
+		return "", apperr.New(apperr.TerminalFailed, "terminal view is read-only: %q is not permitted", tool)
 	}
 	if c == nil {
-		return "", fmt.Errorf("sandbox terminal client not configured")
+		return "", apperr.New(apperr.TerminalUnavailable, "sandbox terminal client not configured")
 	}
 	res, err := c.CallTool(ctx, tool, args)
 	if err != nil {
@@ -75,7 +76,7 @@ func agentTerminalCall(ctx context.Context, c agentTerminalCaller, tool string, 
 		}
 	}
 	if res.IsError {
-		return "", fmt.Errorf("%s", strings.TrimSpace(b.String()))
+		return "", apperr.Wrap(apperr.TerminalFailed, errors.New(strings.TrimSpace(b.String())), "sandbox terminal")
 	}
 	return b.String(), nil
 }
@@ -114,7 +115,7 @@ func HandleListAgentTerminals(c agentTerminalCaller) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		out, err := agentTerminalCall(r.Context(), c, "term_list", map[string]any{})
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "terminal list failed", err)
+			writeError(w, apperr.TerminalFailed, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"terminals": parseTermList(out)})
@@ -129,14 +130,14 @@ func HandleReadAgentTerminal(c agentTerminalCaller) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		if !agentTerminalIDPattern.MatchString(id) {
-			writeError(w, http.StatusBadRequest, "invalid terminal id", nil)
+			writeError(w, apperr.TerminalIDInvalid, nil)
 			return
 		}
 		lines := agentTerminalDefaultLines
 		if q := r.URL.Query().Get("lines"); q != "" {
 			n, err := strconv.Atoi(q)
 			if err != nil || n < 1 {
-				writeError(w, http.StatusBadRequest, "invalid lines", nil)
+				writeError(w, apperr.LimitInvalid, nil)
 				return
 			}
 			if n > agentTerminalMaxLines {
@@ -146,7 +147,7 @@ func HandleReadAgentTerminal(c agentTerminalCaller) http.HandlerFunc {
 		}
 		out, err := agentTerminalCall(r.Context(), c, "term_read", map[string]any{"id": id, "lines": lines})
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "terminal read failed", err)
+			writeError(w, apperr.TerminalFailed, err)
 			return
 		}
 		clean := threatscan.StripANSI(out)
@@ -164,15 +165,15 @@ func HandleCloseAgentTerminal(c agentTerminalCaller) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		if !agentTerminalIDPattern.MatchString(id) {
-			writeError(w, http.StatusBadRequest, "invalid terminal id", nil)
+			writeError(w, apperr.TerminalIDInvalid, nil)
 			return
 		}
 		if c == nil {
-			writeError(w, http.StatusBadGateway, "sandbox terminal client not configured", nil)
+			writeError(w, apperr.TerminalUnavailable, nil)
 			return
 		}
 		if _, err := c.CallTool(r.Context(), "term_close", map[string]any{"id": id}); err != nil {
-			writeError(w, http.StatusBadGateway, "terminal close failed", err)
+			writeError(w, apperr.TerminalFailed, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"id": id, "closed": true})

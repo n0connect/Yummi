@@ -151,7 +151,7 @@ func stepNode(ctx context.Context, s *GraphState) (string, error) {
 	}
 
 	// All remaining control actions consume one step budget unit.
-	_ = s.store.Update(s.taskID, func(t *Task) { t.StepsUsed++ })
+	s.store.Amend(s.taskID, func(t *Task) { t.StepsUsed++ })
 	s.pendingAct = msg.Action
 
 	switch msg.Tag {

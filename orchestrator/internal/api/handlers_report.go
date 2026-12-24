@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/report"
 	"github.com/n0connect/yummi/orchestrator/internal/session"
@@ -21,13 +22,13 @@ func HandleGenerateReport(ks *knowledge.Store, sm *session.Manager) http.Handler
 			sessionID = chi.URLParam(r, "id")
 		}
 		if !isValidSessionID(sessionID) {
-			writeError(w, http.StatusBadRequest, "invalid session id format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 
 		if sm != nil {
 			if _, err := sm.Get(sessionID); err != nil {
-				writeError(w, http.StatusNotFound, "session not found", err)
+				writeError(w, apperr.SessionNotFound, err)
 				return
 			}
 		}
@@ -41,7 +42,7 @@ func HandleGenerateReport(ks *knowledge.Store, sm *session.Manager) http.Handler
 		switch repFmt {
 		case report.FormatHackerOne, report.FormatBugcrowd, report.FormatExecutive, report.FormatJSON:
 		default:
-			writeError(w, http.StatusBadRequest, fmt.Sprintf("unsupported format '%s' (allowed: hackerone, bugcrowd, executive, json)", fmtParam), nil)
+			reject(w, apperr.FieldInvalid, "unsupported format %q (allowed: hackerone, bugcrowd, executive, json)", fmtParam)
 			return
 		}
 
@@ -77,7 +78,7 @@ func HandleGenerateReport(ks *knowledge.Store, sm *session.Manager) http.Handler
 
 		out, contentType, err := report.Generate(data, repFmt)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to generate report", err)
+			writeError(w, apperr.ReportFailed, err)
 			return
 		}
 

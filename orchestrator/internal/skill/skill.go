@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 	"gopkg.in/yaml.v3"
 )
@@ -75,7 +76,7 @@ func Validate(s Skill) error {
 	}
 	s = Normalize(s)
 	if msg := threatscan.FirstThreatMessage(s.Name+"\n"+s.Description+"\n"+s.Knowledge, threatscan.ScopeStrict); msg != "" {
-		return fmt.Errorf("skill %s failed threat scan: %s", s.Name, msg)
+		return apperr.New(apperr.SkillThreat, "skill %s failed threat scan: %s", s.Name, msg)
 	}
 	return nil
 }
@@ -86,25 +87,25 @@ func Validate(s Skill) error {
 func ValidateSchema(s Skill) error {
 	s = Normalize(s)
 	if s.SchemaVersion != 1 {
-		return fmt.Errorf("unsupported schema_version %d", s.SchemaVersion)
+		return apperr.New(apperr.SkillInvalid, "unsupported schema_version %d", s.SchemaVersion)
 	}
 	if !skillNamePattern.MatchString(s.Name) {
-		return fmt.Errorf("invalid skill name %q", s.Name)
+		return apperr.New(apperr.SkillInvalid, "invalid skill name %q", s.Name)
 	}
 	if !skillVersionPattern.MatchString(s.Version) {
-		return fmt.Errorf("invalid semantic version %q", s.Version)
+		return apperr.New(apperr.SkillInvalid, "invalid semantic version %q", s.Version)
 	}
 	if len(s.Triggers) == 0 {
-		return fmt.Errorf("skill %s has no triggers", s.Name)
+		return apperr.New(apperr.SkillInvalid, "skill %s has no triggers", s.Name)
 	}
 	if len(s.Triggers) > 32 || len(s.Tools) > 32 || len(s.References) > 32 {
-		return fmt.Errorf("skill %s exceeds list limits", s.Name)
+		return apperr.New(apperr.SkillInvalid, "skill %s exceeds list limits", s.Name)
 	}
 	if len(s.Description) > 1000 || len(s.Knowledge) > 16000 {
-		return fmt.Errorf("skill %s exceeds content limits", s.Name)
+		return apperr.New(apperr.SkillInvalid, "skill %s exceeds content limits", s.Name)
 	}
 	if s.PlanStepLimit < 0 || s.PlanStepLimit > 20 {
-		return fmt.Errorf("skill %s has invalid plan_step_limit %d", s.Name, s.PlanStepLimit)
+		return apperr.New(apperr.SkillInvalid, "skill %s has invalid plan_step_limit %d", s.Name, s.PlanStepLimit)
 	}
 	return nil
 }
@@ -166,7 +167,7 @@ func LoadDir(dir string) (*Registry, error) {
 func LoadDirWithOrigin(dir, origin string) (*Registry, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("skill: read dir %s: %w", dir, err)
+		return nil, apperr.Wrap(apperr.SkillSkipped, err, "skill: read dir %s", dir)
 	}
 	var skills []Skill
 	for _, e := range entries {
@@ -254,7 +255,7 @@ func (r *Registry) Add(s Skill) *Registry {
 // prompt blocks in a long-running process.
 func (r *Registry) Upsert(s Skill) error {
 	if r == nil {
-		return fmt.Errorf("skill registry unavailable")
+		return apperr.New(apperr.SkillNotActivated, "skill registry unavailable")
 	}
 	s = Normalize(s)
 	if err := Validate(s); err != nil {

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/session"
@@ -63,31 +63,6 @@ func HandleHealthz(w http.ResponseWriter, r *http.Request) {
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
 
-func writeJSON(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(data); err != nil {
-		slog.Error("json encode failed", "error", err)
-	}
-}
-
-// writeError writes an RFC 7807-style problem-details response.
-func writeError(w http.ResponseWriter, status int, title string, err error) {
-	detail := ""
-	if err != nil {
-		detail = err.Error()
-		slog.Error(title, "error", err)
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"type":   "about:blank",
-		"title":  title,
-		"status": status,
-		"detail": detail,
-	})
-}
-
 func normalizeSessionID(sessionID string) string {
 	if sessionID == "" {
 		return "default"
@@ -136,7 +111,7 @@ func isValidSessionID(id string) bool {
 // duplicated this exact three-line guard before this extraction.
 func checkOptionalSessionID(w http.ResponseWriter, sessionID string) bool {
 	if sessionID != "" && sessionID != "default" && !isValidSessionID(sessionID) {
-		writeError(w, http.StatusBadRequest, "invalid session id format", nil)
+		writeError(w, apperr.SessionIDInvalid, nil)
 		return false
 	}
 	return true

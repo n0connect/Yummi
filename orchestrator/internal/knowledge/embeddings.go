@@ -2,14 +2,15 @@ package knowledge
 
 import (
 	"context"
+	"database/sql"
 	"encoding/binary"
-	"encoding/json"
-	"fmt"
 	"log/slog"
 	"math"
 	"sort"
 
 	"github.com/google/uuid"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // SetEmbedder configures the store to embed procedural-memory tactics on
@@ -63,19 +64,15 @@ func (s *Store) NearestContexts(ctx context.Context, model string, queryVec []fl
 			 WHERE e.source_table='persistent_context' AND e.model=? AND p.session_id=? LIMIT ?`,
 			model, sessionID, procedureCandidateCap)
 		if err != nil {
-			return nil, fmt.Errorf("nearest contexts: %w", err)
+			return nil, apperr.Wrap(apperr.StoreRead, err, "nearest contexts")
 		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var pc PersistentContext
+		candidates, err = readRows(rows, "nearest contexts", func(rows *sql.Rows, _ ...any) (scored, error) {
 			var blob []byte
-			if err := rows.Scan(&pc.ID, &pc.SessionID, &pc.Key, &pc.Value, &pc.Origin, &pc.CreatedAt, &pc.UpdatedAt, &blob); err != nil {
-				continue
-			}
-			candidates = append(candidates, scored{pc: pc, score: cosineSimilarity(queryVec, decodeVector(blob))})
-		}
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("nearest contexts: %w", err)
+			pc, err := scanContext(rows, &blob)
+			return scored{pc: pc, score: cosineSimilarity(queryVec, decodeVector(blob))}, err
+		})
+		if err != nil {
+			return nil, err
 		}
 	} else {
 		s.mu.RLock()
@@ -151,7 +148,7 @@ func (s *Store) SaveEmbedding(ctx context.Context, sourceTable, sourceID, model 
 			   dim=excluded.dim, vector=excluded.vector, created_at=excluded.created_at`,
 			uuid.NewString(), sourceTable, sourceID, model, len(vec), blob)
 		if err != nil {
-			return fmt.Errorf("save embedding: %w", err)
+			return apperr.Wrap(apperr.StoreWrite, err, "save embedding")
 		}
 	}
 	s.mu.Lock()
@@ -230,24 +227,15 @@ func (s *Store) NearestTactics(ctx context.Context, model string, queryVec []flo
 		args = append(args, procedureCandidateCap)
 		rows, err := s.db.QueryContext(ctx, query, args...)
 		if err != nil {
-			return nil, fmt.Errorf("nearest tactics: %w", err)
+			return nil, apperr.Wrap(apperr.StoreRead, err, "nearest tactics")
 		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var t Tactic
-			var tags string
+		candidates, err = readRows(rows, "nearest tactics", func(rows *sql.Rows, _ ...any) (scored, error) {
 			var blob []byte
-			if err := rows.Scan(&t.ID, &t.Tool, &t.CommandPattern, &t.Outcome, &tags, &t.Note,
-				&t.HitCount, &t.LastUsedAt, &t.CreatedAt, &blob); err != nil {
-				continue
-			}
-			if tags != "" {
-				_ = json.Unmarshal([]byte(tags), &t.ContextTags)
-			}
-			candidates = append(candidates, scored{t, cosineSimilarity(queryVec, decodeVector(blob)) * outcomeWeight(t.Outcome)})
-		}
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("nearest tactics: %w", err)
+			t, err := scanTactic(rows, &blob)
+			return scored{t, cosineSimilarity(queryVec, decodeVector(blob)) * outcomeWeight(t.Outcome)}, err
+		})
+		if err != nil {
+			return nil, err
 		}
 	} else {
 		s.mu.RLock()
@@ -302,20 +290,15 @@ func (s *Store) NearestFindings(ctx context.Context, model string, queryVec []fl
 			 WHERE e.source_table='findings' AND e.model=? AND f.session_id=?
 			 LIMIT ?`, model, sessionID, procedureCandidateCap)
 		if err != nil {
-			return nil, fmt.Errorf("nearest findings: %w", err)
+			return nil, apperr.Wrap(apperr.StoreRead, err, "nearest findings")
 		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var f Finding
+		candidates, err = readRows(rows, "nearest findings", func(rows *sql.Rows, _ ...any) (scored, error) {
 			var blob []byte
-			if err := rows.Scan(&f.ID, &f.SessionID, &f.TargetID, &f.Severity, &f.Title, &f.Description,
-				&f.Evidence, &f.Source, &f.TaskID, &f.CreatedAt, &blob); err != nil {
-				continue
-			}
-			candidates = append(candidates, scored{f, cosineSimilarity(queryVec, decodeVector(blob))})
-		}
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("nearest findings: %w", err)
+			f, err := scanFinding(rows, &blob)
+			return scored{f, cosineSimilarity(queryVec, decodeVector(blob))}, err
+		})
+		if err != nil {
+			return nil, err
 		}
 	} else {
 		s.mu.RLock()

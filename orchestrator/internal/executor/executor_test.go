@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -184,30 +185,66 @@ func TestRunScopedCommandFailsClosedWhenGatewayUnreachable(t *testing.T) {
 	}
 }
 
-// TestRunScopedCommandSurfacesGatewayKernelWarning preserves mixed-version
-// compatibility: if an older gateway reports a partial-commit warning, the
-// executor must still carry it into the operator-visible sandbox result.
-func TestRunScopedCommandSurfacesGatewayKernelWarning(t *testing.T) {
-	const warning = "policy rule added but the nftables kernel unlock for 10.0.0.5/32 failed (no such device) — sandbox traffic to this target is still dropped"
+// An allowed target is already open in the gateway's packet filter. Running a
+// command against it must not add a rule: that would extend a permit every time
+// it is used, and leave copies behind when the operator removes the original.
+func TestRunScopedCommandNeverOpensEgressItself(t *testing.T) {
+	var requests []string
+	var purpose string
 	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
-		switch req.Type {
-		case "check_scope":
-			return gateway.Response{Type: "scope_check_result", IP: req.IP, Verdict: "allow"}
-		case "add_temporary_rule":
-			return gateway.Response{Type: "rule_added", RuleID: "r1", ExpiresAt: 9999, KernelWarning: warning}
-		default:
-			return gateway.Response{Type: "error", Message: "unexpected request"}
-		}
+		requests = append(requests, req.Type)
+		purpose = req.Purpose
+		return gateway.Response{Type: "scope_check_result", IP: req.IP, Verdict: "allow"}
 	})
 	pc := gateway.NewClient(socket)
-	bridge := sandbox.NewBridge("yummi-sandbox-test-nonexistent") // real bridge; docker exec fails harmlessly, we only assert the warning
+	bridge := sandbox.NewBridge("yummi-sandbox-test-nonexistent") // docker exec fails harmlessly; only the gateway traffic counts
 
-	result, _ := RunScopedCommand(context.Background(), bridge, pc, "nmap -sV 10.0.0.5")
-	if result == nil {
-		t.Fatal("expected a non-nil result (docker exec ran and failed with an exit code, not a startup error)")
+	_, _ = RunScopedCommand(context.Background(), bridge, pc, "nmap -sV 10.0.0.5")
+	if len(requests) != 1 || requests[0] != "check_scope" {
+		t.Fatalf("gateway requests = %v, want exactly one check_scope", requests)
 	}
-	if result.Warning != warning {
-		t.Fatalf("expected gateway kernel_warning to reach result.Warning, got %q", result.Warning)
+	if purpose != "run: nmap -sV 10.0.0.5" {
+		t.Fatalf("the audit purpose is %q", purpose)
+	}
+}
+
+func TestCheckAddressesJudgesEveryAddress(t *testing.T) {
+	verdicts := map[string]string{
+		"10.0.0.1": "allow", "10.0.0.2": "allow",
+		"8.8.8.8": "block", "9.9.9.9": "needs_approval", "1.0.0.1": "needs_approval",
+		"7.7.7.7": "something new", "scope.example": "allow",
+	}
+	ask := func(addr string) (string, error) { return verdicts[addr], nil }
+	tests := []struct {
+		name string
+		ips  []string
+		want error
+		held []string
+	}{
+		{"all allowed", []string{"10.0.0.1", "10.0.0.2"}, nil, nil},
+		// The packet filter drops the blocked address; nothing is opened for it.
+		{"allowed next to blocked", []string{"10.0.0.1", "8.8.8.8"}, nil, nil},
+		{"all blocked", []string{"8.8.8.8"}, ErrOutOfScope, nil},
+		// The first address used to answer for all of them.
+		{"unapproved behind an allowed one", []string{"10.0.0.1", "9.9.9.9", "1.0.0.1"}, ErrEgressApprovalRequired, []string{"9.9.9.9", "1.0.0.1"}},
+		{"unknown verdict", []string{"10.0.0.1", "7.7.7.7"}, ErrOutOfScope, nil},
+		{"unresolved name", nil, nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := checkAddresses("scope.example", tt.ips, ask)
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("got %v, want %v", err, tt.want)
+			}
+			var held execution.EgressApprovalRequiredError
+			if errors.As(err, &held) && !slices.Equal(held.IPs, tt.held) {
+				t.Fatalf("held %v, want %v", held.IPs, tt.held)
+			}
+		})
+	}
+	failing := func(string) (string, error) { return "", errors.New("socket gone") }
+	if err := checkAddresses("h", []string{"10.0.0.1"}, failing); err == nil || errors.Is(err, ErrOutOfScope) {
+		t.Fatalf("a failed check has to stop the command as its own failure, got %v", err)
 	}
 }
 

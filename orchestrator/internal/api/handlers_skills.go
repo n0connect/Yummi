@@ -2,7 +2,6 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -11,6 +10,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"gopkg.in/yaml.v3"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/logging"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
 	"github.com/n0connect/yummi/orchestrator/internal/skillcurator"
@@ -21,7 +22,7 @@ import (
 func HandleListPendingSkills(store *skillcurator.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if store == nil {
-			writeError(w, http.StatusServiceUnavailable, "skill curator unavailable", errors.New("skillcurator store not configured"))
+			writeError(w, apperr.CuratorUnavailable, nil)
 			return
 		}
 		status := r.URL.Query().Get("status")
@@ -30,7 +31,7 @@ func HandleListPendingSkills(store *skillcurator.Store) http.HandlerFunc {
 		}
 		items, err := store.List(r.Context(), status)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "list failed", err)
+			writeError(w, apperr.StoreRead, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, items)
@@ -48,44 +49,46 @@ var skillFilenameSanitizer = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
 func HandleApprovePendingSkill(store *skillcurator.Store, reg *skill.Registry, skillDir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if store == nil {
-			writeError(w, http.StatusServiceUnavailable, "skill curator unavailable", errors.New("skillcurator store not configured"))
+			writeError(w, apperr.CuratorUnavailable, nil)
 			return
 		}
 		id := chi.URLParam(r, "id")
 		ps, ok, err := store.Get(r.Context(), id)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "lookup failed", err)
+			writeError(w, apperr.StoreRead, err)
 			return
 		}
 		if !ok {
-			writeError(w, http.StatusNotFound, "not found", errors.New("no such pending skill"))
+			writeError(w, apperr.PendingSkillNotFound, nil)
 			return
 		}
 
 		var s skill.Skill
 		if err := yaml.Unmarshal([]byte(ps.DraftYAML), &s); err != nil {
-			writeError(w, http.StatusInternalServerError, "malformed draft", err)
+			writeError(w, apperr.SkillNotActivated, err)
 			return
 		}
 		if msg := threatscan.FirstThreatMessage(s.Name+"\n"+s.Description+"\n"+s.Knowledge, threatscan.ScopeStrict); msg != "" {
-			writeError(w, http.StatusConflict, "draft failed re-scan", errors.New(msg))
+			writeError(w, apperr.SkillThreat, apperr.New(apperr.SkillThreat, "%s", msg))
 			return
 		}
 		s = skill.Normalize(s)
 		if err := skill.Validate(s); err != nil {
-			writeError(w, http.StatusConflict, "draft failed schema validation", err)
+			writeError(w, apperr.SkillInvalid, err)
 			return
 		}
 
 		var req struct {
 			Reason string `json:"reason"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		if !decodeOptional(w, r, &req) {
+			return
+		}
 
 		// Claim pending->activating first. "approved" is committed only after
 		// durable file persistence and live-registry activation both succeed.
 		if _, err := store.ClaimActivation(r.Context(), id); err != nil {
-			writeError(w, http.StatusConflict, "activation claim failed", err)
+			writeError(w, apperr.PendingSkillConflict, err)
 			return
 		}
 
@@ -101,12 +104,14 @@ func HandleApprovePendingSkill(store *skillcurator.Store, reg *skill.Registry, s
 			activationErr = reg.Upsert(s)
 		}
 		if activationErr != nil {
-			_, _ = store.CompleteActivation(r.Context(), id, activationErr)
-			writeError(w, http.StatusInternalServerError, "skill activation failed", activationErr)
+			if _, err := store.CompleteActivation(r.Context(), id, activationErr); err != nil {
+				logging.Failure("return skill draft to pending", err, "id", id)
+			}
+			writeError(w, apperr.SkillNotActivated, activationErr)
 			return
 		}
 		if _, err := store.CompleteActivation(r.Context(), id, nil); err != nil {
-			writeError(w, http.StatusInternalServerError, "activation commit failed", err)
+			writeError(w, apperr.SkillNotActivated, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"resolved": true})
@@ -168,7 +173,7 @@ func writeSkillAtomically(dir, name string, body []byte) error {
 func HandleProposeSkillTrajectory(worker *skillcurator.Worker) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if worker == nil {
-			writeError(w, http.StatusServiceUnavailable, "skill curator unavailable", errors.New("skill curator worker not configured"))
+			writeError(w, apperr.CuratorUnavailable, nil)
 			return
 		}
 		var req struct {
@@ -179,11 +184,11 @@ func HandleProposeSkillTrajectory(worker *skillcurator.Worker) http.HandlerFunc 
 			Observations []string `json:"observations"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 		if req.Goal == "" && req.Summary == "" && len(req.Observations) == 0 {
-			writeError(w, http.StatusBadRequest, "empty trajectory", errors.New("goal, summary, and observations are all empty"))
+			writeError(w, apperr.TrajectoryEmpty, nil)
 			return
 		}
 		accepted := worker.Submit(skillcurator.Trajectory{
@@ -202,16 +207,18 @@ func HandleProposeSkillTrajectory(worker *skillcurator.Worker) http.HandlerFunc 
 func HandleRejectPendingSkill(store *skillcurator.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if store == nil {
-			writeError(w, http.StatusServiceUnavailable, "skill curator unavailable", errors.New("skillcurator store not configured"))
+			writeError(w, apperr.CuratorUnavailable, nil)
 			return
 		}
 		id := chi.URLParam(r, "id")
 		var req struct {
 			Reason string `json:"reason"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		if !decodeOptional(w, r, &req) {
+			return
+		}
 		if _, err := store.Resolve(r.Context(), id, false, req.Reason); err != nil {
-			writeError(w, http.StatusNotFound, "resolve failed", err)
+			writeError(w, apperr.PendingSkillNotFound, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"resolved": true})

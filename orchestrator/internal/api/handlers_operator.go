@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
 )
@@ -73,7 +74,7 @@ func HandleOperatorBriefing(reg *skill.Registry, ks *knowledge.Store) http.Handl
 		// handlers), not a silently-empty result.
 		if session != "" {
 			if !isValidSessionID(session) {
-				writeError(w, http.StatusBadRequest, "invalid session id format", nil)
+				writeError(w, apperr.SessionIDInvalid, nil)
 				return
 			}
 			if ks != nil {

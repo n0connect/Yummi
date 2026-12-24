@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/executor"
 	"github.com/n0connect/yummi/orchestrator/internal/gateway"
+	"github.com/n0connect/yummi/orchestrator/internal/logging"
 	"github.com/n0connect/yummi/orchestrator/internal/sandbox"
 	"github.com/n0connect/yummi/orchestrator/internal/session"
 )
@@ -30,13 +32,12 @@ func HandleGatewayStatus(pc *gateway.Client) http.HandlerFunc {
 
 		status, err := pc.GetStatus()
 		if err != nil {
-			writeJSON(w, http.StatusOK, map[string]any{
+			unreachable(w, "read gateway status", err, map[string]any{
 				"level":                    0,
 				"rules_active":             false,
 				"policy_kernel_consistent": false,
 				"enforcement_generation":   0,
 				"status":                   "disconnected",
-				"error":                    err.Error(),
 			})
 			return
 		}
@@ -63,9 +64,9 @@ func HandleSandboxStatus(bridge *sandbox.Bridge) http.HandlerFunc {
 			return
 		}
 
-		err := bridge.Ping(r.Context())
 		status := "healthy"
-		if err != nil {
+		if err := bridge.Ping(r.Context()); err != nil {
+			logging.Failure("ping sandbox", err)
 			status = "unreachable"
 		}
 
@@ -95,12 +96,12 @@ func HandleSandboxStatus(bridge *sandbox.Bridge) http.HandlerFunc {
 func HandleSandboxUpload(bridge *sandbox.Bridge, sm *session.Manager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if bridge == nil {
-			writeError(w, http.StatusServiceUnavailable, "sandbox bridge not configured", nil)
+			writeError(w, apperr.SandboxUnavailable, nil)
 			return
 		}
 		file, header, err := r.FormFile("file")
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "file field is required", err)
+			writeError(w, apperr.FieldRequired, apperr.Wrap(apperr.FieldRequired, err, "file field is required"))
 			return
 		}
 		defer func() { _ = file.Close() }()
@@ -108,14 +109,14 @@ func HandleSandboxUpload(bridge *sandbox.Bridge, sm *session.Manager) http.Handl
 
 		safeName, err := sandbox.SanitizeUploadFilename(header.Filename)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid filename", err)
+			writeError(w, apperr.FileInvalid, err)
 			return
 		}
 		if err := bridge.UploadFile(r.Context(), safeName, file); err != nil {
 			appendAuditSafe(sm, sessionID, "sandbox.upload.failed", "operator", map[string]any{
 				"filename": safeName, "size": header.Size, "error": err.Error(),
 			})
-			writeError(w, http.StatusBadGateway, "upload to sandbox failed", err)
+			writeError(w, apperr.SandboxUploadFailed, err)
 			return
 		}
 		appendAuditSafe(sm, sessionID, "sandbox.upload", "operator", map[string]any{
@@ -131,7 +132,7 @@ func HandleSandboxUpload(bridge *sandbox.Bridge, sm *session.Manager) http.Handl
 func HandleSandboxExec(bridge *sandbox.Bridge, pc *gateway.Client, sm *session.Manager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if bridge == nil {
-			writeError(w, http.StatusServiceUnavailable, "sandbox bridge not configured", nil)
+			writeError(w, apperr.SandboxUnavailable, nil)
 			return
 		}
 
@@ -140,11 +141,11 @@ func HandleSandboxExec(bridge *sandbox.Bridge, pc *gateway.Client, sm *session.M
 			SessionID string `json:"session_id,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 		if req.Command == "" {
-			writeError(w, http.StatusBadRequest, "command is required", nil)
+			reject(w, apperr.FieldRequired, "command is required")
 			return
 		}
 
@@ -160,14 +161,14 @@ func HandleSandboxExec(bridge *sandbox.Bridge, pc *gateway.Client, sm *session.M
 					"command": req.Command,
 					"error":   err.Error(),
 				})
-				writeError(w, http.StatusForbidden, "target is not in scope", nil)
+				writeError(w, apperr.OutOfScope, nil)
 				return
 			}
 			appendAuditSafe(sm, sessionID, "sandbox.exec.blocked", "gateway", map[string]any{
 				"command": req.Command,
 				"error":   err.Error(),
 			})
-			writeError(w, http.StatusServiceUnavailable, "gateway scope check unavailable", err)
+			writeError(w, apperr.ScopeCheckUnavailable, err)
 			return
 		}
 
@@ -182,9 +183,6 @@ func HandleSandboxExec(bridge *sandbox.Bridge, pc *gateway.Client, sm *session.M
 			"stdout":      result.Stdout,
 			"stderr":      result.Stderr,
 			"duration_ms": result.Duration,
-		}
-		if result.Warning != "" {
-			resp["warning"] = result.Warning
 		}
 		writeJSON(w, http.StatusOK, resp)
 	}
@@ -214,14 +212,14 @@ func HandleGetWebSearch(bridge *sandbox.Bridge) http.HandlerFunc {
 func HandleSetWebSearch(bridge *sandbox.Bridge, sm *session.Manager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if bridge == nil {
-			writeError(w, http.StatusServiceUnavailable, "sandbox unavailable", nil)
+			writeError(w, apperr.SandboxUnavailable, nil)
 			return
 		}
 		var req struct {
 			Enabled bool `json:"enabled"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 		cmd := "echo false > /tmp/yummi_web_search_state"
@@ -229,7 +227,7 @@ func HandleSetWebSearch(bridge *sandbox.Bridge, sm *session.Manager) http.Handle
 			cmd = "echo true > /tmp/yummi_web_search_state"
 		}
 		if res, err := bridge.Exec(r.Context(), cmd); err != nil || res == nil || res.ExitCode != 0 {
-			writeError(w, http.StatusInternalServerError, "failed to update web search state", err)
+			writeError(w, apperr.WebSearchNotSwitched, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"enabled": req.Enabled})

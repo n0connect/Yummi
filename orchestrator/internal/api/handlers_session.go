@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/scope"
 	"github.com/n0connect/yummi/orchestrator/internal/session"
@@ -20,7 +21,7 @@ func HandleListSessions(sm *session.Manager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessions, err := sm.List()
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to list sessions", err)
+			writeError(w, apperr.StoreRead, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, sessions)
@@ -43,15 +44,15 @@ func HandleCreateSession(sm *session.Manager, hubs ...*EventHub) http.HandlerFun
 			Name string `json:"name"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 		if req.Name == "" {
-			writeError(w, http.StatusBadRequest, "name is required", nil)
+			reject(w, apperr.FieldRequired, "name is required")
 			return
 		}
 		if !isValidName(req.Name) {
-			writeError(w, http.StatusBadRequest, "name must be 1-100 characters and only contain alphanumeric, spaces, underscores, or dashes", nil)
+			reject(w, apperr.FieldInvalid, "name must be 1-100 characters and only contain alphanumeric, spaces, underscores, or dashes")
 			return
 		}
 
@@ -65,7 +66,7 @@ func HandleCreateSession(sm *session.Manager, hubs ...*EventHub) http.HandlerFun
 		}
 
 		if err := sm.Create(&s); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to create session", err)
+			writeError(w, apperr.StoreWrite, err)
 			return
 		}
 		publishSessionChange(hubs, "session.created", s.ID)
@@ -77,12 +78,12 @@ func HandleGetSession(sm *session.Manager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		if !isValidSessionID(id) {
-			writeError(w, http.StatusBadRequest, "invalid session id format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 		s, err := sm.Get(id)
 		if err != nil {
-			writeError(w, http.StatusNotFound, "session not found", err)
+			writeError(w, apperr.SessionNotFound, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, s)
@@ -96,7 +97,7 @@ func HandleListMessages(sm *session.Manager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		if !isValidSessionID(id) {
-			writeError(w, http.StatusBadRequest, "invalid session id format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 		limit := 200
@@ -107,7 +108,7 @@ func HandleListMessages(sm *session.Manager) http.HandlerFunc {
 		}
 		msgs, err := sm.ListMessages(normalizeSessionID(id), limit)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to list messages", err)
+			writeError(w, apperr.StoreRead, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, msgs)
@@ -118,7 +119,7 @@ func HandleUpdateSession(sm *session.Manager, hubs ...*EventHub) http.HandlerFun
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		if !isValidSessionID(id) {
-			writeError(w, http.StatusBadRequest, "invalid session id format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 		var req struct {
@@ -127,19 +128,19 @@ func HandleUpdateSession(sm *session.Manager, hubs ...*EventHub) http.HandlerFun
 			GatewayLevel *int    `json:"gateway_level,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 
 		s, err := sm.Get(id)
 		if err != nil {
-			writeError(w, http.StatusNotFound, "session not found", err)
+			writeError(w, apperr.SessionNotFound, err)
 			return
 		}
 
 		if req.Name != nil {
 			if !isValidName(*req.Name) {
-				writeError(w, http.StatusBadRequest, "name must be 1-100 characters and only contain alphanumeric, spaces, underscores, or dashes", nil)
+				reject(w, apperr.FieldInvalid, "name must be 1-100 characters and only contain alphanumeric, spaces, underscores, or dashes")
 				return
 			}
 			s.Name = *req.Name
@@ -147,7 +148,7 @@ func HandleUpdateSession(sm *session.Manager, hubs ...*EventHub) http.HandlerFun
 		if req.Status != nil {
 			status := *req.Status
 			if status != "active" && status != "closed" {
-				writeError(w, http.StatusBadRequest, "status must be either active or closed", nil)
+				reject(w, apperr.FieldInvalid, "status must be either active or closed")
 				return
 			}
 			s.Status = status
@@ -155,7 +156,7 @@ func HandleUpdateSession(sm *session.Manager, hubs ...*EventHub) http.HandlerFun
 		if req.GatewayLevel != nil {
 			lvl := *req.GatewayLevel
 			if lvl < 0 || lvl > 5 {
-				writeError(w, http.StatusBadRequest, "gateway_level must be between 0 and 5", nil)
+				reject(w, apperr.FieldInvalid, "gateway_level must be between 0 and 5")
 				return
 			}
 			s.GatewayLevel = lvl
@@ -163,7 +164,7 @@ func HandleUpdateSession(sm *session.Manager, hubs ...*EventHub) http.HandlerFun
 		s.UpdatedAt = time.Now().Unix()
 
 		if err := sm.Update(s); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to update session", err)
+			writeError(w, apperr.StoreWrite, err)
 			return
 		}
 		publishSessionChange(hubs, "session.updated", s.ID)
@@ -175,11 +176,11 @@ func HandleDeleteSession(sm *session.Manager, hubs ...*EventHub) http.HandlerFun
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		if !isValidSessionID(id) {
-			writeError(w, http.StatusBadRequest, "invalid session id format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 		if err := sm.Delete(id); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to delete session", err)
+			writeError(w, apperr.StoreWrite, err)
 			return
 		}
 		publishSessionChange(hubs, "session.deleted", id)
@@ -193,7 +194,7 @@ func HandleListTargets(ks *knowledge.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessionID := chi.URLParam(r, "sessionID")
 		if !isValidSessionID(sessionID) {
-			writeError(w, http.StatusBadRequest, "invalid session id format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, ks.ListTargets(sessionID))
@@ -204,7 +205,7 @@ func HandleCreateTarget(ks *knowledge.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessionID := chi.URLParam(r, "sessionID")
 		if !isValidSessionID(sessionID) {
-			writeError(w, http.StatusBadRequest, "invalid session id format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 		var req struct {
@@ -213,20 +214,20 @@ func HandleCreateTarget(ks *knowledge.Store) http.HandlerFunc {
 			Notes   string `json:"notes"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 		if req.Value == "" {
-			writeError(w, http.StatusBadRequest, "value is required", nil)
+			reject(w, apperr.FieldRequired, "value is required")
 			return
 		}
 		targetVal := scope.ExtractTarget("dummy " + req.Value)
 		if targetVal == "" || len(req.Value) > 253 {
-			writeError(w, http.StatusBadRequest, "value must be a valid IP, CIDR, hostname, or URL (max 253 chars)", nil)
+			reject(w, apperr.FieldInvalid, "value must be a valid IP, CIDR, hostname, or URL (max 253 chars)")
 			return
 		}
 		if len(req.Notes) > 1000 {
-			writeError(w, http.StatusBadRequest, "notes cannot exceed 1000 characters", nil)
+			reject(w, apperr.FieldTooLong, "notes cannot exceed 1000 characters")
 			return
 		}
 
@@ -240,7 +241,7 @@ func HandleCreateTarget(ks *knowledge.Store) http.HandlerFunc {
 		}
 
 		if err := ks.CreateTarget(r.Context(), t); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to create target", err)
+			writeError(w, apperr.StoreWrite, err)
 			return
 		}
 		writeJSON(w, http.StatusCreated, t)
@@ -253,7 +254,7 @@ func HandleListFindings(ks *knowledge.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessionID := chi.URLParam(r, "sessionID")
 		if !isValidSessionID(sessionID) {
-			writeError(w, http.StatusBadRequest, "invalid session id format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, ks.ListFindings(sessionID))
@@ -264,7 +265,7 @@ func HandleCreateFinding(ks *knowledge.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessionID := chi.URLParam(r, "sessionID")
 		if !isValidSessionID(sessionID) {
-			writeError(w, http.StatusBadRequest, "invalid session id format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 		var req struct {
@@ -274,27 +275,27 @@ func HandleCreateFinding(ks *knowledge.Store) http.HandlerFunc {
 			Evidence    string `json:"evidence"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 		if req.Title == "" || req.Severity == "" {
-			writeError(w, http.StatusBadRequest, "title and severity are required", nil)
+			reject(w, apperr.FieldRequired, "title and severity are required")
 			return
 		}
 		if !isValidSeverity(req.Severity) {
-			writeError(w, http.StatusBadRequest, "severity must be one of: info, low, medium, high, critical", nil)
+			reject(w, apperr.FieldInvalid, "severity must be one of: info, low, medium, high, critical")
 			return
 		}
 		if !titlePattern.MatchString(req.Title) {
-			writeError(w, http.StatusBadRequest, "title must be 1-200 characters and contain only alphanumeric, spaces, and basic punctuation", nil)
+			reject(w, apperr.FieldInvalid, "title must be 1-200 characters and contain only alphanumeric, spaces, and basic punctuation")
 			return
 		}
 		if len(req.Description) > 5000 {
-			writeError(w, http.StatusBadRequest, "description cannot exceed 5000 characters", nil)
+			reject(w, apperr.FieldTooLong, "description cannot exceed 5000 characters")
 			return
 		}
 		if len(req.Evidence) > 10000 {
-			writeError(w, http.StatusBadRequest, "evidence cannot exceed 10000 characters", nil)
+			reject(w, apperr.FieldTooLong, "evidence cannot exceed 10000 characters")
 			return
 		}
 
@@ -310,7 +311,7 @@ func HandleCreateFinding(ks *knowledge.Store) http.HandlerFunc {
 		}
 
 		if err := ks.RecordFinding(r.Context(), f); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to create finding", err)
+			writeError(w, apperr.StoreWrite, err)
 			return
 		}
 		writeJSON(w, http.StatusCreated, f)
@@ -321,14 +322,14 @@ func HandleListAudit(sm *session.Manager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessionID := chi.URLParam(r, "sessionID")
 		if !isValidSessionID(sessionID) {
-			writeError(w, http.StatusBadRequest, "invalid session id format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 		limit := 100
 		if raw := r.URL.Query().Get("limit"); raw != "" {
 			v, err := strconv.Atoi(raw)
 			if err != nil {
-				writeError(w, http.StatusBadRequest, "invalid limit query parameter", err)
+				writeError(w, apperr.LimitInvalid, err)
 				return
 			}
 			limit = clampLimit(v)
@@ -336,7 +337,7 @@ func HandleListAudit(sm *session.Manager) http.HandlerFunc {
 
 		events, err := sm.ListAudit(sessionID, limit)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to list audit events", err)
+			writeError(w, apperr.StoreRead, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, events)

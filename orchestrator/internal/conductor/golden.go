@@ -1,12 +1,13 @@
 package conductor
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 type GoldenFixture struct {
@@ -30,7 +31,7 @@ type GoldenReport struct {
 func LoadGoldenFixtures(dir string) ([]GoldenFixture, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("read golden fixtures: %w", err)
+		return nil, apperr.Wrap(apperr.PersonaInvalid, err, "read golden fixtures")
 	}
 	var fixtures []GoldenFixture
 	for _, entry := range entries {
@@ -43,10 +44,10 @@ func LoadGoldenFixtures(dir string) ([]GoldenFixture, error) {
 		}
 		var fixture GoldenFixture
 		if err := yaml.Unmarshal(body, &fixture); err != nil {
-			return nil, fmt.Errorf("parse golden fixture %s: %w", entry.Name(), err)
+			return nil, apperr.Wrap(apperr.PersonaInvalid, err, "parse golden fixture %s", entry.Name())
 		}
 		if fixture.Name == "" || fixture.Input == "" || fixture.ExpectedIntent == "" {
-			return nil, fmt.Errorf("golden fixture %s is incomplete", entry.Name())
+			return nil, apperr.New(apperr.PersonaInvalid, "golden fixture %s is incomplete", entry.Name())
 		}
 		fixtures = append(fixtures, fixture)
 	}

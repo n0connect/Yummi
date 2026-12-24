@@ -12,13 +12,14 @@ package skillcurator
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"log/slog"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // PendingSkill is one curator-drafted skill awaiting (or past) operator review.
@@ -127,7 +128,7 @@ func NewStore(db *sql.DB) (*Store, error) {
 	s := &Store{rows: make(map[string]PendingSkill), db: db}
 	if db != nil {
 		if _, err := db.Exec(schema); err != nil {
-			return nil, fmt.Errorf("skillcurator schema: %w", err)
+			return nil, apperr.Wrap(apperr.StoreSchema, err, "skillcurator schema")
 		}
 		if err := s.loadAll(); err != nil {
 			return nil, err
@@ -144,21 +145,21 @@ func (s *Store) ClaimActivation(ctx context.Context, id string) (PendingSkill, e
 	ps, ok := s.rows[id]
 	if !ok {
 		s.mu.Unlock()
-		return PendingSkill{}, fmt.Errorf("pending skill %s not found", id)
+		return PendingSkill{}, apperr.New(apperr.PendingSkillNotFound, "pending skill %s not found", id)
 	}
 	if ps.Status != "pending" {
 		s.mu.Unlock()
-		return PendingSkill{}, fmt.Errorf("pending skill %s cannot activate (status=%s)", id, ps.Status)
+		return PendingSkill{}, apperr.New(apperr.PendingSkillConflict, "pending skill %s cannot activate (status=%s)", id, ps.Status)
 	}
 	if s.db != nil {
 		res, err := s.db.ExecContext(ctx, `UPDATE pending_skills SET status='activating', reject_reason=NULL WHERE id=? AND status='pending'`, id)
 		if err != nil {
 			s.mu.Unlock()
-			return PendingSkill{}, fmt.Errorf("claim skill activation: %w", err)
+			return PendingSkill{}, apperr.Wrap(apperr.StoreWrite, err, "claim skill activation")
 		}
 		if n, _ := res.RowsAffected(); n != 1 {
 			s.mu.Unlock()
-			return PendingSkill{}, fmt.Errorf("pending skill %s was claimed concurrently", id)
+			return PendingSkill{}, apperr.New(apperr.PendingSkillConflict, "pending skill %s was claimed concurrently", id)
 		}
 	}
 	ps.Status = "activating"
@@ -180,11 +181,11 @@ func (s *Store) CompleteActivation(ctx context.Context, id string, activationErr
 	ps, ok := s.rows[id]
 	if !ok {
 		s.mu.Unlock()
-		return PendingSkill{}, fmt.Errorf("pending skill %s not found", id)
+		return PendingSkill{}, apperr.New(apperr.PendingSkillNotFound, "pending skill %s not found", id)
 	}
 	if ps.Status != "activating" {
 		s.mu.Unlock()
-		return PendingSkill{}, fmt.Errorf("pending skill %s is not activating (status=%s)", id, ps.Status)
+		return PendingSkill{}, apperr.New(apperr.PendingSkillConflict, "pending skill %s is not activating (status=%s)", id, ps.Status)
 	}
 	if activationErr != nil {
 		ps.Status = "pending"
@@ -201,11 +202,11 @@ func (s *Store) CompleteActivation(ctx context.Context, id string, activationErr
 			ps.Status, nullStr(ps.RejectReason), nullInt(ps.ResolvedAt), id)
 		if err != nil {
 			s.mu.Unlock()
-			return PendingSkill{}, fmt.Errorf("complete skill activation: %w", err)
+			return PendingSkill{}, apperr.Wrap(apperr.StoreWrite, err, "complete skill activation")
 		}
 		if n, _ := res.RowsAffected(); n != 1 {
 			s.mu.Unlock()
-			return PendingSkill{}, fmt.Errorf("pending skill %s activation state changed concurrently", id)
+			return PendingSkill{}, apperr.New(apperr.PendingSkillConflict, "pending skill %s activation state changed concurrently", id)
 		}
 	}
 	s.rows[id] = ps
@@ -232,7 +233,7 @@ func (s *Store) Put(ctx context.Context, ps PendingSkill) error {
 			ps.ID, ps.Status, ps.Origin, ps.TaskID, ps.SessionID, ps.Name, ps.DraftYAML, ps.Trajectory,
 			nullStr(ps.ThreatScanResult), nullStr(ps.RejectReason), ps.CreatedAt, nullInt(ps.ResolvedAt))
 		if err != nil {
-			return fmt.Errorf("put pending skill: %w", err)
+			return apperr.Wrap(apperr.StoreWrite, err, "put pending skill")
 		}
 	}
 	s.mu.Lock()
@@ -254,7 +255,7 @@ func (s *Store) Get(ctx context.Context, id string) (PendingSkill, bool, error) 
 			if err == sql.ErrNoRows {
 				return PendingSkill{}, false, nil
 			}
-			return PendingSkill{}, false, fmt.Errorf("get pending skill: %w", err)
+			return PendingSkill{}, false, apperr.Wrap(apperr.StoreRead, err, "get pending skill")
 		}
 		return ps, true, nil
 	}
@@ -272,7 +273,7 @@ func (s *Store) List(ctx context.Context, status string) ([]PendingSkill, error)
 			        COALESCE(threat_scan_result,''),COALESCE(reject_reason,''),created_at,COALESCE(resolved_at,0)
 			 FROM pending_skills WHERE status=? ORDER BY created_at DESC`, status)
 		if err != nil {
-			return nil, fmt.Errorf("list pending skills: %w", err)
+			return nil, apperr.Wrap(apperr.StoreRead, err, "list pending skills")
 		}
 		defer func() { _ = rows.Close() }()
 		out := make([]PendingSkill, 0)
@@ -285,7 +286,7 @@ func (s *Store) List(ctx context.Context, status string) ([]PendingSkill, error)
 			out = append(out, ps)
 		}
 		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("list pending skills: %w", err)
+			return nil, apperr.Wrap(apperr.StoreRead, err, "list pending skills")
 		}
 		return out, nil
 	}
@@ -315,11 +316,11 @@ func (s *Store) Resolve(ctx context.Context, id string, approved bool, reason st
 	ps, ok := s.rows[id]
 	if !ok {
 		s.mu.Unlock()
-		return PendingSkill{}, fmt.Errorf("pending skill %s not found", id)
+		return PendingSkill{}, apperr.New(apperr.PendingSkillNotFound, "pending skill %s not found", id)
 	}
 	if ps.Status != "pending" {
 		s.mu.Unlock()
-		return PendingSkill{}, fmt.Errorf("pending skill %s already resolved (status=%s)", id, ps.Status)
+		return PendingSkill{}, apperr.New(apperr.PendingSkillConflict, "pending skill %s already resolved (status=%s)", id, ps.Status)
 	}
 	if approved {
 		ps.Status = "approved"
@@ -335,16 +336,16 @@ func (s *Store) Resolve(ctx context.Context, id string, approved bool, reason st
 			ps.Status, nullStr(ps.RejectReason), ps.ResolvedAt, id)
 		if err != nil {
 			s.mu.Unlock()
-			return PendingSkill{}, fmt.Errorf("resolve pending skill: %w", err)
+			return PendingSkill{}, apperr.Wrap(apperr.StoreWrite, err, "resolve pending skill")
 		}
 		n, err := res.RowsAffected()
 		if err != nil {
 			s.mu.Unlock()
-			return PendingSkill{}, fmt.Errorf("resolve pending skill: %w", err)
+			return PendingSkill{}, apperr.Wrap(apperr.StoreWrite, err, "resolve pending skill")
 		}
 		if n == 0 {
 			s.mu.Unlock()
-			return PendingSkill{}, fmt.Errorf("pending skill %s already resolved", id)
+			return PendingSkill{}, apperr.New(apperr.PendingSkillConflict, "pending skill %s already resolved", id)
 		}
 	}
 	s.rows[id] = ps
@@ -375,13 +376,13 @@ func (s *Store) loadAll() error {
 		COALESCE(threat_scan_result,''),COALESCE(reject_reason,''),created_at,COALESCE(resolved_at,0)
 		FROM pending_skills`)
 	if err != nil {
-		return fmt.Errorf("load pending skills: %w", err)
+		return apperr.Wrap(apperr.StoreRead, err, "load pending skills")
 	}
 	var interrupted []PendingSkill
 	for rows.Next() {
 		var ps PendingSkill
 		if err := scanPendingSkillRows(rows, &ps); err != nil {
-			return fmt.Errorf("load pending skill: %w", err)
+			return apperr.Wrap(apperr.StoreRead, err, "load pending skill")
 		}
 		// A process crash during activation never leaves a false approval.
 		// Return the draft to pending so the operator may retry safely.
@@ -399,7 +400,9 @@ func (s *Store) loadAll() error {
 	}
 	_ = rows.Close()
 	for _, ps := range interrupted {
-		_, _ = s.db.Exec(`UPDATE pending_skills SET status='pending',reject_reason=?,resolved_at=NULL WHERE id=?`, ps.RejectReason, ps.ID)
+		if _, err := s.db.Exec(`UPDATE pending_skills SET status='pending',reject_reason=?,resolved_at=NULL WHERE id=?`, ps.RejectReason, ps.ID); err != nil {
+			return apperr.Wrap(apperr.StoreWrite, err, "return interrupted skill activation %s", ps.ID)
+		}
 	}
 	return nil
 }

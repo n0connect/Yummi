@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/llm"
+	"github.com/n0connect/yummi/orchestrator/internal/logging"
 )
 
 // HandleLLMStatus checks Ollama connectivity and returns health info. resilient
@@ -31,10 +33,11 @@ func HandleLLMStatus(client *llm.Client, resilient *llm.Resilient) http.HandlerF
 
 		err := client.Ping(ctx)
 		if err != nil {
+			logging.Failure("ping model server", err)
 			resp := map[string]any{
 				"status":  "disconnected",
 				"details": "Ollama unreachable",
-				"error":   err.Error(),
+				"error":   apperr.Public(err),
 			}
 			attachResilience(resp, resilient)
 			writeJSON(w, http.StatusOK, resp)

@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -19,7 +18,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/controlaccess"
+	"github.com/n0connect/yummi/orchestrator/internal/logging"
 )
 
 const (
@@ -59,13 +60,13 @@ type Broker struct {
 
 func New(cfg Config) (*Broker, error) {
 	if !filepath.IsAbs(cfg.Socket) || strings.IndexByte(cfg.Socket, 0) >= 0 {
-		return nil, errors.New("docker socket must be an absolute Unix socket path")
+		return nil, apperr.New(apperr.BrokerConfigInvalid, "docker socket must be an absolute Unix socket path")
 	}
 	if !containerName.MatchString(cfg.Container) {
-		return nil, errors.New("a valid fixed sandbox container name is required")
+		return nil, apperr.New(apperr.BrokerConfigInvalid, "a valid fixed sandbox container name is required")
 	}
 	if len(cfg.Peers) == 0 {
-		return nil, errors.New("at least one exact control peer is required")
+		return nil, apperr.New(apperr.BrokerConfigInvalid, "at least one exact control peer is required")
 	}
 	peers, err := controlaccess.ParsePeers(strings.Join(cfg.Peers, ","))
 	if err != nil {
@@ -85,7 +86,8 @@ func New(cfg Config) (*Broker, error) {
 			pr.Out.Header.Del("X-Forwarded-Host")
 			pr.Out.Header.Del("X-Forwarded-Proto")
 		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			logging.Failure("forward Docker request", apperr.Wrap(apperr.BrokerUpstream, err, "docker engine"))
 			http.Error(w, "Docker request failed", http.StatusBadGateway)
 		},
 		FlushInterval: -1,
@@ -94,6 +96,7 @@ func New(cfg Config) (*Broker, error) {
 }
 
 func denied(w http.ResponseWriter) {
+	logging.Refusal("Docker operation refused", apperr.BrokerDenied)
 	// Do not drain an unauthorized peer's slow or unbounded request body.
 	w.Header().Set("Connection", "close")
 	http.Error(w, "Docker operation is not permitted", http.StatusForbidden)
@@ -142,6 +145,7 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !b.reserve() {
+			logging.Refusal("sandbox exec refused", apperr.BrokerFull)
 			http.Error(w, "sandbox exec registry is full", http.StatusTooManyRequests)
 			return
 		}
@@ -155,13 +159,13 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			data, err := io.ReadAll(io.LimitReader(resp.Body, 8193))
 			_ = resp.Body.Close()
 			if err != nil || len(data) > 8192 {
-				return errors.New("invalid Docker exec response")
+				return apperr.New(apperr.BrokerUpstream, "invalid Docker exec response")
 			}
 			var result struct {
 				ID string `json:"Id"`
 			}
 			if err := json.Unmarshal(data, &result); err != nil || !execID.MatchString(result.ID) {
-				return errors.New("invalid Docker exec ID")
+				return apperr.New(apperr.BrokerUpstream, "invalid Docker exec ID")
 			}
 			b.mu.Lock()
 			b.issued[result.ID] = issuedExec{expires: time.Now().Add(execLifetime), tty: cfg.Tty}
@@ -193,14 +197,14 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			data, err := io.ReadAll(io.LimitReader(resp.Body, maxInspectBody+1))
 			_ = resp.Body.Close()
 			if err != nil || len(data) > maxInspectBody {
-				return errors.New("invalid Docker exec inspection")
+				return apperr.New(apperr.BrokerUpstream, "invalid Docker exec inspection")
 			}
 			var state struct {
 				ID      string
 				Running *bool
 			}
 			if err := json.Unmarshal(data, &state); err != nil || state.ID != parts[1] || state.Running == nil {
-				return errors.New("invalid Docker exec inspection state")
+				return apperr.New(apperr.BrokerUpstream, "invalid Docker exec inspection state")
 			}
 			if !*state.Running {
 				b.markCompleted(parts[1])
@@ -311,11 +315,11 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	defer func() { _ = r.Body.Close() }()
 	if r.ContentLength > maxBody {
 		w.Header().Set("Connection", "close")
-		return nil, errors.New("request too large")
+		return nil, apperr.New(apperr.BrokerDenied, "request too large")
 	}
 	data, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 	if len(data) > maxBody {
-		return nil, errors.New("request too large")
+		return nil, apperr.New(apperr.BrokerDenied, "request too large")
 	}
 	return data, err
 }
@@ -331,7 +335,7 @@ func replaceBody(r *http.Request, value any) {
 // Keep the body bound even for direct validation calls.
 func strictObject(data []byte, out any, allowed ...string) error {
 	if len(data) > maxBody {
-		return errors.New("request too large")
+		return apperr.New(apperr.BrokerDenied, "request too large")
 	}
 	return controlaccess.DecodeObject(data, out, allowed...)
 }
@@ -358,7 +362,7 @@ func validateCreate(data []byte) (createRequest, error) {
 		return cfg, err
 	}
 	if cfg.User != "1000:1000" || cfg.Privileged || cfg.Detach || len(cfg.Cmd) == 0 || cfg.Cmd[0] == "" {
-		return cfg, errors.New("only non-root sandbox execution is permitted")
+		return cfg, apperr.New(apperr.BrokerDenied, "only non-root sandbox execution is permitted")
 	}
 	return cfg, nil
 }

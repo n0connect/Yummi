@@ -10,6 +10,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/health"
@@ -225,7 +226,7 @@ func NewEventHub(executions *execution.Store, tasks *agent.Store, agg *health.Ag
 func HandleEventHubWS(h *EventHub) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if h == nil {
-			http.Error(w, "event hub unavailable", http.StatusServiceUnavailable)
+			writeError(w, apperr.ExecutionUnavailable, nil)
 			return
 		}
 		conn, err := wsUpgrader.Upgrade(w, r, nil)
@@ -274,7 +275,7 @@ func HandleEventHubWS(h *EventHub) http.HandlerFunc {
 func HandleEventsWS(executions *execution.Store, tasks *agent.Store, agg *health.Aggregator, curatorStore *skillcurator.Store, assistant *conductor.Engine) http.HandlerFunc {
 	if executions == nil {
 		return func(w http.ResponseWriter, _ *http.Request) {
-			http.Error(w, "execution store unavailable", http.StatusServiceUnavailable)
+			writeError(w, apperr.ExecutionUnavailable, nil)
 		}
 	}
 	return HandleEventHubWS(NewEventHub(executions, tasks, agg, curatorStore, assistant))

@@ -2,13 +2,14 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"log/slog"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
@@ -320,7 +321,7 @@ func (r *Runner) DelegationRuns() []DelegationRun {
 // parent or sibling specialists.
 func (r *Runner) InterruptDelegation(id string) error {
 	if r == nil {
-		return fmt.Errorf("agent runner unavailable")
+		return apperr.New(apperr.AgentUnavailable, "agent runner unavailable")
 	}
 	r.mu.Lock()
 	coordinator := r.cfg.Delegations
@@ -365,7 +366,7 @@ func (r *Runner) Run(ctx context.Context, task *Task) error {
 		return fmt.Errorf("%w: %s", ErrTaskNotFound, task.ID)
 	}
 	if t.Status != StatusPlanned && t.Status != StatusPaused {
-		return fmt.Errorf("task %s is %s; expected planned or paused", task.ID, t.Status)
+		return apperr.New(apperr.TaskStateConflict, "task %s is %s; expected planned or paused", task.ID, t.Status)
 	}
 	if err := r.store.Transition(task.ID, StatusRunning, func(t *Task) {
 		t.Question = ""
@@ -376,7 +377,7 @@ func (r *Runner) Run(ctx context.Context, task *Task) error {
 	s := r.buildState(task.ID)
 	err := Execute(ctx, s, nodeStep)
 	if err != nil && ctx.Err() != nil {
-		_ = r.store.Transition(task.ID, StatusStopped, func(t *Task) { t.LastError = ctx.Err().Error() })
+		r.store.Move(task.ID, StatusStopped, func(t *Task) { t.LastError = "planning was canceled" })
 	}
 	return err
 }
@@ -396,7 +397,7 @@ func (r *Runner) CreateAndPlan(ctx context.Context, sessionID, goal string) (Tas
 // task, parentTaskID "") and RunSubtask (sub-agent task, parentTaskID set).
 func (r *Runner) createAndPlan(ctx context.Context, sessionID, goal, parentTaskID string) (Task, error) {
 	if r.llm == nil {
-		return Task{}, fmt.Errorf("LLM not configured")
+		return Task{}, apperr.New(apperr.ModelNotConfigured, "LLM not configured")
 	}
 	task, err := r.store.CreateSubtask(sessionID, goal, r.cfg.StepBudget, parentTaskID)
 	if err != nil {
@@ -422,12 +423,12 @@ func (r *Runner) createAndPlan(ctx context.Context, sessionID, goal, parentTaskI
 		}
 	}
 	if err != nil {
-		_ = r.store.Transition(task.ID, StatusFailed, func(t *Task) { t.LastError = err.Error() })
-		return Task{}, fmt.Errorf("plan LLM call: %w", err)
+		r.store.Fail(task.ID, err)
+		return Task{}, apperr.Wrap(apperr.PlanningFailed, err, "plan LLM call")
 	}
 	steps, perr := ParsePlan(raw)
 	if perr != nil {
-		_ = r.store.Transition(task.ID, StatusFailed, func(t *Task) { t.LastError = perr.Error() })
+		r.store.Fail(task.ID, perr)
 		return Task{}, perr
 	}
 	// Deterministic under-decomposition guard: when the operator's goal
@@ -526,7 +527,7 @@ func (r *Runner) Start(taskID string, operatorMessage string) error {
 		return fmt.Errorf("%w: %s", ErrTaskNotFound, taskID)
 	}
 	if task.Status != StatusPlanned && task.Status != StatusPaused {
-		return fmt.Errorf("task %s is %s; can only start planned or paused tasks", taskID, task.Status)
+		return apperr.New(apperr.TaskStateConflict, "task %s is %s; can only start planned or paused tasks", taskID, task.Status)
 	}
 	if err := r.store.Transition(taskID, StatusRunning, func(t *Task) {
 		t.Question = ""
@@ -590,7 +591,7 @@ func (r *Runner) Approve(taskID, proposalID string, approved bool, reason string
 			return nil
 		}
 	}
-	return fmt.Errorf("no pending approval for task %s proposal %s", taskID, proposalID)
+	return apperr.New(apperr.ApprovalNotPending, "no pending approval for task %s proposal %s", taskID, proposalID)
 }
 
 // ApprovalMode returns the mode new task states are built with.
@@ -612,16 +613,17 @@ func (r *Runner) ApprovalMode() ApprovalMode {
 // misreport the true state of sub-agent gating.
 func (r *Runner) SetApprovalMode(mode ApprovalMode) error {
 	if mode != ModeAskPermission && mode != ModeAuto {
-		return fmt.Errorf("invalid approval mode: %q", mode)
+		return apperr.New(apperr.ApprovalModeInvalid, "invalid approval mode: %q", mode)
 	}
 	r.mu.Lock()
 	r.cfg.ApprovalMode = mode
 	subAgents := r.cfg.SubAgents
 	r.mu.Unlock()
+	var failures []error
 	for _, sub := range subAgents {
-		_ = sub.SetApprovalMode(mode)
+		failures = append(failures, sub.SetApprovalMode(mode))
 	}
-	return nil
+	return errors.Join(failures...) // nil when every specialist follows
 }
 
 // SetTaskAutoApprove flips one task's AutoApproveNonCritical override. A
@@ -717,9 +719,6 @@ func (r *Runner) loop(ctx context.Context, taskID string, operatorMessage string
 		if ctx.Err() != nil {
 			return // stopped by operator; Stop() handles the status transition
 		}
-		slog.Error("agent: graph execution error", "task", taskID, "error", err)
-		_ = r.store.Transition(taskID, StatusFailed, func(t *Task) {
-			t.LastError = err.Error()
-		})
+		r.store.Fail(taskID, err)
 	}
 }

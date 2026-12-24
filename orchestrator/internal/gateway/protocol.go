@@ -15,6 +15,7 @@ type Request struct {
 	Mode        string  `json:"mode,omitempty"`
 	List        string  `json:"list,omitempty"`
 	Pattern     string  `json:"pattern,omitempty"`
+	Purpose     string  `json:"purpose,omitempty"`
 }
 
 // Response mirrors gateway/src/ipc/protocol.rs IpcResponse.
@@ -28,6 +29,7 @@ type Response struct {
 	PolicyKernelConsistent bool   `json:"policy_kernel_consistent,omitempty"`
 	EnforcementGeneration  uint64 `json:"enforcement_generation,omitempty"`
 	LastReconcileError     string `json:"last_reconcile_error,omitempty"`
+	Code                   string `json:"code,omitempty"`
 	Message                string `json:"message,omitempty"`
 	RuleID                 string `json:"rule_id,omitempty"`
 	ExpiresAt              int64  `json:"expires_at,omitempty"`
@@ -48,6 +50,15 @@ type Response struct {
 	// HostnamePolicy view (GetHostnamePolicy response).
 	Allow []string `json:"allow,omitempty"`
 	Block []string `json:"block,omitempty"`
+}
+
+// refusal is the gateway's message with its error code. Both are written for the
+// operator; the technical detail stays in the gateway's own log.
+func (r *Response) refusal() string {
+	if r.Code == "" {
+		return r.Message
+	}
+	return r.Message + " (" + r.Code + ")"
 }
 
 // StatusResponse is a structured gateway status.

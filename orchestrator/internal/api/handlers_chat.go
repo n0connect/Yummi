@@ -11,9 +11,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/llm"
+	"github.com/n0connect/yummi/orchestrator/internal/logging"
 	"github.com/n0connect/yummi/orchestrator/internal/session"
 )
 
@@ -81,7 +83,8 @@ func applyStartTask(ctx context.Context, resp conductor.ChatResponse, sessionID 
 	taskID, err := create(ctx, sessionID, goal)
 	if err != nil {
 		resp.Intent = "decline"
-		resp.Message = "Task planning failed: " + err.Error()
+		logging.Failure("plan task from chat", err)
+		resp.Message = "Task planning failed: " + apperr.Public(err)
 		return resp
 	}
 	resp.TaskID = taskID
@@ -107,11 +110,11 @@ func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore,
 			FromFeedback bool `json:"from_feedback,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 		if len(req.Message) > 10000 {
-			writeError(w, http.StatusBadRequest, "message is too long (max 10000 characters)", nil)
+			reject(w, apperr.FieldTooLong, "message is too long (max 10000 characters)")
 			return
 		}
 		if !checkOptionalSessionID(w, req.SessionID) {
@@ -120,7 +123,7 @@ func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore,
 		if req.TurnID == "" {
 			req.TurnID = uuid.NewString()
 		} else if _, err := uuid.Parse(req.TurnID); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid turn_id", err)
+			writeError(w, apperr.TurnIDInvalid, err)
 			return
 		}
 
@@ -149,7 +152,7 @@ func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore,
 		// Only validate persisted sessions explicitly chosen by ID.
 		if req.SessionID != "" && sessionID != "default" && sm != nil {
 			if _, err := sm.Get(sessionID); err != nil {
-				writeError(w, http.StatusNotFound, "session not found", nil)
+				writeError(w, apperr.SessionNotFound, nil)
 				return
 			}
 		}
@@ -259,10 +262,10 @@ func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore,
 			}
 			if turnErr != nil {
 				if errors.Is(turnErr, conductor.ErrTurnInProgress) {
-					writeError(w, http.StatusConflict, "turn in progress", turnErr)
+					writeError(w, apperr.TurnInProgress, turnErr)
 					return
 				}
-				writeError(w, http.StatusBadGateway, "chat turn failed", turnErr)
+				writeError(w, apperr.ChatTurnFailed, turnErr)
 				return
 			}
 		} else {
@@ -290,9 +293,9 @@ func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore,
 				slog.Warn("agent task start failed from chat", "task_id", resp.TaskID, "error", err)
 				resp.Intent = "decline"
 				if isLikelyTurkish(req.Message) {
-					resp.Message = "Görev başlatılamadı: " + err.Error()
+					resp.Message = "Görev başlatılamadı: " + apperr.Public(err)
 				} else {
-					resp.Message = "Failed to start task: " + err.Error()
+					resp.Message = "Failed to start task: " + apperr.Public(err)
 				}
 			} else {
 				resp.Intent = "explain"
@@ -416,7 +419,7 @@ func persistChatTurn(sm *session.Manager, sessionID, userMessage string, resp co
 func HandleChatApprove(approvals *conductor.ApprovalStore, executions *execution.Store, sm *session.Manager, mcpToolHints map[string]string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if approvals == nil {
-			writeError(w, http.StatusServiceUnavailable, "approval subsystem unavailable", nil)
+			writeError(w, apperr.ProposalsUnavailable, nil)
 			return
 		}
 
@@ -425,18 +428,18 @@ func HandleChatApprove(approvals *conductor.ApprovalStore, executions *execution
 			ProposalID string `json:"proposal_id"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 		if !checkOptionalSessionID(w, req.SessionID) {
 			return
 		}
 		if req.ProposalID == "" {
-			writeError(w, http.StatusBadRequest, "proposal_id is required", nil)
+			reject(w, apperr.FieldRequired, "proposal_id is required")
 			return
 		}
 		if !isValidSessionID(req.ProposalID) {
-			writeError(w, http.StatusBadRequest, "invalid proposal id format", nil)
+			writeError(w, apperr.ProposalIDInvalid, nil)
 			return
 		}
 
@@ -447,7 +450,7 @@ func HandleChatApprove(approvals *conductor.ApprovalStore, executions *execution
 				"proposal_id": req.ProposalID,
 				"error":       err.Error(),
 			})
-			writeError(w, http.StatusNotFound, "proposal not found or expired", err)
+			writeError(w, apperr.ProposalNotFound, err)
 			return
 		}
 		// Audit the approval before attempting execution so we always have a

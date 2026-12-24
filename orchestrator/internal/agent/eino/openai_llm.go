@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
-	"io"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/llm"
 	"net/http"
 	"strings"
 	"time"
@@ -88,11 +88,11 @@ func (c *OpenAIChatClient) Chat(ctx context.Context, system, user string) (strin
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return "", fmt.Errorf("openai chat: encode request: %w", err)
+		return "", apperr.Wrap(apperr.ModelRequestInvalid, err, "openai chat: encode request")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return "", fmt.Errorf("openai chat: build request: %w", err)
+		return "", apperr.Wrap(apperr.ModelRequestInvalid, err, "openai chat: build request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if c.apiKey != "" && c.apiKey != "ollama" {
@@ -104,15 +104,11 @@ func (c *OpenAIChatClient) Chat(ctx context.Context, system, user string) (strin
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("openai chat: request: %w", err)
+		return "", apperr.Wrap(apperr.ModelUnreachable, err, "openai chat: request")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		// Include a bounded slice of the provider's error body: it is where the
-		// machine-readable reason (e.g. context_length_exceeded) lives, and the
-		// status code alone made overflow indistinguishable from any other 400.
-		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return "", fmt.Errorf("openai chat: http %d: %s", resp.StatusCode, strings.TrimSpace(string(snippet)))
+		return "", llm.Rejection("openai chat:", resp)
 	}
 	var out struct {
 		Choices []struct {
@@ -122,10 +118,10 @@ func (c *OpenAIChatClient) Chat(ctx context.Context, system, user string) (strin
 		} `json:"choices"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return "", fmt.Errorf("openai chat: decode response: %w", err)
+		return "", apperr.Wrap(apperr.ModelReplyInvalid, err, "openai chat: decode response")
 	}
 	if len(out.Choices) == 0 {
-		return "", fmt.Errorf("openai chat: empty choices")
+		return "", apperr.New(apperr.ModelReplyInvalid, "openai chat: empty choices")
 	}
 	return out.Choices[0].Message.Content, nil
 }

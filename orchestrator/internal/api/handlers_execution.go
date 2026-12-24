@@ -2,12 +2,12 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/executor"
 	"github.com/n0connect/yummi/orchestrator/internal/gateway"
@@ -17,19 +17,19 @@ import (
 func HandleListExecutions(store *execution.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if store == nil {
-			writeError(w, http.StatusServiceUnavailable, "execution store unavailable", nil)
+			writeError(w, apperr.ExecutionUnavailable, nil)
 			return
 		}
 		sessionID := chi.URLParam(r, "sessionID")
 		if !isValidSessionID(sessionID) {
-			writeError(w, http.StatusBadRequest, "invalid session id format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 		limit := 100
 		if raw := r.URL.Query().Get("limit"); raw != "" {
 			v, err := strconv.Atoi(raw)
 			if err != nil {
-				writeError(w, http.StatusBadRequest, "invalid limit query parameter", err)
+				writeError(w, apperr.LimitInvalid, err)
 				return
 			}
 			limit = clampLimit(v)
@@ -42,17 +42,17 @@ func HandleListExecutions(store *execution.Store) http.HandlerFunc {
 func HandleGetExecution(store *execution.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if store == nil {
-			writeError(w, http.StatusServiceUnavailable, "execution store unavailable", nil)
+			writeError(w, apperr.ExecutionUnavailable, nil)
 			return
 		}
 		id := chi.URLParam(r, "id")
 		if !isValidSessionID(id) {
-			writeError(w, http.StatusBadRequest, "invalid execution id format", nil)
+			writeError(w, apperr.ExecutionIDInvalid, nil)
 			return
 		}
 		record, ok := store.Get(id)
 		if !ok {
-			writeError(w, http.StatusNotFound, "execution not found", nil)
+			writeError(w, apperr.ExecutionNotFound, nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, record)
@@ -62,28 +62,21 @@ func HandleGetExecution(store *execution.Store) http.HandlerFunc {
 func HandleCancelExecution(store *execution.Store, sm *session.Manager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if store == nil {
-			writeError(w, http.StatusServiceUnavailable, "execution store unavailable", nil)
+			writeError(w, apperr.ExecutionUnavailable, nil)
 			return
 		}
 		id := chi.URLParam(r, "id")
 		if !isValidSessionID(id) {
-			writeError(w, http.StatusBadRequest, "invalid execution id format", nil)
+			writeError(w, apperr.ExecutionIDInvalid, nil)
 			return
 		}
 		rec, err := store.Cancel(id)
 		if err != nil {
-			status := http.StatusInternalServerError
-			switch {
-			case errors.Is(err, execution.ErrExecutionNotFound):
-				status = http.StatusNotFound
-			case errors.Is(err, execution.ErrExecutionTerminal):
-				status = http.StatusConflict
-			}
 			appendAuditSafe(sm, normalizeSessionID(rec.SessionID), "assistant.execution.cancel_failed", "user", map[string]any{
 				"execution_id": id,
 				"error":        err.Error(),
 			})
-			writeError(w, status, "failed to cancel execution", err)
+			writeError(w, codeFor(err, apperr.ExecutionNotCanceled, execution.ErrExecutionNotFound, execution.ErrExecutionTerminal), err)
 			return
 		}
 
@@ -104,19 +97,19 @@ func HandleCancelExecution(store *execution.Store, sm *session.Manager) http.Han
 func HandleResolveEgress(store *execution.Store, pc *gateway.Client, sm *session.Manager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if store == nil {
-			writeError(w, http.StatusServiceUnavailable, "execution store unavailable", nil)
+			writeError(w, apperr.ExecutionUnavailable, nil)
 			return
 		}
 		id := chi.URLParam(r, "id")
 		if !isValidSessionID(id) {
-			writeError(w, http.StatusBadRequest, "invalid execution id format", nil)
+			writeError(w, apperr.ExecutionIDInvalid, nil)
 			return
 		}
 		var req struct {
 			Approved bool `json:"approved"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 
@@ -125,28 +118,22 @@ func HandleResolveEgress(store *execution.Store, pc *gateway.Client, sm *session
 		held, _ := store.Get(id)
 		target := held.EgressTarget
 
-		var pinned []string
-		if held.PinnedIPs != "" {
-			_ = json.Unmarshal([]byte(held.PinnedIPs), &pinned)
+		unlock := func() error {
+			approved, err := held.ApprovedIPs()
+			if err != nil {
+				return err
+			}
+			return executor.UnlockEgressTarget(pc, target, held.Command, approved...)
 		}
-
-		unlock := func() error { return executor.UnlockEgressTarget(pc, target, held.Command, pinned...) }
 		rec, err := store.ResolveEgress(id, req.Approved, unlock)
 		if err != nil {
-			status := http.StatusInternalServerError
-			switch {
-			case errors.Is(err, execution.ErrExecutionNotFound):
-				status = http.StatusNotFound
-			case errors.Is(err, execution.ErrNotAwaitingEgress):
-				status = http.StatusConflict
-			}
 			appendAuditSafe(sm, normalizeSessionID(held.SessionID), "assistant.execution.egress_resolve_failed", "user", map[string]any{
 				"execution_id": id,
 				"target":       target,
 				"approved":     req.Approved,
 				"error":        err.Error(),
 			})
-			writeError(w, status, "failed to resolve egress approval", err)
+			writeError(w, codeFor(err, apperr.EgressNotResolved, execution.ErrExecutionNotFound, execution.ErrNotAwaitingEgress), err)
 			return
 		}
 
@@ -167,38 +154,31 @@ func HandleResolveEgress(store *execution.Store, pc *gateway.Client, sm *session
 func HandleResolveThreatApproval(store *execution.Store, sm *session.Manager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if store == nil {
-			writeError(w, http.StatusServiceUnavailable, "execution store unavailable", nil)
+			writeError(w, apperr.ExecutionUnavailable, nil)
 			return
 		}
 		id := chi.URLParam(r, "id")
 		if !isValidSessionID(id) {
-			writeError(w, http.StatusBadRequest, "invalid execution id format", nil)
+			writeError(w, apperr.ExecutionIDInvalid, nil)
 			return
 		}
 		var req struct {
 			Approved bool `json:"approved"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 
 		held, _ := store.Get(id)
 		rec, err := store.ResolveThreatApproval(id, req.Approved)
 		if err != nil {
-			status := http.StatusInternalServerError
-			switch {
-			case errors.Is(err, execution.ErrExecutionNotFound):
-				status = http.StatusNotFound
-			case errors.Is(err, execution.ErrNotAwaitingThreat):
-				status = http.StatusConflict
-			}
 			appendAuditSafe(sm, normalizeSessionID(held.SessionID), "assistant.execution.threat_resolve_failed", "user", map[string]any{
 				"execution_id": id,
 				"approved":     req.Approved,
 				"error":        err.Error(),
 			})
-			writeError(w, status, "failed to resolve threat approval", err)
+			writeError(w, codeFor(err, apperr.ThreatNotResolved, execution.ErrExecutionNotFound, execution.ErrNotAwaitingThreat), err)
 			return
 		}
 		appendAuditSafe(sm, normalizeSessionID(rec.SessionID), "assistant.execution.threat_resolved", "user", map[string]any{

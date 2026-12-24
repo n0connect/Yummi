@@ -1,12 +1,13 @@
 package conductor
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 type coreIdentityFile struct {
@@ -35,7 +36,7 @@ type methodologyFile struct {
 // LoadPersona loads Yummi persona files from a directory.
 func LoadPersona(dir string) (Persona, error) {
 	if dir == "" {
-		return Persona{}, fmt.Errorf("persona dir is empty")
+		return Persona{}, apperr.New(apperr.PersonaInvalid, "persona dir is empty")
 	}
 
 	core, err := readYAML[coreIdentityFile](filepath.Join(dir, "core_identity.yaml"))
@@ -53,7 +54,7 @@ func LoadPersona(dir string) (Persona, error) {
 
 	schemaBytes, err := os.ReadFile(filepath.Join(dir, "output_schema.json"))
 	if err != nil {
-		return Persona{}, fmt.Errorf("read output schema: %w", err)
+		return Persona{}, apperr.Wrap(apperr.PersonaInvalid, err, "read output schema")
 	}
 
 	return Persona{
@@ -77,10 +78,10 @@ func readYAML[T any](path string) (T, error) {
 	var out T
 	buf, err := os.ReadFile(path)
 	if err != nil {
-		return out, fmt.Errorf("read %s: %w", path, err)
+		return out, apperr.Wrap(apperr.PersonaInvalid, err, "read %s", path)
 	}
 	if err := yaml.Unmarshal(buf, &out); err != nil {
-		return out, fmt.Errorf("parse %s: %w", path, err)
+		return out, apperr.Wrap(apperr.PersonaInvalid, err, "parse %s", path)
 	}
 	return out, nil
 }

@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/gateway"
 )
 
@@ -24,15 +25,15 @@ type hostnameRuleRequest struct {
 func decodeHostnameRule(w http.ResponseWriter, r *http.Request) (hostnameRuleRequest, bool) {
 	var req hostnameRuleRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body", err)
+		writeError(w, apperr.BodyInvalid, err)
 		return req, false
 	}
 	if req.List != "allow" && req.List != "block" {
-		writeError(w, http.StatusBadRequest, "list must be 'allow' or 'block'", nil)
+		reject(w, apperr.FieldInvalid, "list must be 'allow' or 'block'")
 		return req, false
 	}
 	if len(req.Pattern) < 1 || len(req.Pattern) > 253 || !hostnamePatternPattern.MatchString(req.Pattern) {
-		writeError(w, http.StatusBadRequest, "pattern must be a hostname or wildcard (e.g. example.com or *.example.com)", nil)
+		reject(w, apperr.FieldInvalid, "pattern must be a hostname or wildcard (e.g. example.com or *.example.com)")
 		return req, false
 	}
 	return req, true
@@ -47,12 +48,12 @@ func HandleGatewayAddHostnameRule(c *gateway.Client) http.HandlerFunc {
 			return
 		}
 		if c == nil {
-			writeError(w, http.StatusServiceUnavailable, "gateway not configured", nil)
+			writeError(w, apperr.GatewayUnavailable, nil)
 			return
 		}
 		hp, err := c.AddHostnameRule(req.List, req.Pattern)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "failed to add hostname rule", err)
+			writeError(w, apperr.HostnameRuleNotAdded, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"allow": hp.Allow, "block": hp.Block, "status": "connected"})
@@ -67,12 +68,12 @@ func HandleGatewayRemoveHostnameRule(c *gateway.Client) http.HandlerFunc {
 			return
 		}
 		if c == nil {
-			writeError(w, http.StatusServiceUnavailable, "gateway not configured", nil)
+			writeError(w, apperr.GatewayUnavailable, nil)
 			return
 		}
 		hp, err := c.RemoveHostnameRule(req.List, req.Pattern)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "failed to remove hostname rule", err)
+			writeError(w, apperr.HostnameRuleNotRemoved, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"allow": hp.Allow, "block": hp.Block, "status": "connected"})
@@ -99,7 +100,7 @@ func HandleGatewayRules(c *gateway.Client) http.HandlerFunc {
 		}
 		rules, err := c.ListRules()
 		if err != nil {
-			writeJSON(w, http.StatusOK, map[string]any{"rules": []gateway.RuleView{}, "status": "unreachable", "error": err.Error()})
+			unreachable(w, "list gateway rules", err, map[string]any{"rules": []gateway.RuleView{}})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"rules": rules, "status": "connected"})
@@ -119,27 +120,27 @@ func HandleGatewayAddRule(c *gateway.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req addGatewayRuleRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 		if req.Reason == "" {
-			writeError(w, http.StatusBadRequest, "reason is required", nil)
+			reject(w, apperr.FieldRequired, "reason is required")
 			return
 		}
 		if req.Network == "" {
-			writeError(w, http.StatusBadRequest, "network is required", nil)
+			reject(w, apperr.FieldRequired, "network is required")
 			return
 		}
 		if len(req.Network) > 45 {
-			writeError(w, http.StatusBadRequest, "network is too long (max 45 characters)", nil)
+			reject(w, apperr.FieldTooLong, "network is too long (max 45 characters)")
 			return
 		}
 		if req.TTLSecs < 1 || req.TTLSecs > 86400 {
-			writeError(w, http.StatusBadRequest, "ttl_secs must be between 1 and 86400", nil)
+			reject(w, apperr.FieldInvalid, "ttl_secs must be between 1 and 86400")
 			return
 		}
 		if !reasonPattern.MatchString(req.Reason) {
-			writeError(w, http.StatusBadRequest, "reason must be 1-500 characters and contain only alphanumeric, spaces, and basic punctuation", nil)
+			reject(w, apperr.FieldInvalid, "reason must be 1-500 characters and contain only alphanumeric, spaces, and basic punctuation")
 			return
 		}
 		// Syntax-validate the target as an IP or CIDR before it ever reaches the
@@ -147,16 +148,16 @@ func HandleGatewayAddRule(c *gateway.Client) http.HandlerFunc {
 		// structural check here rejects garbage with a clean 400 (instead of a
 		// 502 round-trip) and keeps malformed input out of the nftables path.
 		if !validNetwork(req.Network) {
-			writeError(w, http.StatusBadRequest, "network must be a valid IP or CIDR (e.g. 10.0.0.5 or 10.0.0.0/24)", nil)
+			reject(w, apperr.FieldInvalid, "network must be a valid IP or CIDR (e.g. 10.0.0.5 or 10.0.0.0/24)")
 			return
 		}
 		if c == nil {
-			writeError(w, http.StatusServiceUnavailable, "gateway not configured", nil)
+			writeError(w, apperr.GatewayUnavailable, nil)
 			return
 		}
 		ruleID, expiresAt, kernelWarning, err := c.AddManualRule(req.Network, req.TTLSecs, req.Reason)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "failed to add rule", err)
+			writeError(w, apperr.RuleNotAdded, err)
 			return
 		}
 		resp := map[string]any{"rule_id": ruleID, "expires_at": expiresAt}
@@ -172,20 +173,20 @@ func HandleGatewayRemoveRule(c *gateway.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ruleID := chi.URLParam(r, "id")
 		if ruleID == "" {
-			writeError(w, http.StatusBadRequest, "rule id is required", nil)
+			reject(w, apperr.FieldRequired, "rule id is required")
 			return
 		}
 		if !isValidSessionID(ruleID) {
-			writeError(w, http.StatusBadRequest, "invalid rule id format", nil)
+			writeError(w, apperr.RuleIDInvalid, nil)
 			return
 		}
 		if c == nil {
-			writeError(w, http.StatusServiceUnavailable, "gateway not configured", nil)
+			writeError(w, apperr.GatewayUnavailable, nil)
 			return
 		}
 		kernelWarning, err := c.RemoveRule(ruleID)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "failed to remove rule", err)
+			writeError(w, apperr.RuleNotRemoved, err)
 			return
 		}
 		resp := map[string]any{"removed": ruleID}
@@ -205,7 +206,7 @@ func HandleGatewayFingerprintConfig(c *gateway.Client) http.HandlerFunc {
 		}
 		cfg, err := c.GetFingerprintConfig()
 		if err != nil {
-			writeJSON(w, http.StatusOK, map[string]any{"status": "unreachable", "error": err.Error()})
+			unreachable(w, "read gateway fingerprint settings", err, nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -226,7 +227,7 @@ func HandleGatewayHostnamePolicy(c *gateway.Client) http.HandlerFunc {
 		}
 		hp, err := c.GetHostnamePolicy()
 		if err != nil {
-			writeJSON(w, http.StatusOK, map[string]any{"status": "unreachable", "error": err.Error()})
+			unreachable(w, "read hostname policy", err, nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -246,7 +247,7 @@ func HandleGatewayEgressMode(c *gateway.Client) http.HandlerFunc {
 		}
 		mode, err := c.GetEgressMode()
 		if err != nil {
-			writeJSON(w, http.StatusOK, map[string]any{"status": "unreachable", "error": err.Error()})
+			unreachable(w, "read egress mode", err, nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"mode": mode, "status": "connected"})
@@ -264,22 +265,22 @@ func HandleGatewaySetEgressMode(c *gateway.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req setEgressModeRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 		switch req.Mode {
 		case "block_all", "block_except_rules", "allow_all", "ask", "block", "rules_only", "allow", "ask_every_time":
 		default:
-			writeError(w, http.StatusBadRequest, "mode must be one of block_all, block_except_rules, allow_all, ask", nil)
+			reject(w, apperr.FieldInvalid, "mode must be one of block_all, block_except_rules, allow_all, ask")
 			return
 		}
 		if c == nil {
-			writeError(w, http.StatusServiceUnavailable, "gateway not configured", nil)
+			writeError(w, apperr.GatewayUnavailable, nil)
 			return
 		}
 		mode, err := c.SetEgressMode(req.Mode)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "failed to set egress mode", err)
+			writeError(w, apperr.EgressModeNotChanged, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"mode": mode})
@@ -302,7 +303,7 @@ func HandleGatewayAudit(c *gateway.Client) http.HandlerFunc {
 		}
 		rows, verified, err := c.GetAuditLog(limit)
 		if err != nil {
-			writeJSON(w, http.StatusOK, map[string]any{"rows": []gateway.AuditRowView{}, "chain_verified": false, "status": "unreachable", "error": err.Error()})
+			unreachable(w, "read gateway audit log", err, map[string]any{"rows": []gateway.AuditRowView{}, "chain_verified": false})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"rows": rows, "chain_verified": verified, "status": "connected"})

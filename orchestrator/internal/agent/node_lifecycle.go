@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/skillcurator"
 )
@@ -34,7 +35,7 @@ func retryNode(ctx context.Context, s *GraphState) (string, error) {
 
 	delay := cfg.Delay(s.retryCtx.Attempts)
 	slog.Info("agent: LLM retry", "task", s.taskID, "attempt", s.retryCtx.Attempts, "delay", delay)
-	_ = s.store.Transition(s.taskID, StatusRetryingLLM, nil)
+	s.store.Move(s.taskID, StatusRetryingLLM, nil)
 
 	select {
 	case <-ctx.Done():
@@ -42,7 +43,7 @@ func retryNode(ctx context.Context, s *GraphState) (string, error) {
 	case <-time.After(delay):
 	}
 
-	_ = s.store.Transition(s.taskID, StatusRunning, nil)
+	s.store.Move(s.taskID, StatusRunning, nil)
 	return edgeRetryAgain, nil
 }
 
@@ -80,7 +81,7 @@ func awaitGateVerdict(ctx context.Context, s *GraphState, kind, cmdLabel string,
 	case <-time.After(s.cfg.ApprovalTimeout):
 		s.gate.Clear(s.taskID)
 		// Operator-facing pause message (plain text, not a protocol tag).
-		_ = s.store.Transition(s.taskID, StatusPaused, func(t *Task) {
+		s.store.Move(s.taskID, StatusPaused, func(t *Task) {
 			t.Question = timeoutMsg
 			t.PendingProposalID, t.PendingCommand, t.PendingRisk = "", "", ""
 		})
@@ -131,7 +132,7 @@ func approvalNode(ctx context.Context, s *GraphState) (string, error) {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		return "", fmt.Errorf("exec (post-approval): %w", err)
+		return "", apperr.Wrap(apperr.SandboxExecFailed, err, "exec (post-approval)")
 	}
 	s.executedCmds = append(s.executedCmds, p.Command)
 	if edge := observeResult(s, result); edge == edgeThreatHold {
@@ -164,7 +165,7 @@ func summarizeNode(ctx context.Context, s *GraphState) (string, error) {
 		"Ensure you preserve all crucial technical details: target IPs, active ports, discovered credentials, paths/URLs, and vulnerabilities.\n\n" +
 		inputToSummarize
 
-	_ = s.store.Transition(s.taskID, StatusSummarizing, nil)
+	s.store.Move(s.taskID, StatusSummarizing, nil)
 
 	summary, err := s.llm.Chat(ctx, system, user)
 	if err != nil {
@@ -172,7 +173,7 @@ func summarizeNode(ctx context.Context, s *GraphState) (string, error) {
 			return "", ctx.Err()
 		}
 		slog.Warn("agent: summarize LLM error; continuing without compression", "task", s.taskID, "error", err)
-		_ = s.store.Transition(s.taskID, StatusRunning, nil)
+		s.store.Move(s.taskID, StatusRunning, nil)
 		// Non-fatal: reset token counter and keep going.
 		s.memCtx.TokensUsed = 0
 		return edgeDone, nil
@@ -182,7 +183,7 @@ func summarizeNode(ctx context.Context, s *GraphState) (string, error) {
 	s.memCtx.TokensUsed = 0
 	s.memCtx.Observations = nil
 
-	_ = s.store.Transition(s.taskID, StatusRunning, func(t *Task) {
+	s.store.Move(s.taskID, StatusRunning, func(t *Task) {
 		t.Checkpoint.Summary = summary
 		t.Checkpoint.TokensUsed = 0
 	})
@@ -244,7 +245,7 @@ func finishNode(ctx context.Context, s *GraphState) (string, error) {
 				findings = dedupeStrings(append(task0.Findings, findings...))
 			}
 		}
-		_ = s.store.Transition(s.taskID, StatusCompleted, func(t *Task) {
+		s.store.Move(s.taskID, StatusCompleted, func(t *Task) {
 			t.Summary = summary
 			t.Findings = findings
 			t.FindingRecords = append(t.FindingRecords, records...)
@@ -255,7 +256,7 @@ func finishNode(ctx context.Context, s *GraphState) (string, error) {
 		}
 		s.emit(ActFinish, summary, "")
 	case outcomeStopped:
-		_ = s.store.Transition(s.taskID, StatusStopped, func(t *Task) {
+		s.store.Move(s.taskID, StatusStopped, func(t *Task) {
 			t.Summary = s.finishMsg
 		})
 	default: // outcomeFailed
@@ -269,7 +270,7 @@ func finishNode(ctx context.Context, s *GraphState) (string, error) {
 				findings = dedupeStrings(append(task0.Findings, findings...))
 			}
 		}
-		_ = s.store.Transition(s.taskID, StatusFailed, func(t *Task) {
+		s.store.Move(s.taskID, StatusFailed, func(t *Task) {
 			t.LastError = s.finishMsg
 			t.Summary = summary // what was gathered before the failure, if anything
 			if len(findings) > 0 {
@@ -410,7 +411,7 @@ func askNode(ctx context.Context, s *GraphState) (string, error) {
 	if question == "" {
 		question = "The agent needs operator input to continue."
 	}
-	_ = s.store.Transition(s.taskID, StatusPaused, func(t *Task) {
+	s.store.Move(s.taskID, StatusPaused, func(t *Task) {
 		t.Question = question
 		if s.lastErr != "" {
 			t.LastError = s.lastErr

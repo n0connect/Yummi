@@ -1,9 +1,10 @@
 package agent
 
 import (
-	"fmt"
 	"sync"
 	"time"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // Verdict is the operator's decision on a gated command.
@@ -79,7 +80,7 @@ func (g *Gate) Resolve(taskID, proposalID string, approved bool, reason string) 
 	entry, ok := g.pending[taskID]
 	if !ok || entry.info.ProposalID != proposalID {
 		g.mu.Unlock()
-		return fmt.Errorf("no pending approval for task %s proposal %s", taskID, proposalID)
+		return apperr.New(apperr.ApprovalNotPending, "no pending approval for task %s proposal %s", taskID, proposalID)
 	}
 	delete(g.pending, taskID)
 	g.mu.Unlock()

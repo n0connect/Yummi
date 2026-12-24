@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
 )
@@ -27,17 +28,17 @@ func qLimit(r *http.Request, def int) int {
 func HandleDeleteContext(ks *knowledge.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if ks == nil {
-			writeError(w, http.StatusServiceUnavailable, "knowledge store unavailable", nil)
+			writeError(w, apperr.KnowledgeUnavailable, nil)
 			return
 		}
 		sessionID := chi.URLParam(r, "sessionID")
 		key := strings.TrimSpace(chi.URLParam(r, "key"))
 		if !isValidSessionID(sessionID) || key == "" || len([]rune(key)) > 200 {
-			writeError(w, http.StatusBadRequest, "invalid session id or context key", nil)
+			reject(w, apperr.FieldInvalid, "invalid session id or context key")
 			return
 		}
 		if err := ks.DeleteContext(r.Context(), sessionID, key); err != nil {
-			writeError(w, http.StatusNotFound, "context not found", err)
+			writeError(w, apperr.NoteNotFound, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -54,7 +55,7 @@ func HandleListActivity(store *agent.Store) http.HandlerFunc {
 		}
 		sessionID := chi.URLParam(r, "sessionID")
 		if !isValidSessionID(sessionID) {
-			writeError(w, http.StatusBadRequest, "invalid session id format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, store.ListActivity(sessionID, qLimit(r, 200)))
@@ -87,7 +88,7 @@ func HandleListContext(ks *knowledge.Store) http.HandlerFunc {
 		}
 		sessionID := chi.URLParam(r, "sessionID")
 		if !isValidSessionID(sessionID) {
-			writeError(w, http.StatusBadRequest, "invalid session id format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, ks.ListContexts(sessionID))

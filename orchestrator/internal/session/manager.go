@@ -4,10 +4,12 @@ package session
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/migrate"
 )
 
 const schema = `
@@ -95,19 +97,21 @@ type ChatMessage struct {
 func OpenDB(path string) (*sql.DB, error) {
 	db, err := sql.Open("sqlite3", path+"?_journal_mode=WAL&_busy_timeout=5000")
 	if err != nil {
-		return nil, fmt.Errorf("open db: %w", err)
+		return nil, apperr.Wrap(apperr.StoreOpen, err, "open db")
 	}
 
 	if _, err := db.Exec(schema); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("apply schema: %w", err)
+		return nil, apperr.Wrap(apperr.StoreSchema, err, "apply schema")
 	}
 
-	// Migrate databases whose executions table predates the pinned_ips column.
-	_, _ = db.Exec(`ALTER TABLE executions ADD COLUMN pinned_ips TEXT`)
-	// Migrate databases whose executions table predates the MCP-tool-call columns.
-	_, _ = db.Exec(`ALTER TABLE executions ADD COLUMN mcp_tool TEXT`)
-	_, _ = db.Exec(`ALTER TABLE executions ADD COLUMN mcp_args TEXT`)
+	// Databases from before pinned addresses and MCP tool calls.
+	for _, column := range []string{"pinned_ips TEXT", "mcp_tool TEXT", "mcp_args TEXT"} {
+		if err := migrate.AddColumn(db, "executions", column); err != nil {
+			_ = db.Close() // the migration error is the one to report
+			return nil, err
+		}
+	}
 
 	// Limit connections for SQLite
 	db.SetMaxOpenConns(1)
@@ -186,7 +190,7 @@ func (m *Manager) AppendAudit(sessionID, eventType, actor string, payload any) e
 	if payload != nil {
 		buf, err := json.Marshal(payload)
 		if err != nil {
-			return fmt.Errorf("marshal audit payload: %w", err)
+			return apperr.Wrap(apperr.EncodeFailed, err, "marshal audit payload")
 		}
 		serialized = string(buf)
 	}
@@ -196,7 +200,7 @@ func (m *Manager) AppendAudit(sessionID, eventType, actor string, payload any) e
 		sessionID, time.Now().Unix(), eventType, actor, serialized,
 	)
 	if err != nil {
-		return fmt.Errorf("insert audit event: %w", err)
+		return apperr.Wrap(apperr.StoreWrite, err, "insert audit event")
 	}
 	return nil
 }
@@ -212,7 +216,7 @@ const maxChatContentBytes = 64 * 1024
 // (the live UI already has the message in memory).
 func (m *Manager) AppendMessage(sessionID, role, content, payload string) error {
 	if sessionID == "" || role == "" {
-		return fmt.Errorf("session id and role are required")
+		return apperr.New(apperr.FieldRequired, "session id and role are required")
 	}
 	if len(content) > maxChatContentBytes {
 		content = content[:maxChatContentBytes]
@@ -226,7 +230,7 @@ func (m *Manager) AppendMessage(sessionID, role, content, payload string) error 
 		sessionID, role, content, payloadArg, time.Now().Unix(),
 	)
 	if err != nil {
-		return fmt.Errorf("insert chat message: %w", err)
+		return apperr.Wrap(apperr.StoreWrite, err, "insert chat message")
 	}
 	return nil
 }

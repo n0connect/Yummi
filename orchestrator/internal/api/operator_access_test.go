@@ -11,7 +11,7 @@ import (
 
 func TestOperatorRouterRejectsUntrustedPeersAndOrigins(t *testing.T) {
 	t.Setenv("YUMMI_OPERATOR_ALLOWED_PEERS", "127.0.0.1/32,::1/128,172.21.0.4/32")
-	router := NewRouter(nil, nil, nil, config.Load(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	router := NewRouter(Deps{Config: config.Load()})
 	for _, tc := range []struct {
 		name, peer, origin, forwarded, method, body string
 	}{

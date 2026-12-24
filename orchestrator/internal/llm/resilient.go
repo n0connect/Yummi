@@ -2,9 +2,10 @@ package llm
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"time"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // ChatFunc is the minimal chat backend shape the agent loop depends on. Both
@@ -88,7 +89,7 @@ func (r *Resilient) Chat(ctx context.Context, system, user string) (string, erro
 		if r.fallback != nil {
 			return r.fallback(ctx, system, user) // degrade to the lighter local model
 		}
-		return "", fmt.Errorf("llm circuit open (primary %q unhealthy): %s", r.primaryName, r.snapshotErr())
+		return "", apperr.New(apperr.ModelPaused, "llm circuit open (primary %q unhealthy): %s", r.primaryName, r.snapshotErr())
 	}
 
 	start := time.Now()

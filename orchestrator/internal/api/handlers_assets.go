@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 )
 
@@ -17,14 +18,14 @@ func HandleListAssets(ks *knowledge.Store) http.HandlerFunc {
 			sessionID = chi.URLParam(r, "id")
 		}
 		if !isValidSessionID(sessionID) {
-			writeError(w, http.StatusBadRequest, "Invalid session ID format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 
 		if r.URL.Query().Get("format") == "tree" {
 			tree, err := ks.GetAssetTree(r.Context(), sessionID)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error(), err)
+				writeError(w, apperr.CodeOf(err), err)
 				return
 			}
 			if tree == nil {
@@ -36,7 +37,7 @@ func HandleListAssets(ks *knowledge.Store) http.HandlerFunc {
 
 		assets, err := ks.ListAssets(r.Context(), sessionID)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error(), err)
+			writeError(w, apperr.CodeOf(err), err)
 			return
 		}
 		if assets == nil {
@@ -54,7 +55,7 @@ func HandleCreateAsset(ks *knowledge.Store) http.HandlerFunc {
 			sessionID = chi.URLParam(r, "id")
 		}
 		if !isValidSessionID(sessionID) {
-			writeError(w, http.StatusBadRequest, "Invalid session ID format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 
@@ -65,13 +66,13 @@ func HandleCreateAsset(ks *knowledge.Store) http.HandlerFunc {
 			Metadata map[string]any `json:"metadata,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "Invalid request body JSON", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 
 		val := strings.TrimSpace(req.Value)
 		if val == "" {
-			writeError(w, http.StatusBadRequest, "Asset value is required", nil)
+			reject(w, apperr.FieldRequired, "asset value is required")
 			return
 		}
 		typ := strings.TrimSpace(req.Type)
@@ -87,7 +88,7 @@ func HandleCreateAsset(ks *knowledge.Store) http.HandlerFunc {
 			Metadata:  req.Metadata,
 		})
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error(), err)
+			writeError(w, apperr.CodeOf(err), err)
 			return
 		}
 

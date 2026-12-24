@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/netip"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/gateway"
 )
 
@@ -23,20 +24,20 @@ func NewSandboxPolicyRouter(pc *gateway.Client) http.Handler {
 		dec := json.NewDecoder(r.Body)
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&input); err != nil {
-			writeError(w, http.StatusBadRequest, "a literal IP is required", nil)
+			reject(w, apperr.FieldRequired, "a literal IP is required")
 			return
 		}
 		if _, err := netip.ParseAddr(input.IP); err != nil || dec.Decode(new(any)) != io.EOF {
-			writeError(w, http.StatusBadRequest, "a literal IP is required", nil)
+			reject(w, apperr.FieldRequired, "a literal IP is required")
 			return
 		}
 		if pc == nil {
-			writeError(w, http.StatusServiceUnavailable, "gateway unavailable", nil)
+			writeError(w, apperr.GatewayUnavailable, nil)
 			return
 		}
 		verdict, err := pc.CheckEgress(input.IP)
 		if err != nil || (verdict != "allow" && verdict != "block" && verdict != "needs_approval") {
-			writeError(w, http.StatusServiceUnavailable, "gateway unavailable", nil)
+			writeError(w, apperr.GatewayUnavailable, nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"verdict": verdict})

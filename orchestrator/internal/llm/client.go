@@ -5,11 +5,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // Message is a single chat turn (role: system | user | assistant).
@@ -138,7 +140,7 @@ func (c *Client) Model() string {
 // the assistant content as a string.
 func (c *Client) Chat(ctx context.Context, system, user string) (string, error) {
 	if c == nil {
-		return "", fmt.Errorf("ollama client not configured")
+		return "", apperr.New(apperr.ModelNotConfigured, "ollama client not configured")
 	}
 	msgs := []Message{
 		{Role: "system", Content: c.prepareSystem(system)},
@@ -150,7 +152,7 @@ func (c *Client) Chat(ctx context.Context, system, user string) (string, error) 
 // ChatHistory sends a system prompt followed by a full conversation history.
 func (c *Client) ChatHistory(ctx context.Context, system string, history []Message) (string, error) {
 	if c == nil {
-		return "", fmt.Errorf("ollama client not configured")
+		return "", apperr.New(apperr.ModelNotConfigured, "ollama client not configured")
 	}
 	msgs := make([]Message, 0, len(history)+1)
 	msgs = append(msgs, Message{Role: "system", Content: c.prepareSystem(system)})
@@ -170,7 +172,7 @@ func (c *Client) ChatHistory(ctx context.Context, system string, history []Messa
 // have returned for an identical prompt.
 func (c *Client) ChatStream(ctx context.Context, system, user string, onChunk func(chunk string)) (string, error) {
 	if c == nil {
-		return "", fmt.Errorf("ollama client not configured")
+		return "", apperr.New(apperr.ModelNotConfigured, "ollama client not configured")
 	}
 	msgs := []Message{
 		{Role: "system", Content: c.prepareSystem(system)},
@@ -182,7 +184,7 @@ func (c *Client) ChatStream(ctx context.Context, system, user string, onChunk fu
 // ChatHistoryStream is ChatHistory's streaming counterpart — see ChatStream.
 func (c *Client) ChatHistoryStream(ctx context.Context, system string, history []Message, onChunk func(chunk string)) (string, error) {
 	if c == nil {
-		return "", fmt.Errorf("ollama client not configured")
+		return "", apperr.New(apperr.ModelNotConfigured, "ollama client not configured")
 	}
 	msgs := make([]Message, 0, len(history)+1)
 	msgs = append(msgs, Message{Role: "system", Content: c.prepareSystem(system)})
@@ -196,7 +198,7 @@ func (c *Client) ChatHistoryStream(ctx context.Context, system string, history [
 // to guarantee a single cold-start and eliminate per-request load latency.
 func (c *Client) Preload(ctx context.Context) error {
 	if c == nil {
-		return fmt.Errorf("ollama client not configured")
+		return apperr.New(apperr.ModelNotConfigured, "ollama client not configured")
 	}
 	type preloadReq struct {
 		Model     string        `json:"model"`
@@ -221,42 +223,43 @@ func (c *Client) Preload(ctx context.Context) error {
 		},
 	})
 	if err != nil {
-		return fmt.Errorf("marshal preload request: %w", err)
+		return apperr.Wrap(apperr.ModelRequestInvalid, err, "marshal preload request")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/generate", bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("build preload request: %w", err)
+		return apperr.Wrap(apperr.ModelRequestInvalid, err, "build preload request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("preload request: %w", err)
+		return apperr.Wrap(apperr.ModelUnreachable, err, "preload request")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("ollama preload http %d: %s", resp.StatusCode, string(b))
+		return Rejection("ollama preload", resp)
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		return apperr.Wrap(apperr.ModelUnreachable, err, "preload response")
+	}
 	return nil
 }
 
 // Ping checks whether Ollama is reachable by fetching the model list.
 func (c *Client) Ping(ctx context.Context) error {
 	if c == nil {
-		return fmt.Errorf("ollama client not configured")
+		return apperr.New(apperr.ModelNotConfigured, "ollama client not configured")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/tags", nil)
 	if err != nil {
-		return fmt.Errorf("create request: %w", err)
+		return apperr.Wrap(apperr.ModelRequestInvalid, err, "create request")
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("http request: %w", err)
+		return apperr.Wrap(apperr.ModelUnreachable, err, "http request")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("unexpected status: %d", resp.StatusCode)
+		return apperr.New(apperr.ModelRejected, "unexpected status: %d", resp.StatusCode)
 	}
 	return nil
 }
@@ -339,32 +342,31 @@ func (c *Client) do(ctx context.Context, messages []Message) (string, error) {
 
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return "", fmt.Errorf("marshal request: %w", err)
+		return "", apperr.Wrap(apperr.ModelRequestInvalid, err, "marshal request")
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/chat", bytes.NewReader(body))
 	if err != nil {
-		return "", fmt.Errorf("build request: %w", err)
+		return "", apperr.Wrap(apperr.ModelRequestInvalid, err, "build request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("ollama request: %w", err)
+		return "", apperr.Wrap(apperr.ModelUnreachable, err, "ollama request")
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("ollama http %d: %s", resp.StatusCode, string(b))
+		return "", Rejection("ollama", resp)
 	}
 
 	var result ollamaResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return "", fmt.Errorf("decode response: %w", err)
+		return "", apperr.Wrap(apperr.ModelReplyInvalid, err, "decode response")
 	}
 	if result.Error != "" {
-		return "", fmt.Errorf("ollama: %s", result.Error)
+		return "", apperr.Wrap(apperr.ModelReplyInvalid, errors.New(result.Error), "ollama")
 	}
 	content := result.Message.Content
 	// Live-observed against gpt-oss served via Ollama's native /api/chat: the
@@ -384,7 +386,7 @@ func (c *Client) do(ctx context.Context, messages []Message) (string, error) {
 	// retry (with backoff) rather than feeding an empty string into a
 	// downstream parser.
 	if strings.TrimSpace(content) == "" {
-		return "", fmt.Errorf("ollama returned an empty message")
+		return "", apperr.New(apperr.ModelReplyInvalid, "ollama returned an empty message")
 	}
 	return content, nil
 }
@@ -419,24 +421,23 @@ func (c *Client) doStream(ctx context.Context, messages []Message, onChunk func(
 
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return "", fmt.Errorf("marshal request: %w", err)
+		return "", apperr.Wrap(apperr.ModelRequestInvalid, err, "marshal request")
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/chat", bytes.NewReader(body))
 	if err != nil {
-		return "", fmt.Errorf("build request: %w", err)
+		return "", apperr.Wrap(apperr.ModelRequestInvalid, err, "build request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("ollama request: %w", err)
+		return "", apperr.Wrap(apperr.ModelUnreachable, err, "ollama request")
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("ollama http %d: %s", resp.StatusCode, string(b))
+		return "", Rejection("ollama", resp)
 	}
 
 	var full, thinking strings.Builder
@@ -457,7 +458,7 @@ func (c *Client) doStream(ctx context.Context, messages []Message, onChunk func(
 			continue
 		}
 		if chunk.Error != "" {
-			return "", fmt.Errorf("ollama: %s", chunk.Error)
+			return "", apperr.Wrap(apperr.ModelReplyInvalid, errors.New(chunk.Error), "ollama")
 		}
 		if chunk.Message.Content != "" {
 			full.WriteString(chunk.Message.Content)
@@ -471,7 +472,7 @@ func (c *Client) doStream(ctx context.Context, messages []Message, onChunk func(
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return "", fmt.Errorf("read stream: %w", err)
+		return "", apperr.Wrap(apperr.ModelUnreachable, err, "read stream")
 	}
 
 	result := full.String()
@@ -481,7 +482,7 @@ func (c *Client) doStream(ctx context.Context, messages []Message, onChunk func(
 		result = thinking.String()
 	}
 	if strings.TrimSpace(result) == "" {
-		return "", fmt.Errorf("ollama returned an empty message")
+		return "", apperr.New(apperr.ModelReplyInvalid, "ollama returned an empty message")
 	}
 	return result, nil
 }

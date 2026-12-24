@@ -11,6 +11,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/sandboxmcp"
 )
 
@@ -73,7 +74,7 @@ func (st *searchPentestToolsTool) InvokableRun(ctx context.Context, argumentsInJ
 	}
 	tools, err := st.lister.ListTools(ctx)
 	if err != nil {
-		return "", fmt.Errorf("search_pentest_tools: list tools: %w", err)
+		return "", apperr.Wrap(apperr.SandboxToolsOffline, err, "search_pentest_tools: list tools")
 	}
 
 	query := strings.ToLower(strings.TrimSpace(args.Query))

@@ -5,11 +5,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
-	"io"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // OpenAIClient speaks an OpenAI-compatible /v1/chat/completions endpoint —
@@ -67,11 +68,11 @@ func (c *OpenAIClient) isOllamaCompat() bool {
 func (c *OpenAIClient) newRequest(ctx context.Context, payload map[string]any) (*http.Request, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return nil, fmt.Errorf("openai chat: encode request: %w", err)
+		return nil, apperr.Wrap(apperr.ModelRequestInvalid, err, "openai chat: encode request")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("openai chat: build request: %w", err)
+		return nil, apperr.Wrap(apperr.ModelRequestInvalid, err, "openai chat: build request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if c.apiKey != "" && c.apiKey != "ollama" {
@@ -96,7 +97,7 @@ func toOpenAIMessages(system string, rest []Message) []map[string]string {
 // Chat implements conductor.ChatBackend.
 func (c *OpenAIClient) Chat(ctx context.Context, system, user string) (string, error) {
 	if c == nil {
-		return "", fmt.Errorf("openai-compatible client not configured")
+		return "", apperr.New(apperr.ModelNotConfigured, "openai-compatible client not configured")
 	}
 	return c.chatHistory(ctx, system, []Message{{Role: "user", Content: user}})
 }
@@ -116,12 +117,11 @@ func (c *OpenAIClient) chatHistory(ctx context.Context, system string, history [
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("openai chat: request: %w", err)
+		return "", apperr.Wrap(apperr.ModelUnreachable, err, "openai chat: request")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("openai chat: http %d: %s", resp.StatusCode, string(b))
+		return "", Rejection("openai chat:", resp)
 	}
 	var out struct {
 		Choices []struct {
@@ -131,10 +131,10 @@ func (c *OpenAIClient) chatHistory(ctx context.Context, system string, history [
 		} `json:"choices"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return "", fmt.Errorf("openai chat: decode response: %w", err)
+		return "", apperr.Wrap(apperr.ModelReplyInvalid, err, "openai chat: decode response")
 	}
 	if len(out.Choices) == 0 {
-		return "", fmt.Errorf("openai chat: empty choices")
+		return "", apperr.New(apperr.ModelReplyInvalid, "openai chat: empty choices")
 	}
 	return out.Choices[0].Message.Content, nil
 }
@@ -144,7 +144,7 @@ func (c *OpenAIClient) chatHistory(ctx context.Context, system string, history [
 // always the full accumulated text regardless).
 func (c *OpenAIClient) ChatStream(ctx context.Context, system, user string, onChunk func(chunk string)) (string, error) {
 	if c == nil {
-		return "", fmt.Errorf("openai-compatible client not configured")
+		return "", apperr.New(apperr.ModelNotConfigured, "openai-compatible client not configured")
 	}
 	return c.chatHistoryStream(ctx, system, []Message{{Role: "user", Content: user}}, onChunk)
 }
@@ -152,7 +152,7 @@ func (c *OpenAIClient) ChatStream(ctx context.Context, system, user string, onCh
 // ChatHistoryStream implements conductor.ChatBackend.
 func (c *OpenAIClient) ChatHistoryStream(ctx context.Context, system string, history []Message, onChunk func(chunk string)) (string, error) {
 	if c == nil {
-		return "", fmt.Errorf("openai-compatible client not configured")
+		return "", apperr.New(apperr.ModelNotConfigured, "openai-compatible client not configured")
 	}
 	return c.chatHistoryStream(ctx, system, history, onChunk)
 }
@@ -178,12 +178,11 @@ func (c *OpenAIClient) chatHistoryStream(ctx context.Context, system string, his
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("openai chat: request: %w", err)
+		return "", apperr.Wrap(apperr.ModelUnreachable, err, "openai chat: request")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("openai chat: http %d: %s", resp.StatusCode, string(b))
+		return "", Rejection("openai chat:", resp)
 	}
 
 	var full strings.Builder
@@ -215,7 +214,7 @@ func (c *OpenAIClient) chatHistoryStream(ctx context.Context, system string, his
 			continue
 		}
 		if chunk.Error != nil {
-			return "", fmt.Errorf("openai chat: %s", chunk.Error.Message)
+			return "", apperr.Wrap(apperr.ModelReplyInvalid, errors.New(chunk.Error.Message), "openai chat")
 		}
 		for _, ch := range chunk.Choices {
 			if ch.Delta.Content == "" {
@@ -228,10 +227,10 @@ func (c *OpenAIClient) chatHistoryStream(ctx context.Context, system string, his
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return "", fmt.Errorf("read stream: %w", err)
+		return "", apperr.Wrap(apperr.ModelUnreachable, err, "read stream")
 	}
 	if strings.TrimSpace(full.String()) == "" {
-		return "", fmt.Errorf("openai chat: empty streamed response")
+		return "", apperr.New(apperr.ModelReplyInvalid, "openai chat: empty streamed response")
 	}
 	return full.String(), nil
 }

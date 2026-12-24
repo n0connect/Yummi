@@ -10,6 +10,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
@@ -236,7 +237,7 @@ func (ft finishTool) InvokableRun(_ context.Context, argumentsInJSON string, _ .
 		// actual error lets Run()'s existing runErr handling take over
 		// instead — failing the task honestly with this as LastError, which
 		// an operator can act on, rather than a fabricated-looking success.
-		return "", fmt.Errorf("invalid finish tool call arguments: %w", err)
+		return "", apperr.Wrap(apperr.AgentReplyInvalid, err, "invalid finish tool call arguments")
 	}
 	if ft.capture != nil {
 		ft.capture.set(args.Summary, []string(args.Findings))

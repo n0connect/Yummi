@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/session"
 )
@@ -62,27 +63,27 @@ func HandleProxyInject(ks *knowledge.Store, sm *session.Manager) http.HandlerFun
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req ProxyInjectRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body json", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 
 		rawURL := strings.TrimSpace(req.URL)
 		if rawURL == "" {
-			writeError(w, http.StatusBadRequest, "url is required", nil)
+			reject(w, apperr.FieldRequired, "url is required")
 			return
 		}
 
 		sessionID := req.SessionID
 		if sessionID != "" && sm != nil {
 			if _, err := sm.Get(sessionID); err != nil {
-				writeError(w, http.StatusNotFound, "session not found", err)
+				writeError(w, apperr.SessionNotFound, err)
 				return
 			}
 		}
 
 		parsed, err := url.Parse(rawURL)
 		if err != nil || parsed.Host == "" {
-			writeError(w, http.StatusBadRequest, "invalid target url format", err)
+			writeError(w, apperr.FieldInvalid, apperr.Wrap(apperr.FieldInvalid, err, "invalid target url format"))
 			return
 		}
 

@@ -1,13 +1,13 @@
 package agent
 
 import (
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // AgentPersona is the document-driven, model-facing persona for the autonomous
@@ -27,14 +27,14 @@ func LoadAgentPersona(dir string) (AgentPersona, error) {
 	path := filepath.Join(dir, "agent.yaml")
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return AgentPersona{}, fmt.Errorf("load agent persona %s: %w", path, err)
+		return AgentPersona{}, apperr.Wrap(apperr.PersonaInvalid, err, "load agent persona %s", path)
 	}
 	var p AgentPersona
 	if err := yaml.Unmarshal(b, &p); err != nil {
-		return AgentPersona{}, fmt.Errorf("parse agent persona %s: %w", path, err)
+		return AgentPersona{}, apperr.Wrap(apperr.PersonaInvalid, err, "parse agent persona %s", path)
 	}
 	if strings.TrimSpace(p.Identity) == "" {
-		return AgentPersona{}, errors.New("agent persona: identity is empty")
+		return AgentPersona{}, apperr.New(apperr.PersonaInvalid, "agent persona: identity is empty")
 	}
 	return p, nil
 }

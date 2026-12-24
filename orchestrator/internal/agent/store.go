@@ -3,7 +3,6 @@ package agent
 import (
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -11,13 +10,17 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/logging"
+	"github.com/n0connect/yummi/orchestrator/internal/migrate"
 )
 
 var (
 	// ErrTaskNotFound indicates there is no task for the provided id.
-	ErrTaskNotFound = errors.New("task not found")
+	ErrTaskNotFound = apperr.New(apperr.TaskNotFound, "task not found")
 	// ErrInvalidTransition indicates a forbidden lifecycle move.
-	ErrInvalidTransition = errors.New("invalid task transition")
+	ErrInvalidTransition = apperr.New(apperr.TaskStateConflict, "invalid task transition")
 )
 
 // Event is published whenever a task lifecycle changes.
@@ -60,6 +63,14 @@ CREATE TABLE IF NOT EXISTS agent_tasks (
 	updated_at INTEGER NOT NULL
 );`
 
+const activitySchema = `
+CREATE INDEX IF NOT EXISTS idx_tasks_session ON agent_tasks(session_id);
+CREATE TABLE IF NOT EXISTS agent_activity (
+	id TEXT PRIMARY KEY, session_id TEXT NOT NULL, task_id TEXT NOT NULL,
+	parent_task_id TEXT, kind TEXT NOT NULL, summary TEXT NOT NULL,
+	detail TEXT, timestamp INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_activity_session ON agent_activity(session_id);`
+
 // NewStore creates a task store. db may be nil (in-memory only, for tests).
 // On startup, active top-level tasks are converted to safe, resumable step
 // checkpoints. Active child tasks are stopped so their parent can reconcile
@@ -73,24 +84,24 @@ func NewStore(db *sql.DB) (*Store, error) {
 	}
 	if db != nil {
 		if _, err := db.Exec(schema); err != nil {
-			return nil, fmt.Errorf("agent schema: %w", err)
+			return nil, apperr.Wrap(apperr.StoreSchema, err, "agent schema")
 		}
 		// Migrate existing databases that pre-date the checkpoint/tokens_used columns.
-		_, _ = db.Exec(`ALTER TABLE agent_tasks ADD COLUMN checkpoint TEXT`)
-		_, _ = db.Exec(`ALTER TABLE agent_tasks ADD COLUMN tokens_used INTEGER NOT NULL DEFAULT 0`)
-		_, _ = db.Exec(`ALTER TABLE agent_tasks ADD COLUMN parent_task_id TEXT`)
-		_, _ = db.Exec(`ALTER TABLE agent_tasks ADD COLUMN finding_records TEXT`)
-		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_tasks_session ON agent_tasks(session_id)`)
-		_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS agent_activity (
-			id TEXT PRIMARY KEY, session_id TEXT NOT NULL, task_id TEXT NOT NULL,
-			parent_task_id TEXT, kind TEXT NOT NULL, summary TEXT NOT NULL,
-			detail TEXT, timestamp INTEGER NOT NULL)`)
-		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_activity_session ON agent_activity(session_id)`)
+		for _, column := range []string{
+			"checkpoint TEXT", "tokens_used INTEGER NOT NULL DEFAULT 0", "parent_task_id TEXT", "finding_records TEXT",
+		} {
+			if err := migrate.AddColumn(db, "agent_tasks", column); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := db.Exec(activitySchema); err != nil {
+			return nil, apperr.Wrap(apperr.StoreSchema, err, "agent activity schema")
+		}
 		if err := s.loadFromDB(); err != nil {
-			return nil, fmt.Errorf("agent load: %w", err)
+			return nil, apperr.Wrap(apperr.StoreRead, err, "agent load")
 		}
 		if err := s.recoverInterrupted(); err != nil {
-			return nil, fmt.Errorf("agent recover interrupted tasks: %w", err)
+			return nil, apperr.Wrap(apperr.StoreWrite, err, "agent recover interrupted tasks")
 		}
 	}
 	return s, nil
@@ -154,7 +165,7 @@ func (s *Store) CreateSubtask(sessionID, goal string, stepBudget int, parentTask
 
 func (s *Store) create(sessionID, goal string, stepBudget int, parentTaskID string) (Task, error) {
 	if goal == "" {
-		return Task{}, errors.New("goal is required")
+		return Task{}, apperr.New(apperr.GoalMissing, "goal is required")
 	}
 	if sessionID == "" {
 		sessionID = "default"
@@ -234,6 +245,20 @@ func cloneTaskSlices(t *Task) {
 	t.PendingGuidance = append([]string(nil), t.PendingGuidance...)
 }
 
+// Move is Transition for a caller that has nothing to undo when the task is no
+// longer where it expected it, typically because the operator stopped it in the
+// meantime. The refusal is logged and the loop goes on to notice the stop.
+func (s *Store) Move(id string, to TaskStatus, mutate func(*Task)) {
+	logging.Failure("task state not changed", s.Transition(id, to, mutate), "task", id, "to", to)
+}
+
+// Fail ends a task because of err: the log gets the error, the operator the
+// message registered for it.
+func (s *Store) Fail(id string, err error) {
+	logging.Failure("task failed", err, "task", id)
+	s.Move(id, StatusFailed, func(t *Task) { t.LastError = apperr.Public(err) })
+}
+
 // Transition moves a task to a new status, applying mutate (may be nil) under
 // the lock before validation-persisting. Returns ErrInvalidTransition for
 // illegal moves.
@@ -266,6 +291,12 @@ func (s *Store) Transition(id string, to TaskStatus, mutate func(*Task)) error {
 	s.mu.Unlock()
 	s.publish(t)
 	return nil
+}
+
+// Amend is Update for a caller that goes on either way: a change that could not
+// be saved is logged.
+func (s *Store) Amend(id string, mutate func(*Task)) {
+	logging.Failure("task not updated", s.Update(id, mutate), "task", id)
 }
 
 // Update mutates task fields without a status change (e.g. step progress).
@@ -433,7 +464,7 @@ func (s *Store) persist(t Task) error {
 		string(checkpoint), t.TokensUsed, nullActStr(t.ParentTaskID), string(findingRecords), t.CreatedAt, t.UpdatedAt,
 	)
 	if err != nil {
-		return fmt.Errorf("persist task %s: %w", t.ID, err)
+		return apperr.Wrap(apperr.StoreWrite, err, "persist task %s", t.ID)
 	}
 	return nil
 }

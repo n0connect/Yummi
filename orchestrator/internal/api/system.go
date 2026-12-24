@@ -9,151 +9,14 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/gateway"
+	"github.com/n0connect/yummi/orchestrator/internal/logging"
 	"github.com/n0connect/yummi/orchestrator/internal/sandbox"
 )
-
-// ─── Log Ring Buffer ───────────────────────────────────────────────────────────
-
-const logRingSize = 500
-
-// LogEntry is a single structured log record for the debug panel.
-type LogEntry struct {
-	Time    string         `json:"t"`
-	Level   string         `json:"level"`
-	Message string         `json:"msg"`
-	Source  string         `json:"src,omitempty"`
-	Attrs   map[string]any `json:"attrs,omitempty"`
-}
-
-// LogBuffer is a thread-safe ring buffer that captures slog records and fans
-// out to SSE subscribers.
-type LogBuffer struct {
-	mu      sync.RWMutex
-	ring    [logRingSize]LogEntry
-	head    int // next write position
-	count   int // total entries (capped at logRingSize)
-	subs    map[int]chan LogEntry
-	nextSub int
-	parent  slog.Handler
-}
-
-// NewLogBuffer creates a LogBuffer that wraps a parent slog.Handler.
-func NewLogBuffer(parent slog.Handler) *LogBuffer {
-	return &LogBuffer{
-		parent: parent,
-		subs:   make(map[int]chan LogEntry),
-	}
-}
-
-func (lb *LogBuffer) Enabled(ctx context.Context, level slog.Level) bool {
-	return lb.parent.Enabled(ctx, level)
-}
-
-func (lb *LogBuffer) Handle(ctx context.Context, r slog.Record) error {
-	entry := LogEntry{
-		Time:    r.Time.UTC().Format(time.RFC3339),
-		Level:   r.Level.String(),
-		Message: r.Message,
-		Source:  sourceFromRecord(r),
-		Attrs:   make(map[string]any),
-	}
-	r.Attrs(func(a slog.Attr) bool {
-		entry.Attrs[a.Key] = a.Value.Any()
-		return true
-	})
-	lb.push(entry)
-	return lb.parent.Handle(ctx, r)
-}
-
-func (lb *LogBuffer) WithAttrs(attrs []slog.Attr) slog.Handler {
-	// Update parent handler with attributes and return self.
-	// LogBuffer acts as a singleton wrapper - all child handlers
-	// created via WithAttrs/WithGroup log to the same ring buffer.
-	// This avoids race conditions from shallow copies while maintaining
-	// proper attribute/group context in the parent handler.
-	lb.mu.Lock()
-	lb.parent = lb.parent.WithAttrs(attrs)
-	lb.mu.Unlock()
-	return lb
-}
-
-func (lb *LogBuffer) WithGroup(name string) slog.Handler {
-	// Same singleton pattern as WithAttrs
-	lb.mu.Lock()
-	lb.parent = lb.parent.WithGroup(name)
-	lb.mu.Unlock()
-	return lb
-}
-
-func (lb *LogBuffer) push(e LogEntry) {
-	lb.mu.Lock()
-	defer lb.mu.Unlock()
-	lb.ring[lb.head] = e
-	lb.head = (lb.head + 1) % logRingSize
-	if lb.count < logRingSize {
-		lb.count++
-	}
-	for _, ch := range lb.subs {
-		select {
-		case ch <- e:
-		default:
-		}
-	}
-}
-
-// Snapshot returns the current ring buffer contents in chronological order.
-func (lb *LogBuffer) Snapshot() []LogEntry {
-	lb.mu.RLock()
-	defer lb.mu.RUnlock()
-	if lb.count == 0 {
-		return nil
-	}
-	out := make([]LogEntry, lb.count)
-	if lb.count < logRingSize {
-		copy(out, lb.ring[:lb.count])
-		return out
-	}
-	// full ring — oldest entry is at head
-	n := copy(out, lb.ring[lb.head:])
-	copy(out[n:], lb.ring[:lb.head])
-	return out
-}
-
-// Subscribe registers a channel to receive live log entries. Caller must call
-// Unsubscribe with the returned key when done.
-func (lb *LogBuffer) Subscribe() (int, <-chan LogEntry) {
-	lb.mu.Lock()
-	defer lb.mu.Unlock()
-	id := lb.nextSub
-	lb.nextSub++
-	ch := make(chan LogEntry, 64)
-	lb.subs[id] = ch
-	return id, ch
-}
-
-// Unsubscribe removes a subscriber.
-func (lb *LogBuffer) Unsubscribe(id int) {
-	lb.mu.Lock()
-	defer lb.mu.Unlock()
-	if ch, ok := lb.subs[id]; ok {
-		close(ch)
-		delete(lb.subs, id)
-	}
-}
-
-func sourceFromRecord(r slog.Record) string {
-	if r.PC == 0 {
-		return ""
-	}
-	// Use program counter to get a short source location
-	// This is best-effort and avoids importing runtime/debug
-	return ""
-}
 
 // ─── System Status ─────────────────────────────────────────────────────────────
 
@@ -176,7 +39,7 @@ type SystemStatusResponse struct {
 var orchestratorStartTime = time.Now()
 
 // HandleSystemStatus aggregates health from all system modules.
-func HandleSystemStatus(bridge *sandbox.Bridge, pc *gateway.Client, dockerSocket string, engine *conductor.Engine) http.HandlerFunc {
+func HandleSystemStatus(bridge *sandbox.Bridge, pc *gateway.Client, dockerSocket string, engine *conductor.Engine, version string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 		defer cancel()
@@ -228,7 +91,7 @@ func HandleSystemStatus(bridge *sandbox.Bridge, pc *gateway.Client, dockerSocket
 			Status:     "healthy",
 			Details:    "orchestrator running",
 			UptimeSecs: &orchestratorUptime,
-			Meta:       map[string]any{"host": hostname, "version": "v1.0.1b"},
+			Meta:       map[string]any{"host": hostname, "version": version},
 		}
 		modules = append(modules, orchestratorMod)
 
@@ -294,7 +157,8 @@ func checkDockerDaemon(socketPath string) ModuleStatus {
 	conn, err := net.DialTimeout("unix", socketPath, 2*time.Second)
 	if err != nil {
 		mod.Status = "down"
-		mod.Details = "socket unreachable: " + err.Error()
+		mod.Details = "socket unreachable"
+		slog.Warn("docker socket unreachable", "error", err, "socket", socketPath)
 		return mod
 	}
 	_ = conn.Close()
@@ -309,7 +173,8 @@ func checkDockerTCPHost(hostPort string) ModuleStatus {
 	conn, err := net.DialTimeout("tcp", hostPort, 2*time.Second)
 	if err != nil {
 		mod.Status = "down"
-		mod.Details = "docker proxy unreachable: " + err.Error()
+		mod.Details = "docker proxy unreachable"
+		slog.Warn("docker proxy unreachable", "error", err, "docker_host", hostPort)
 		return mod
 	}
 	_ = conn.Close()
@@ -343,11 +208,11 @@ func overallStatus(modules []ModuleStatus) string {
 
 // HandleSystemLogs streams log entries to the client via Server-Sent Events.
 // On connection it replays the ring buffer snapshot, then streams live entries.
-func HandleSystemLogs(lb *LogBuffer) http.HandlerFunc {
+func HandleSystemLogs(lb *logging.Buffer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		flusher, ok := w.(http.Flusher)
 		if !ok {
-			http.Error(w, "streaming not supported", http.StatusInternalServerError)
+			writeError(w, apperr.Unclassified, nil)
 			return
 		}
 
@@ -356,7 +221,7 @@ func HandleSystemLogs(lb *LogBuffer) http.HandlerFunc {
 		w.Header().Set("X-Accel-Buffering", "no")
 		w.Header().Set("Connection", "keep-alive")
 
-		sendEntry := func(e LogEntry) bool {
+		sendEntry := func(e logging.Entry) bool {
 			data, err := json.Marshal(e)
 			if err != nil {
 				return false

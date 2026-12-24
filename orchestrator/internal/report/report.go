@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 )
 
@@ -42,7 +43,7 @@ func Generate(data ReportData, format ReportFormat) (string, string, error) {
 	case FormatJSON:
 		b, err := json.MarshalIndent(data, "", "  ")
 		if err != nil {
-			return "", "", fmt.Errorf("marshal json report: %w", err)
+			return "", "", apperr.Wrap(apperr.ReportFailed, err, "marshal json report")
 		}
 		return string(b), "application/json", nil
 	default:

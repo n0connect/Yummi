@@ -1,13 +1,14 @@
 package agent
 
 import (
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // SubAgentDef is a declarative specialist definition loaded from
@@ -45,7 +46,7 @@ func LoadSubAgentDefs(dir string) ([]SubAgentDef, error) {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("subagents: read dir %s: %w", dir, err)
+		return nil, apperr.Wrap(apperr.PersonaInvalid, err, "subagents: read dir %s", dir)
 	}
 	var defs []SubAgentDef
 	for _, e := range entries {

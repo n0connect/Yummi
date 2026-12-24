@@ -13,13 +13,14 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os/exec"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // Request is a JSON-RPC 2.0 request envelope.
@@ -89,7 +90,7 @@ type Options struct {
 // demuxes responses by request ID.
 func NewClient(opts Options) (*Client, error) {
 	if len(opts.Command) == 0 {
-		return nil, errors.New("mcp: no command to run")
+		return nil, apperr.New(apperr.HostMCPFailed, "mcp: no command to run")
 	}
 	cmd := exec.Command(opts.Command[0], opts.Command[1:]...)
 	if len(opts.Env) > 0 {
@@ -98,15 +99,15 @@ func NewClient(opts Options) (*Client, error) {
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, fmt.Errorf("mcp: stdin pipe: %w", err)
+		return nil, apperr.Wrap(apperr.HostMCPFailed, err, "mcp: stdin pipe")
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, fmt.Errorf("mcp: stdout pipe: %w", err)
+		return nil, apperr.Wrap(apperr.HostMCPFailed, err, "mcp: stdout pipe")
 	}
 
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("mcp: start: %w", err)
+		return nil, apperr.Wrap(apperr.HostMCPFailed, err, "mcp: start")
 	}
 
 	c := &Client{
@@ -123,7 +124,7 @@ func NewClient(opts Options) (*Client, error) {
 // Call invokes an MCP method and waits for the matching response or ctx done.
 func (c *Client) Call(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	if c == nil || c.closed.Load() {
-		return nil, errors.New("mcp: client closed")
+		return nil, apperr.New(apperr.HostMCPFailed, "mcp: client closed")
 	}
 
 	id := c.nextID.Add(1)
@@ -131,7 +132,7 @@ func (c *Client) Call(ctx context.Context, method string, params any) (json.RawM
 	if params != nil {
 		p, err := json.Marshal(params)
 		if err != nil {
-			return nil, fmt.Errorf("mcp: marshal params: %w", err)
+			return nil, apperr.Wrap(apperr.HostMCPFailed, err, "mcp: marshal params")
 		}
 		req.Params = p
 	}
@@ -156,12 +157,12 @@ func (c *Client) Call(ctx context.Context, method string, params any) (json.RawM
 		return nil, ctx.Err()
 	case <-c.done:
 		if c.readErr != nil {
-			return nil, fmt.Errorf("mcp: server stream ended: %w", c.readErr)
+			return nil, apperr.Wrap(apperr.HostMCPFailed, c.readErr, "mcp: server stream ended")
 		}
-		return nil, errors.New("mcp: server stream ended")
+		return nil, apperr.New(apperr.HostMCPFailed, "mcp: server stream ended")
 	case resp := <-respCh:
 		if resp == nil {
-			return nil, errors.New("mcp: nil response")
+			return nil, apperr.New(apperr.HostMCPFailed, "mcp: nil response")
 		}
 		if resp.Error != nil {
 			return nil, resp.Error
@@ -173,13 +174,13 @@ func (c *Client) Call(ctx context.Context, method string, params any) (json.RawM
 // Notify sends a JSON-RPC notification (no response expected).
 func (c *Client) Notify(method string, params any) error {
 	if c == nil || c.closed.Load() {
-		return errors.New("mcp: client closed")
+		return apperr.New(apperr.HostMCPFailed, "mcp: client closed")
 	}
 	n := Notification{JSONRPC: "2.0", Method: method}
 	if params != nil {
 		p, err := json.Marshal(params)
 		if err != nil {
-			return fmt.Errorf("mcp: marshal params: %w", err)
+			return apperr.Wrap(apperr.HostMCPFailed, err, "mcp: marshal params")
 		}
 		n.Params = p
 	}
@@ -208,14 +209,14 @@ func (c *Client) Close() error {
 func (c *Client) writeJSON(v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
-		return fmt.Errorf("mcp: marshal: %w", err)
+		return apperr.Wrap(apperr.HostMCPFailed, err, "mcp: marshal")
 	}
 	data = append(data, '\n')
 
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	if _, err := c.stdin.Write(data); err != nil {
-		return fmt.Errorf("mcp: write: %w", err)
+		return apperr.Wrap(apperr.HostMCPFailed, err, "mcp: write")
 	}
 	return nil
 }

@@ -3,7 +3,6 @@ package conductor
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/llm"
 )
 
@@ -46,7 +46,7 @@ type Engine struct {
 	stream streamBroker
 }
 
-var ErrTurnInProgress = errors.New("turn already in progress for session")
+var ErrTurnInProgress = apperr.New(apperr.TurnInProgress, "turn already in progress for session")
 
 // TurnInProgressError identifies the active turn that owns a session's LLM
 // history lease. The API maps this to HTTP 409 without mutating history.
@@ -288,7 +288,7 @@ func (e *Engine) Chat(ctx context.Context, message string) ChatResponse {
 func (e *Engine) ChatWithHistory(ctx context.Context, sessionID, message string) ChatResponse {
 	resp, err := e.ChatWithHistoryTurn(ctx, sessionID, "", message)
 	if err != nil {
-		return e.finalize(ChatResponse{Intent: "decline", Message: err.Error(), Confidence: 1})
+		return e.finalize(ChatResponse{Intent: "decline", Message: apperr.Public(err), Confidence: 1})
 	}
 	return resp
 }

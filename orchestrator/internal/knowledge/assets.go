@@ -4,12 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // AssetType categorizes the discovered asset in the Attack Surface Matrix.
@@ -84,7 +84,7 @@ func (s *Store) SaveAsset(ctx context.Context, a AssetNode) (AssetNode, error) {
 	if s.db != nil {
 		metaBytes, err := json.Marshal(a.Metadata)
 		if err != nil {
-			return AssetNode{}, fmt.Errorf("marshal asset metadata: %w", err)
+			return AssetNode{}, apperr.Wrap(apperr.EncodeFailed, err, "marshal asset metadata")
 		}
 		_, err = s.db.ExecContext(ctx, `
 			INSERT INTO assets (id, session_id, parent_id, type, value, metadata, created_at, updated_at)
@@ -97,7 +97,7 @@ func (s *Store) SaveAsset(ctx context.Context, a AssetNode) (AssetNode, error) {
 				updated_at=excluded.updated_at
 		`, a.ID, a.SessionID, a.ParentID, string(a.Type), a.Value, string(metaBytes), a.CreatedAt, a.UpdatedAt)
 		if err != nil {
-			return AssetNode{}, fmt.Errorf("insert/update asset: %w", err)
+			return AssetNode{}, apperr.Wrap(apperr.StoreWrite, err, "insert/update asset")
 		}
 	}
 
@@ -131,7 +131,7 @@ func (s *Store) ListAssets(ctx context.Context, sessionID string) ([]AssetNode, 
 		ORDER BY created_at ASC
 	`, sessionID)
 	if err != nil {
-		return nil, fmt.Errorf("query assets: %w", err)
+		return nil, apperr.Wrap(apperr.StoreRead, err, "query assets")
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -141,21 +141,22 @@ func (s *Store) ListAssets(ctx context.Context, sessionID string) ([]AssetNode, 
 		var parentID, metaStr sql.NullString
 		var typ string
 		if err := rows.Scan(&a.ID, &a.SessionID, &parentID, &typ, &a.Value, &metaStr, &a.CreatedAt, &a.UpdatedAt); err != nil {
-			return nil, fmt.Errorf("scan asset: %w", err)
+			return nil, apperr.Wrap(apperr.StoreRead, err, "scan asset")
 		}
 		a.Type = AssetType(typ)
 		if parentID.Valid {
 			a.ParentID = parentID.String
 		}
-		if metaStr.Valid && strings.TrimSpace(metaStr.String) != "" {
-			_ = json.Unmarshal([]byte(metaStr.String), &a.Metadata)
-		}
+		decodeColumn(metaStr.String, &a.Metadata, "metadata of asset "+a.ID)
 		if a.Metadata == nil {
 			a.Metadata = make(map[string]any)
 		}
 		out = append(out, a)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, apperr.Wrap(apperr.StoreRead, err, "list assets")
+	}
+	return out, nil
 }
 
 // GetAssetTree builds a hierarchical tree of assets for a session.

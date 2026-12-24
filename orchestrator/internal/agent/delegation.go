@@ -2,12 +2,13 @@ package agent
 
 import (
 	"context"
-	"fmt"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // DelegationRun is the operator-visible lifecycle of one specialist run.
@@ -52,7 +53,7 @@ func NewDelegationCoordinator(maxConcurrent int) *DelegationCoordinator {
 // Begin waits for a global execution slot and registers an addressable run.
 func (c *DelegationCoordinator) Begin(ctx context.Context, parentTaskID, role, subgoal string) (string, context.Context, error) {
 	if c == nil {
-		return "", nil, fmt.Errorf("delegation coordinator unavailable")
+		return "", nil, apperr.New(apperr.DelegationUnavailable, "delegation coordinator unavailable")
 	}
 	select {
 	case c.sem <- struct{}{}:
@@ -116,17 +117,17 @@ func (c *DelegationCoordinator) Finish(id string, err error) {
 
 func (c *DelegationCoordinator) Interrupt(id string) error {
 	if c == nil {
-		return fmt.Errorf("delegation coordinator unavailable")
+		return apperr.New(apperr.DelegationUnavailable, "delegation coordinator unavailable")
 	}
 	c.mu.Lock()
 	entry, ok := c.runs[id]
 	if !ok {
 		c.mu.Unlock()
-		return fmt.Errorf("delegation %s not found", id)
+		return apperr.New(apperr.DelegationNotFound, "delegation %s not found", id)
 	}
 	if entry.run.FinishedAt != 0 || entry.cancel == nil {
 		c.mu.Unlock()
-		return fmt.Errorf("delegation %s is already %s", id, entry.run.Status)
+		return apperr.New(apperr.DelegationFinished, "delegation %s is already %s", id, entry.run.Status)
 	}
 	entry.run.Status = "interrupted"
 	entry.run.Error = "interrupted by operator"

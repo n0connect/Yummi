@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/controlaccess"
 )
 
@@ -19,11 +20,11 @@ func OperatorAccess(rawPeers string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if err != nil || !peers.Allows(r.RemoteAddr) || !localOperatorHost(r.Host) {
-				writeError(w, http.StatusForbidden, "operator access denied", nil)
+				writeError(w, apperr.OperatorDenied, nil)
 				return
 			}
 			if origin := r.Header.Get("Origin"); origin != "" && !isLocalhostOrigin(origin) {
-				writeError(w, http.StatusForbidden, "operator origin denied", nil)
+				writeError(w, apperr.OriginDenied, nil)
 				return
 			}
 			next.ServeHTTP(w, r)

@@ -3,10 +3,11 @@
 package controlaccess
 
 import (
-	"fmt"
 	"net"
 	"net/netip"
 	"strings"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 type Peers struct{ hosts map[netip.Addr]struct{} }
@@ -21,12 +22,12 @@ func ParsePeers(raw string) (Peers, error) {
 		if err != nil {
 			prefix, prefixErr := netip.ParsePrefix(value)
 			if prefixErr != nil || prefix.Bits() != prefix.Addr().BitLen() {
-				return Peers{}, fmt.Errorf("control peer must be an exact IP or host prefix: %q", value)
+				return Peers{}, apperr.New(apperr.PeerPolicyInvalid, "control peer must be an exact IP or host prefix: %q", value)
 			}
 			ip = prefix.Addr()
 		}
 		if ip.Zone() != "" || ip.IsUnspecified() || ip.IsMulticast() {
-			return Peers{}, fmt.Errorf("invalid control peer: %q", value)
+			return Peers{}, apperr.New(apperr.PeerPolicyInvalid, "invalid control peer: %q", value)
 		}
 		p.hosts[ip.Unmap()] = struct{}{}
 	}

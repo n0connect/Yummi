@@ -15,6 +15,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/logging"
 	"github.com/n0connect/yummi/orchestrator/internal/scope"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 )
@@ -48,28 +50,40 @@ const defaultProcessDelay = 300 * time.Millisecond
 
 var (
 	// ErrStoreNil indicates that the execution store receiver is nil.
-	ErrStoreNil = errors.New("execution store is nil")
+	ErrStoreNil = apperr.New(apperr.ExecutionUnavailable, "execution store is nil")
 	// ErrCommandRequired indicates enqueue was called with an empty command.
-	ErrCommandRequired = errors.New("command is required")
+	ErrCommandRequired = apperr.New(apperr.CommandMissing, "command is required")
 	// ErrExecutionNotFound indicates there is no execution for the provided id.
-	ErrExecutionNotFound = errors.New("execution not found")
+	ErrExecutionNotFound = apperr.New(apperr.ExecutionNotFound, "execution not found")
 	// ErrExecutionTerminal indicates the execution is already in a terminal state.
-	ErrExecutionTerminal = errors.New("execution already terminal")
+	ErrExecutionTerminal = apperr.New(apperr.ExecutionFinished, "execution already terminal")
 	// ErrNotAwaitingEgress indicates ResolveEgress was called on an execution
 	// that is not currently held for egress approval.
-	ErrNotAwaitingEgress = errors.New("execution is not awaiting egress approval")
+	ErrNotAwaitingEgress = apperr.New(apperr.ExecutionNotAwaitEgress, "execution is not awaiting egress approval")
 	// ErrNotAwaitingThreat indicates ResolveThreatApproval was called on an
 	// execution whose output is not currently held by the content gate.
-	ErrNotAwaitingThreat = errors.New("execution is not awaiting threat approval")
+	ErrNotAwaitingThreat = apperr.New(apperr.ExecutionNotAwaitThreat, "execution is not awaiting threat approval")
 	// ErrEgressApprovalRequired is the sentinel a ProcessFunc returns to signal
 	// that the command's target needs operator egress approval (gateway Ask
 	// mode). The store reacts by holding the execution in
-	// StatusAwaitingEgressApproval instead of failing it. The executor's own
-	// executor.ErrEgressApprovalRequired (from RunScopedCommand) is translated
-	// to this sentinel by executor.ProcessFunc — the store deliberately does not
-	// import executor.
-	ErrEgressApprovalRequired = errors.New("egress approval required")
+	// StatusAwaitingEgressApproval instead of failing it. Defined
+	// here because the store deliberately does not import executor.
+	ErrEgressApprovalRequired = apperr.New(apperr.EgressApprovalNeeded, "egress approval required")
 )
+
+// ApprovedIPs returns the addresses an operator approved for this execution, or
+// nothing when none were pinned. An unreadable list is an error: resolving the
+// name again could yield addresses nobody approved.
+func (r Record) ApprovedIPs() ([]string, error) {
+	if r.PinnedIPs == "" {
+		return nil, nil
+	}
+	var ips []string
+	if err := json.Unmarshal([]byte(r.PinnedIPs), &ips); err != nil {
+		return nil, apperr.Wrap(apperr.RowCorrupt, err, "read approved addresses of execution %s", r.ID)
+	}
+	return ips, nil
+}
 
 // EgressApprovalRequiredError represents a detailed error when egress approval is required,
 // carrying the specific IPs that were resolved at the check time to prevent TOCTOU.
@@ -82,9 +96,8 @@ func (e EgressApprovalRequiredError) Error() string {
 	return fmt.Sprintf("egress approval required: target %s (IPs: %v)", e.Target, e.IPs)
 }
 
-func (e EgressApprovalRequiredError) Is(target error) bool {
-	return target == ErrEgressApprovalRequired || target.Error() == "egress approval required"
-}
+// Unwrap makes errors.Is(err, ErrEgressApprovalRequired) true.
+func (e EgressApprovalRequiredError) Unwrap() error { return ErrEgressApprovalRequired }
 
 // Record describes one execution lifecycle item.
 type Record struct {
@@ -305,7 +318,7 @@ func (s *Store) EnqueueMCP(ctx context.Context, sessionID, proposalID, tool stri
 	}
 	argsJSON, err := json.Marshal(args)
 	if err != nil {
-		return Record{}, fmt.Errorf("marshal mcp args: %w", err)
+		return Record{}, apperr.Wrap(apperr.EncodeFailed, err, "marshal mcp args")
 	}
 
 	now := time.Now().Unix()
@@ -431,12 +444,15 @@ func (s *Store) ResolveEgress(id string, approved bool, unlock func() error) (Re
 	}
 
 	if !approved {
-		failed, _ := s.failEgress(id, "operator denied external network access for "+rec.EgressTarget)
+		failed, ok := s.failEgress(id, "operator denied external network access for "+rec.EgressTarget)
+		if !ok { // resolved by someone else in the meantime
+			return Record{}, fmt.Errorf("%w: %s", ErrNotAwaitingEgress, id)
+		}
 		return failed, nil
 	}
 	if unlock != nil {
 		if err := unlock(); err != nil {
-			failed, _ := s.failEgress(id, "egress approval could not be applied: "+err.Error())
+			failed, _ := s.failEgress(id, "egress approval could not be applied: "+apperr.Public(err))
 			return failed, err
 		}
 	}
@@ -561,7 +577,7 @@ func (s *Store) WaitForTerminal(id string, timeout time.Duration) (Record, error
 			return rec, nil
 		}
 		if time.Now().After(deadline) {
-			return Record{}, fmt.Errorf("wait timeout: execution %s still %s", id, rec.Status)
+			return Record{}, apperr.New(apperr.ExecutionWaitTimeout, "wait timeout: execution %s still %s", id, rec.Status)
 		}
 		<-ticker.C
 	}
@@ -941,7 +957,7 @@ func (s *Store) dbPersist(rec Record) {
 	if s.db == nil {
 		return
 	}
-	_, _ = s.db.Exec(`
+	_, err := s.db.Exec(`
 		INSERT INTO executions(id,session_id,proposal_id,command,mode,status,output,error,pinned_ips,mcp_tool,mcp_args,created_at,updated_at)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
@@ -955,6 +971,10 @@ func (s *Store) dbPersist(rec Record) {
 		rec.ID, rec.SessionID, rec.ProposalID, rec.Command, rec.Mode,
 		rec.Status, rec.Output, rec.Error, rec.PinnedIPs, rec.MCPTool, rec.MCPArgs, rec.CreatedAt, rec.UpdatedAt,
 	)
+	if err != nil {
+		// The execution itself goes on; only its history after a restart is lost.
+		logging.Failure("execution not saved", apperr.Wrap(apperr.StoreWrite, err, "persist execution %s", rec.ID))
+	}
 }
 
 // loadFromDB restores all records from the database into the in-memory map.

@@ -10,29 +10,24 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/sandbox"
 )
 
-func TestHandleSandboxExecAddsTemporaryRuleOnInScopeTarget(t *testing.T) {
-	var addRuleCalled bool
+// A target the gateway reports in scope is already open in its packet filter, so
+// the direct-exec endpoint asks and changes nothing.
+func TestHandleSandboxExecChecksScopeWithoutChangingRules(t *testing.T) {
+	var requests []string
 	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
-		switch req.Type {
-		case "check_scope":
-			return gateway.Response{Type: "scope_check_result", IP: req.IP, InScope: true}
-		case "add_temporary_rule":
-			addRuleCalled = true
-			return gateway.Response{Type: "rule_added", RuleID: "r1", ExpiresAt: 9999}
-		default:
-			return gateway.Response{Type: "error", Message: "unexpected request"}
-		}
+		requests = append(requests, req.Type)
+		return gateway.Response{Type: "scope_check_result", IP: req.IP, InScope: true}
 	})
 	pc := gateway.NewClient(socket)
-	bridge := sandbox.NewBridge("yummi-sandbox-test-nonexistent") // Exec will fail — fine, we only assert the gateway call happened first
+	bridge := sandbox.NewBridge("yummi-sandbox-test-nonexistent") // Exec will fail — fine, we only assert the gateway traffic
 
 	body := strings.NewReader(`{"command":"nmap -sV 10.0.0.5"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/sandbox/exec", body)
 	w := httptest.NewRecorder()
 	HandleSandboxExec(bridge, pc, nil).ServeHTTP(w, req)
 
-	if !addRuleCalled {
-		t.Fatal("expected AddTemporaryRule to be called for an in-scope target (this was the known bug — scope-checked but never unlocked)")
+	if len(requests) != 1 || requests[0] != "check_scope" {
+		t.Fatalf("gateway requests = %v, want exactly one check_scope", requests)
 	}
 }
 

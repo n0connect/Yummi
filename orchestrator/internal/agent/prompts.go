@@ -3,11 +3,12 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // Action is the model's per-turn decision. The action kind is conveyed by the
@@ -166,10 +167,10 @@ func ParsePlan(raw string) ([]PlanStep, error) {
 		Steps []PlanStep `json:"steps"`
 	}
 	if err := json.Unmarshal([]byte(extractJSON(raw)), &out); err != nil {
-		return nil, fmt.Errorf("plan parse: %w", err)
+		return nil, apperr.Wrap(apperr.AgentReplyInvalid, err, "plan parse")
 	}
 	if len(out.Steps) == 0 {
-		return nil, errors.New("plan parse: no steps")
+		return nil, apperr.New(apperr.AgentReplyInvalid, "plan parse: no steps")
 	}
 	for i := range out.Steps {
 		// A model plan describes intent; execution fields belong to the runner.

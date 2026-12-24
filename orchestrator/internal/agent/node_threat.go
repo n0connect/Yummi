@@ -62,7 +62,7 @@ func threatHoldNode(ctx context.Context, s *GraphState) (string, error) {
 		if fresh, ok := s.store.Get(s.taskID); ok {
 			records = buildFindingRecords(s.pendingAct.FindingsDetail, s.pendingAct.StepID, output, fresh.Plan)
 		}
-		_ = s.store.Update(s.taskID, func(t *Task) {
+		s.store.Amend(s.taskID, func(t *Task) {
 			t.Findings = append(t.Findings, findings...)
 			t.FindingRecords = append(t.FindingRecords, records...)
 		})

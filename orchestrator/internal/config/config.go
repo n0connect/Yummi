@@ -31,12 +31,15 @@ type Config struct {
 	// see sandbox.Bridge's defaultTimeout doc comment for why the default is
 	// generous (real pentest tooling routinely runs long).
 	SandboxExecTimeout time.Duration
-	PersonaDir         string
-	AutoSkillDir       string // writable store for operator-approved generated skills
-	DockerSocket       string
-	OllamaURL          string
-	OllamaModel        string
-	OllamaTier         string // "standard" | "expert"; selects a model only when no explicit model is set
+	// AgentBackend is "eino" (native tool calling) or anything else for the
+	// default "graph" (tag-protocol state machine).
+	AgentBackend string
+	PersonaDir   string
+	AutoSkillDir string // writable store for operator-approved generated skills
+	DockerSocket string
+	OllamaURL    string
+	OllamaModel  string
+	OllamaTier   string // "standard" | "expert"; selects a model only when no explicit model is set
 	// OllamaNumCtx overrides the resolved profile's context window when positive.
 	// Zero keeps the profile default (currently 32768 for both named tiers).
 	OllamaNumCtx int
@@ -102,6 +105,7 @@ func Load() *Config {
 		SandboxContainer:     envOr("YUMMI_SANDBOX_CONTAINER", "yummi-sandbox"),
 		SandboxDesktopAddr:   envOr("YUMMI_SANDBOX_DESKTOP_ADDR", "sandbox:6080"),
 		SandboxExecTimeout:   parseDuration(os.Getenv("YUMMI_SANDBOX_EXEC_TIMEOUT")), // 0 = use sandbox.Bridge's own default
+		AgentBackend:         strings.ToLower(strings.TrimSpace(os.Getenv("YUMMI_AGENT_BACKEND"))),
 		PersonaDir:           envOr("YUMMI_PERSONA_DIR", defaultPersonaDir()),
 		AutoSkillDir:         envOr("YUMMI_AUTO_SKILL_DIR", filepath.Join(home, "skills")),
 		DockerSocket:         envOr("YUMMI_DOCKER_SOCKET", defaultDockerSocket()),

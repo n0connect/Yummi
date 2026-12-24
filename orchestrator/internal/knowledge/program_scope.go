@@ -2,13 +2,14 @@ package knowledge
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // ScopeRuleKind is either an include (whitelist) or exclude (blocklist)
@@ -65,11 +66,11 @@ CREATE INDEX IF NOT EXISTS idx_k_scope_rules_session ON program_scope_rules(sess
 func (s *Store) SaveScopeRule(ctx context.Context, r ScopeRule) (ScopeRule, error) {
 	pat, ok := normalizeScopePattern(r.Pattern)
 	if !ok {
-		return ScopeRule{}, fmt.Errorf("invalid scope pattern %q", r.Pattern)
+		return ScopeRule{}, apperr.New(apperr.ScopeRuleInvalid, "invalid scope pattern %q", r.Pattern)
 	}
 	r.Pattern = pat
 	if r.Kind != ScopeInclude && r.Kind != ScopeExclude {
-		return ScopeRule{}, fmt.Errorf("invalid scope rule kind %q (want %q or %q)", r.Kind, ScopeInclude, ScopeExclude)
+		return ScopeRule{}, apperr.New(apperr.ScopeRuleInvalid, "invalid scope rule kind %q (want %q or %q)", r.Kind, ScopeInclude, ScopeExclude)
 	}
 
 	s.mu.Lock()
@@ -88,7 +89,7 @@ func (s *Store) SaveScopeRule(ctx context.Context, r ScopeRule) (ScopeRule, erro
 			 VALUES(?,?,?,?,?,?)`,
 			r.ID, r.SessionID, r.Pattern, string(r.Kind), r.Note, r.CreatedAt)
 		if err != nil {
-			return ScopeRule{}, fmt.Errorf("save scope rule: %w", err)
+			return ScopeRule{}, apperr.Wrap(apperr.StoreWrite, err, "save scope rule")
 		}
 	}
 
@@ -128,7 +129,7 @@ func (s *Store) ListScopeRules(ctx context.Context, sessionID string) ([]ScopeRu
 		`SELECT id,session_id,pattern,kind,COALESCE(note,''),created_at
 		 FROM program_scope_rules WHERE session_id=? ORDER BY created_at ASC`, sessionID)
 	if err != nil {
-		return nil, fmt.Errorf("list scope rules: %w", err)
+		return nil, apperr.Wrap(apperr.StoreRead, err, "list scope rules")
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -137,12 +138,15 @@ func (s *Store) ListScopeRules(ctx context.Context, sessionID string) ([]ScopeRu
 		var r ScopeRule
 		var kind string
 		if err := rows.Scan(&r.ID, &r.SessionID, &r.Pattern, &kind, &r.Note, &r.CreatedAt); err != nil {
-			return nil, fmt.Errorf("scan scope rule: %w", err)
+			return nil, apperr.Wrap(apperr.StoreRead, err, "scan scope rule")
 		}
 		r.Kind = ScopeRuleKind(kind)
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, apperr.Wrap(apperr.StoreRead, err, "list scope rules")
+	}
+	return out, nil
 }
 
 // DeleteScopeRule removes one scope rule. Returns false if it didn't exist.
@@ -159,7 +163,7 @@ func (s *Store) DeleteScopeRule(ctx context.Context, sessionID, ruleID string) (
 		res, err := s.db.ExecContext(ctx,
 			`DELETE FROM program_scope_rules WHERE id=? AND session_id=?`, ruleID, sessionID)
 		if err != nil {
-			return false, fmt.Errorf("delete scope rule: %w", err)
+			return false, apperr.Wrap(apperr.StoreWrite, err, "delete scope rule")
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			return false, nil

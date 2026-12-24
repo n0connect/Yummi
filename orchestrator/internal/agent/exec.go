@@ -2,9 +2,9 @@ package agent
 
 import (
 	"context"
-	"fmt"
 	"time"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 )
 
@@ -31,7 +31,7 @@ func (e *StoreExecer) Start(ctx context.Context, sessionID, command string) (Exe
 	}
 	rec, err := e.store.Enqueue(ctx, sessionID, "", command, "agent_task")
 	if err != nil {
-		return nil, fmt.Errorf("enqueue: %w", err)
+		return nil, apperr.Wrap(apperr.SandboxExecFailed, err, "enqueue")
 	}
 	return &storeHandle{
 		store:   e.store,
@@ -56,7 +56,7 @@ func (e *StoreExecer) Run(ctx context.Context, sessionID, command string) (ToolR
 		if ctx.Err() != nil {
 			return ToolResult{}, ctx.Err()
 		}
-		return ToolResult{}, fmt.Errorf("wait timeout: command did not finish within %s", e.hardCap)
+		return ToolResult{}, apperr.New(apperr.ExecutionWaitTimeout, "wait timeout: command did not finish within %s", e.hardCap)
 	}
 	return res, nil
 }
@@ -152,7 +152,7 @@ func (e *StoreMCPExecer) RunMCPTool(ctx context.Context, sessionID, tool string,
 	}
 	rec, err := e.store.EnqueueMCP(ctx, sessionID, "", tool, args, displayCommand, "agent_task")
 	if err != nil {
-		return ToolResult{}, fmt.Errorf("enqueue mcp: %w", err)
+		return ToolResult{}, apperr.Wrap(apperr.SandboxExecFailed, err, "enqueue mcp")
 	}
 	start := time.Now()
 	final, err := e.store.WaitForTerminal(rec.ID, e.hardCap)
@@ -161,7 +161,7 @@ func (e *StoreMCPExecer) RunMCPTool(ctx context.Context, sessionID, tool string,
 		if ctx.Err() != nil {
 			return ToolResult{}, ctx.Err()
 		}
-		return ToolResult{}, fmt.Errorf("wait timeout: mcp tool %s did not finish within %s", tool, e.hardCap)
+		return ToolResult{}, apperr.New(apperr.ExecutionWaitTimeout, "wait timeout: mcp tool %s did not finish within %s", tool, e.hardCap)
 	}
 	return toolResultFromRecord(final, dur), nil
 }

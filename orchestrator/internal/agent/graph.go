@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 )
@@ -262,7 +263,7 @@ func (s *GraphState) saveCheckpoint(node string) {
 	for i, observation := range observations {
 		boundedObservations[i] = CompressObservation(observation)
 	}
-	_ = s.store.Update(s.taskID, func(t *Task) {
+	s.store.Amend(s.taskID, func(t *Task) {
 		t.Checkpoint = Checkpoint{
 			TaskID:              s.taskID,
 			CurrentNode:         node,
@@ -375,7 +376,7 @@ func toolThrash(commands []string) (string, bool) {
 // found necessary live: a model reported "nikto detected vulnerabilities"
 // after nikto was aborted twice with zero real output.
 func markStepStatus(store *Store, taskID, stepID, command string, status StepStatus, detail string) {
-	_ = store.Update(taskID, func(t *Task) {
+	store.Amend(taskID, func(t *Task) {
 		idx := -1
 		for i := range t.Plan {
 			if t.Plan[i].ID == stepID {
@@ -533,7 +534,7 @@ func observeResult(s *GraphState, result ToolResult) string {
 		if ok {
 			records = buildFindingRecords(s.pendingAct.FindingsDetail, s.pendingAct.StepID, result.Content, task.Plan)
 		}
-		_ = s.store.Update(s.taskID, func(t *Task) {
+		s.store.Amend(s.taskID, func(t *Task) {
 			t.Findings = append(t.Findings, findings...)
 			t.FindingRecords = append(t.FindingRecords, records...)
 		})
@@ -601,7 +602,7 @@ func Execute(ctx context.Context, s *GraphState, startNode string) error {
 		}
 		fn, ok := nodes[current]
 		if !ok {
-			return fmt.Errorf("agent: unknown node %q", current)
+			return apperr.New(apperr.AgentGraphBroken, "agent: unknown node %q", current)
 		}
 		edge, err := fn(ctx, s)
 		if err != nil {
@@ -611,7 +612,7 @@ func Execute(ctx context.Context, s *GraphState, startNode string) error {
 		if current == nodeRetry && edge == edgeRetryAgain {
 			next := s.retryCtx.Caller
 			if next == "" {
-				return fmt.Errorf("agent: retry with no caller set")
+				return apperr.New(apperr.AgentGraphBroken, "agent: retry with no caller set")
 			}
 			s.saveCheckpoint(next)
 			current = next
@@ -625,7 +626,7 @@ func Execute(ctx context.Context, s *GraphState, startNode string) error {
 		}
 		nextNode, ok := edgeMap[edge]
 		if !ok {
-			return fmt.Errorf("agent: no edge %q from node %q", edge, current)
+			return apperr.New(apperr.AgentGraphBroken, "agent: no edge %q from node %q", edge, current)
 		}
 		s.saveCheckpoint(nextNode)
 		current = nextNode

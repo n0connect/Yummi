@@ -2,13 +2,13 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // HandleCreateTask creates an agent task and synchronously generates its plan.
@@ -16,7 +16,7 @@ import (
 func HandleCreateTask(runner agent.TaskRunner) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if runner == nil {
-			writeError(w, http.StatusServiceUnavailable, "agent unavailable", errors.New("agent runner not configured"))
+			writeError(w, apperr.AgentUnavailable, nil)
 			return
 		}
 		var req struct {
@@ -24,19 +24,19 @@ func HandleCreateTask(runner agent.TaskRunner) http.HandlerFunc {
 			Goal      string `json:"goal"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Goal) == "" {
-			writeError(w, http.StatusBadRequest, "invalid request", errors.New("goal is required"))
+			reject(w, apperr.FieldRequired, "goal is required")
 			return
 		}
 		if !checkOptionalSessionID(w, req.SessionID) {
 			return
 		}
 		if len(req.Goal) > 10000 {
-			writeError(w, http.StatusBadRequest, "goal cannot exceed 10000 characters", nil)
+			reject(w, apperr.FieldTooLong, "goal cannot exceed 10000 characters")
 			return
 		}
 		task, err := runner.CreateAndPlan(r.Context(), req.SessionID, req.Goal)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "planning failed", err)
+			writeError(w, apperr.PlanningFailed, err)
 			return
 		}
 		writeJSON(w, http.StatusCreated, task)
@@ -48,12 +48,12 @@ func HandleGetTask(store *agent.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		if !isValidSessionID(id) {
-			writeError(w, http.StatusBadRequest, "invalid task id format", nil)
+			writeError(w, apperr.TaskIDInvalid, nil)
 			return
 		}
 		task, ok := store.Get(id)
 		if !ok {
-			writeError(w, http.StatusNotFound, "not found", errors.New("no such task"))
+			writeError(w, apperr.TaskNotFound, nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, task)
@@ -66,7 +66,7 @@ func HandleListTasks(store *agent.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessionID := chi.URLParam(r, "sessionID")
 		if !isValidSessionID(sessionID) {
-			writeError(w, http.StatusBadRequest, "invalid session id format", nil)
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, store.ListBySession(sessionID, 50))
@@ -82,19 +82,21 @@ func HandleStartTask(runner agent.TaskRunner) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		if !isValidSessionID(id) {
-			writeError(w, http.StatusBadRequest, "invalid task id format", nil)
+			writeError(w, apperr.TaskIDInvalid, nil)
 			return
 		}
 		var req struct {
 			Message string `json:"message"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		if !decodeOptional(w, r, &req) {
+			return
+		}
 		if len(req.Message) > 10000 {
-			writeError(w, http.StatusBadRequest, "message cannot exceed 10000 characters", nil)
+			reject(w, apperr.FieldTooLong, "message cannot exceed 10000 characters")
 			return
 		}
 		if err := runner.Start(id, req.Message); err != nil {
-			writeError(w, http.StatusConflict, "cannot start", err)
+			writeError(w, apperr.TaskNotStarted, err)
 			return
 		}
 		writeJSON(w, http.StatusAccepted, map[string]string{"status": "running"})
@@ -106,11 +108,11 @@ func HandleStopTask(runner agent.TaskRunner) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		if !isValidSessionID(id) {
-			writeError(w, http.StatusBadRequest, "invalid task id format", nil)
+			writeError(w, apperr.TaskIDInvalid, nil)
 			return
 		}
 		if err := runner.Stop(id); err != nil {
-			writeError(w, http.StatusNotFound, "cannot stop", err)
+			writeError(w, apperr.TaskNotStopped, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "stopped"})
@@ -134,7 +136,7 @@ func HandleListDelegations(runner agent.TaskRunner) http.HandlerFunc {
 func HandleAgentCapabilities(runner agent.TaskRunner) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		if runner == nil {
-			writeError(w, http.StatusServiceUnavailable, "agent unavailable", errors.New("agent runner not configured"))
+			writeError(w, apperr.AgentUnavailable, nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, runner.Capabilities())
@@ -146,16 +148,16 @@ func HandleAgentCapabilities(runner agent.TaskRunner) http.HandlerFunc {
 func HandleInterruptDelegation(runner agent.TaskRunner) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if runner == nil {
-			writeError(w, http.StatusServiceUnavailable, "agent unavailable", errors.New("agent runner not configured"))
+			writeError(w, apperr.AgentUnavailable, nil)
 			return
 		}
 		id := chi.URLParam(r, "id")
 		if !isValidSessionID(id) {
-			writeError(w, http.StatusBadRequest, "invalid delegation id format", nil)
+			writeError(w, apperr.DelegationIDInvalid, nil)
 			return
 		}
 		if err := runner.InterruptDelegation(id); err != nil {
-			writeError(w, http.StatusConflict, "cannot interrupt delegation", err)
+			writeError(w, apperr.DelegationFinished, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "interrupted"})
@@ -167,7 +169,7 @@ func HandleInterruptDelegation(runner agent.TaskRunner) http.HandlerFunc {
 func HandleGetApprovalMode(runner agent.TaskRunner) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if runner == nil {
-			writeError(w, http.StatusServiceUnavailable, "agent unavailable", errors.New("agent runner not configured"))
+			writeError(w, apperr.AgentUnavailable, nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"mode": string(runner.ApprovalMode())})
@@ -179,22 +181,22 @@ func HandleGetApprovalMode(runner agent.TaskRunner) http.HandlerFunc {
 func HandleSetApprovalMode(runner agent.TaskRunner) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if runner == nil {
-			writeError(w, http.StatusServiceUnavailable, "agent unavailable", errors.New("agent runner not configured"))
+			writeError(w, apperr.AgentUnavailable, nil)
 			return
 		}
 		var req struct {
 			Mode string `json:"mode"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 		if req.Mode != "auto" && req.Mode != "ask_permission" {
-			writeError(w, http.StatusBadRequest, "invalid mode: must be auto or ask_permission", nil)
+			reject(w, apperr.FieldInvalid, "invalid mode: must be auto or ask_permission")
 			return
 		}
 		if err := runner.SetApprovalMode(agent.ApprovalMode(req.Mode)); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid mode", err)
+			writeError(w, apperr.ApprovalModeInvalid, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"mode": req.Mode})
@@ -207,7 +209,7 @@ func HandleApproveTask(runner agent.TaskRunner, store *agent.Store) http.Handler
 	return func(w http.ResponseWriter, r *http.Request) {
 		taskID := chi.URLParam(r, "id")
 		if !isValidSessionID(taskID) {
-			writeError(w, http.StatusBadRequest, "invalid task id format", nil)
+			writeError(w, apperr.TaskIDInvalid, nil)
 			return
 		}
 		var req struct {
@@ -216,19 +218,19 @@ func HandleApproveTask(runner agent.TaskRunner, store *agent.Store) http.Handler
 			Reason     string `json:"reason"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ProposalID == "" {
-			writeError(w, http.StatusBadRequest, "invalid request", errors.New("proposal_id is required"))
+			reject(w, apperr.FieldRequired, "proposal_id is required")
 			return
 		}
 		if !isValidSessionID(req.ProposalID) {
-			writeError(w, http.StatusBadRequest, "invalid proposal id format", nil)
+			writeError(w, apperr.ProposalIDInvalid, nil)
 			return
 		}
 		if len(req.Reason) > 500 {
-			writeError(w, http.StatusBadRequest, "reason cannot exceed 500 characters", nil)
+			reject(w, apperr.FieldTooLong, "reason cannot exceed 500 characters")
 			return
 		}
 		if err := runner.Approve(taskID, req.ProposalID, req.Approved, req.Reason); err != nil {
-			writeError(w, http.StatusNotFound, "no pending approval", err)
+			writeError(w, apperr.ApprovalNotPending, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"resolved": true})
@@ -246,18 +248,18 @@ func HandleSetTaskAutoApprove(runner agent.TaskRunner) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		taskID := chi.URLParam(r, "id")
 		if !isValidSessionID(taskID) {
-			writeError(w, http.StatusBadRequest, "invalid task id format", nil)
+			writeError(w, apperr.TaskIDInvalid, nil)
 			return
 		}
 		var req struct {
 			Enable bool `json:"enable"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request", err)
+			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
 		if err := runner.SetTaskAutoApprove(taskID, req.Enable); err != nil {
-			writeError(w, http.StatusNotFound, "task not found", err)
+			writeError(w, apperr.TaskNotFound, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"auto_approve_non_critical": req.Enable})

@@ -3,6 +3,7 @@ package eino
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -17,6 +18,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
@@ -301,7 +303,7 @@ func (r *EinoRunner) Run(ctx context.Context, task *agent.Task) error {
 		return fmt.Errorf("%w: %s", agent.ErrTaskNotFound, task.ID)
 	}
 	if t.Status != agent.StatusPlanned && t.Status != agent.StatusPaused {
-		return fmt.Errorf("task %s is %s; expected planned or paused", task.ID, t.Status)
+		return apperr.New(apperr.TaskStateConflict, "task %s is %s; expected planned or paused", task.ID, t.Status)
 	}
 	priorQuestion := t.Question
 	wasPaused := t.Status == agent.StatusPaused
@@ -331,7 +333,7 @@ func (r *EinoRunner) Run(ctx context.Context, task *agent.Task) error {
 
 	cm, err := NewOllamaChatModel(ctx, r.cfg.ModelBaseURL, r.cfg.ModelName, r.cfg.ModelAPIKey, r.cfg.ModelTimeout, r.cfg.ModelNumCtx, r.cfg.ModelMaxTokens, r.cfg.ModelThinking)
 	if err != nil {
-		_ = r.store.Transition(task.ID, agent.StatusFailed, func(t *agent.Task) { t.LastError = err.Error() })
+		r.store.Fail(task.ID, err)
 		return err
 	}
 
@@ -432,7 +434,7 @@ func (r *EinoRunner) Run(ctx context.Context, task *agent.Task) error {
 		effectiveStepBudget = grantBudget(task.StepBudget, budgetExtra)
 	}
 	if effectiveStepBudget != task.StepBudget {
-		_ = r.store.Update(task.ID, func(t *agent.Task) { t.StepBudget = effectiveStepBudget })
+		r.store.Amend(task.ID, func(t *agent.Task) { t.StepBudget = effectiveStepBudget })
 	}
 
 	// enumParts was, until now, used ONLY as bookkeeping: it sized the step
@@ -505,7 +507,7 @@ func (r *EinoRunner) Run(ctx context.Context, task *agent.Task) error {
 		},
 	})
 	if err != nil {
-		_ = r.store.Transition(task.ID, agent.StatusFailed, func(t *agent.Task) { t.LastError = err.Error() })
+		r.store.Fail(task.ID, err)
 		return err
 	}
 
@@ -638,7 +640,7 @@ func (r *EinoRunner) Run(ctx context.Context, task *agent.Task) error {
 				// what actually stops the run. The final assistant event of an
 				// exhausted run would otherwise report e.g. 77/76.
 				if r.store != nil && event.Output.MessageOutput.Role == schema.Assistant {
-					_ = r.store.Update(task.ID, func(t *agent.Task) {
+					r.store.Amend(task.ID, func(t *agent.Task) {
 						if t.StepBudget <= 0 || t.StepsUsed < t.StepBudget {
 							t.StepsUsed++
 						}
@@ -698,7 +700,7 @@ func (r *EinoRunner) Run(ctx context.Context, task *agent.Task) error {
 			if agent.IsContextOverflow(runErr) {
 				lastErr = fmt.Sprintf("context window exhausted after %d compaction(s); the goal needs a narrower scope or a new task", overflowRecoveries)
 			}
-			_ = r.store.Transition(task.ID, agent.StatusFailed, func(t *agent.Task) { t.LastError = lastErr })
+			r.store.Move(task.ID, agent.StatusFailed, func(t *agent.Task) { t.LastError = lastErr })
 			return runErr
 		}
 
@@ -1232,7 +1234,7 @@ func (r *EinoRunner) Start(taskID string, operatorMessage string) error {
 		return fmt.Errorf("%w: %s", agent.ErrTaskNotFound, taskID)
 	}
 	if task.Status != agent.StatusPlanned && task.Status != agent.StatusPaused {
-		return fmt.Errorf("task %s is %s; can only start planned or paused tasks", taskID, task.Status)
+		return apperr.New(apperr.TaskStateConflict, "task %s is %s; can only start planned or paused tasks", taskID, task.Status)
 	}
 	if strings.TrimSpace(operatorMessage) != "" {
 		r.mu.Lock()
@@ -1241,7 +1243,7 @@ func (r *EinoRunner) Start(taskID string, operatorMessage string) error {
 	}
 	go func() {
 		if err := r.Run(context.Background(), &task); err != nil {
-			_ = r.store.Transition(taskID, agent.StatusFailed, func(t *agent.Task) { t.LastError = err.Error() })
+			r.store.Fail(taskID, err)
 		}
 	}()
 	return nil
@@ -1285,7 +1287,7 @@ func (r *EinoRunner) Approve(taskID, proposalID string, approved bool, reason st
 			return nil
 		}
 	}
-	return fmt.Errorf("no pending approval for task %s proposal %s", taskID, proposalID)
+	return apperr.New(apperr.ApprovalNotPending, "no pending approval for task %s proposal %s", taskID, proposalID)
 }
 
 func (r *EinoRunner) ApprovalMode() agent.ApprovalMode {
@@ -1296,16 +1298,17 @@ func (r *EinoRunner) ApprovalMode() agent.ApprovalMode {
 
 func (r *EinoRunner) SetApprovalMode(mode agent.ApprovalMode) error {
 	if mode != agent.ModeAskPermission && mode != agent.ModeAuto {
-		return fmt.Errorf("invalid approval mode: %q", mode)
+		return apperr.New(apperr.ApprovalModeInvalid, "invalid approval mode: %q", mode)
 	}
 	r.mu.Lock()
 	r.cfg.ApprovalMode = mode
 	subs := r.cfg.SubAgents
 	r.mu.Unlock()
+	var failures []error
 	for _, sub := range subs {
-		_ = sub.SetApprovalMode(mode)
+		failures = append(failures, sub.SetApprovalMode(mode))
 	}
-	return nil
+	return errors.Join(failures...) // nil when every specialist follows
 }
 
 // SetTaskAutoApprove flips one task's AutoApproveNonCritical override. One
@@ -1355,7 +1358,7 @@ func (r *EinoRunner) DelegationRuns() []agent.DelegationRun { return r.cfg.Deleg
 
 func (r *EinoRunner) InterruptDelegation(id string) error {
 	if r.cfg.Delegations == nil {
-		return fmt.Errorf("this backend has no sub-agents configured")
+		return apperr.New(apperr.DelegationUnavailable, "this backend has no sub-agents configured")
 	}
 	return r.cfg.Delegations.Interrupt(id)
 }

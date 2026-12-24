@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 )
@@ -165,7 +166,7 @@ func toolNode(ctx context.Context, s *GraphState) (string, error) {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		return "", fmt.Errorf("exec start: %w", err)
+		return "", apperr.Wrap(apperr.SandboxExecFailed, err, "exec start")
 	}
 	s.executedCmds = append(s.executedCmds, p.Command)
 	result, done := handle.Wait(s.cfg.SoftTimeout)
@@ -209,7 +210,7 @@ func runMCPAction(ctx context.Context, s *GraphState, task Task, action Action, 
 			body := p.Command + "\n" + execErr.Error() + "\nNarrow the scope or switch approach — this tool ran too long and was not allowed to keep going."
 			return s.failStep("TOOL_FAILED", body, "tool timeout"), nil
 		}
-		return "", fmt.Errorf("mcp exec: %w", execErr)
+		return "", apperr.Wrap(apperr.SandboxExecFailed, execErr, "mcp exec")
 	}
 	// Enrich a failed call with the tool's real field names — a raw
 	// JSON-schema rejection ("unexpected additional properties [\"name\"]")

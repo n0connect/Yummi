@@ -22,6 +22,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/logging"
 	"github.com/n0connect/yummi/orchestrator/internal/sandbox"
 )
 
@@ -66,7 +68,7 @@ type terminalControlMsg struct {
 func HandleTerminalWSBridge(bridge *sandbox.Bridge) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if bridge == nil {
-			http.Error(w, "sandbox bridge not configured", http.StatusServiceUnavailable)
+			writeError(w, apperr.SandboxUnavailable, nil)
 			return
 		}
 
@@ -101,8 +103,10 @@ func HandleTerminalWSBridge(bridge *sandbox.Bridge) http.HandlerFunc {
 
 		ptyFile, err := pty.Start(cmd)
 		if err != nil {
-			slog.Error("terminal ws: pty start failed", "error", err)
-			_ = conn.WriteMessage(websocket.TextMessage, []byte("Failed to start terminal: "+err.Error()))
+			err = apperr.Wrap(apperr.TerminalUnavailable, err, "start pty")
+			logging.Failure("open operator terminal", err)
+			// The client may already be gone; the connection closes either way.
+			_ = conn.WriteMessage(websocket.TextMessage, []byte("Failed to start terminal: "+apperr.Public(err)))
 			return
 		}
 		defer func() {

@@ -3,16 +3,16 @@ package knowledge
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"log/slog"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/migrate"
 )
 
 // MaxSessionContexts caps the persistent notes one engagement may hold. The cap
@@ -23,7 +23,7 @@ const MaxSessionContexts = 200
 // ErrMemoryFull is returned by RecordContext when a session is at
 // MaxSessionContexts. Callers relay it to the model with the way out: forget a
 // stale key, then retry.
-var ErrMemoryFull = errors.New("session memory is full")
+var ErrMemoryFull = apperr.New(apperr.MemoryFull, "session memory is full")
 
 // Store owns the world-model tables. db may be nil (in-memory map, for tests).
 type Store struct {
@@ -103,22 +103,27 @@ func NewStore(db *sql.DB) (*Store, error) {
 	}
 	if db != nil {
 		if _, err := db.Exec(schema); err != nil {
-			return nil, fmt.Errorf("knowledge schema: %w", err)
+			return nil, apperr.Wrap(apperr.StoreSchema, err, "knowledge schema")
 		}
 		if _, err := db.Exec(embeddingsSchema); err != nil {
-			return nil, fmt.Errorf("knowledge embeddings schema: %w", err)
+			return nil, apperr.Wrap(apperr.StoreSchema, err, "knowledge embeddings schema")
 		}
 		if _, err := db.Exec(assetsSchema); err != nil {
-			return nil, fmt.Errorf("knowledge assets schema: %w", err)
+			return nil, apperr.Wrap(apperr.StoreSchema, err, "knowledge assets schema")
 		}
 		if _, err := db.Exec(scopeRulesSchema); err != nil {
-			return nil, fmt.Errorf("knowledge scope rules schema: %w", err)
+			return nil, apperr.Wrap(apperr.StoreSchema, err, "knowledge scope rules schema")
 		}
-		// Migrate databases whose findings table predates provenance columns.
-		_, _ = db.Exec(`ALTER TABLE findings ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'`)
-		_, _ = db.Exec(`ALTER TABLE findings ADD COLUMN task_id TEXT`)
-		// Migrate persistent_context tables predating the memory-provenance column.
-		_, _ = db.Exec(`ALTER TABLE persistent_context ADD COLUMN origin TEXT NOT NULL DEFAULT 'agent'`)
+		// Databases from before the provenance columns.
+		for _, column := range [][2]string{
+			{"findings", "source TEXT NOT NULL DEFAULT 'manual'"},
+			{"findings", "task_id TEXT"},
+			{"persistent_context", "origin TEXT NOT NULL DEFAULT 'agent'"},
+		} {
+			if err := migrate.AddColumn(db, column[0], column[1]); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return s, nil
 }
@@ -141,7 +146,7 @@ func (s *Store) RecordFinding(ctx context.Context, f Finding) error {
 			 VALUES(?,?,?,?,?,?,?,?,?,?)`,
 			f.ID, f.SessionID, nullStr(f.TargetID), f.Severity, f.Title, f.Description, f.Evidence, f.Source, nullStr(f.TaskID), f.CreatedAt)
 		if err != nil {
-			return fmt.Errorf("record finding: %w", err)
+			return apperr.Wrap(apperr.StoreWrite, err, "record finding")
 		}
 	}
 	s.mu.Lock()
@@ -158,22 +163,7 @@ func (s *Store) ListFindings(sessionID string) []Finding {
 			`SELECT id,session_id,COALESCE(target_id,''),severity,title,COALESCE(description,''),
 			        COALESCE(evidence,''),COALESCE(source,'manual'),COALESCE(task_id,''),created_at
 			 FROM findings WHERE session_id=? ORDER BY created_at DESC`, sessionID)
-		if err != nil {
-			slog.Error("knowledge: list findings", "error", err)
-			return nil
-		}
-		defer func() { _ = rows.Close() }()
-		out := make([]Finding, 0)
-		for rows.Next() {
-			var f Finding
-			if err := rows.Scan(&f.ID, &f.SessionID, &f.TargetID, &f.Severity, &f.Title,
-				&f.Description, &f.Evidence, &f.Source, &f.TaskID, &f.CreatedAt); err != nil {
-				slog.Warn("knowledge: scan finding", "error", err)
-				continue
-			}
-			out = append(out, f)
-		}
-		return out
+		return listRows(rows, err, "list findings", scanFinding)
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -204,7 +194,7 @@ func (s *Store) CreateTarget(ctx context.Context, t Target) error {
 			`INSERT INTO targets(id,session_id,value,in_scope,notes,created_at) VALUES(?,?,?,?,?,?)`,
 			t.ID, t.SessionID, t.Value, inScope, t.Notes, t.CreatedAt)
 		if err != nil {
-			return fmt.Errorf("create target: %w", err)
+			return apperr.Wrap(apperr.StoreWrite, err, "create target")
 		}
 	}
 	s.mu.Lock()
@@ -219,23 +209,7 @@ func (s *Store) ListTargets(sessionID string) []Target {
 		rows, err := s.db.Query(
 			`SELECT id,session_id,value,in_scope,COALESCE(notes,''),created_at
 			 FROM targets WHERE session_id=? ORDER BY created_at`, sessionID)
-		if err != nil {
-			slog.Error("knowledge: list targets", "error", err)
-			return nil
-		}
-		defer func() { _ = rows.Close() }()
-		out := make([]Target, 0)
-		for rows.Next() {
-			var t Target
-			var inScope int
-			if err := rows.Scan(&t.ID, &t.SessionID, &t.Value, &inScope, &t.Notes, &t.CreatedAt); err != nil {
-				slog.Warn("knowledge: scan target", "error", err)
-				continue
-			}
-			t.InScope = inScope != 0
-			out = append(out, t)
-		}
-		return out
+		return listRows(rows, err, "list targets", scanTarget)
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -262,10 +236,10 @@ func (s *Store) RecordContext(ctx context.Context, pc PersistentContext) error {
 	pc.Key = strings.TrimSpace(pc.Key)
 	pc.Value = strings.TrimSpace(pc.Value)
 	if pc.SessionID == "" || pc.Key == "" || pc.Value == "" {
-		return fmt.Errorf("record context: session_id, key, and value are required")
+		return apperr.New(apperr.NoteInvalid, "record context: session_id, key, and value are required")
 	}
 	if len([]rune(pc.Key)) > 200 || len([]rune(pc.Value)) > 65536 {
-		return fmt.Errorf("record context: key or value exceeds limit")
+		return apperr.New(apperr.NoteInvalid, "record context: key or value exceeds limit")
 	}
 	if pc.ID == "" {
 		if existing, ok := s.FindContext(pc.SessionID, pc.Key); ok {
@@ -297,7 +271,7 @@ func (s *Store) RecordContext(ctx context.Context, pc PersistentContext) error {
 			   updated_at=excluded.updated_at`,
 			pc.ID, pc.SessionID, pc.Key, pc.Value, pc.Origin, pc.CreatedAt, pc.UpdatedAt)
 		if err != nil {
-			return fmt.Errorf("record context: %w", err)
+			return apperr.Wrap(apperr.StoreWrite, err, "record context")
 		}
 	}
 	s.mu.Lock()
@@ -313,7 +287,7 @@ func (s *Store) RecordContext(ctx context.Context, pc PersistentContext) error {
 func (s *Store) DeleteContext(ctx context.Context, sessionID, key string) error {
 	pc, ok := s.FindContext(sessionID, key)
 	if !ok {
-		return fmt.Errorf("context %q not found in session %s", key, sessionID)
+		return apperr.New(apperr.NoteNotFound, "context %q not found in session %s", key, sessionID)
 	}
 	if s.db != nil {
 		tx, err := s.db.BeginTx(ctx, nil)
@@ -322,11 +296,11 @@ func (s *Store) DeleteContext(ctx context.Context, sessionID, key string) error 
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM embeddings WHERE source_table='persistent_context' AND source_id=?`, pc.ID); err != nil {
 			_ = tx.Rollback()
-			return fmt.Errorf("delete context embedding: %w", err)
+			return apperr.Wrap(apperr.StoreWrite, err, "delete context embedding")
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM persistent_context WHERE id=? AND session_id=?`, pc.ID, sessionID); err != nil {
 			_ = tx.Rollback()
-			return fmt.Errorf("delete context: %w", err)
+			return apperr.Wrap(apperr.StoreWrite, err, "delete context")
 		}
 		if err := tx.Commit(); err != nil {
 			return err
@@ -349,21 +323,7 @@ func (s *Store) ListContexts(sessionID string) []PersistentContext {
 		rows, err := s.db.Query(
 			`SELECT id,session_id,key,value,COALESCE(origin,'agent'),created_at,updated_at
 			 FROM persistent_context WHERE session_id=? ORDER BY updated_at DESC`, sessionID)
-		if err != nil {
-			slog.Error("knowledge: list contexts", "error", err)
-			return nil
-		}
-		defer func() { _ = rows.Close() }()
-		out := make([]PersistentContext, 0)
-		for rows.Next() {
-			var pc PersistentContext
-			if err := rows.Scan(&pc.ID, &pc.SessionID, &pc.Key, &pc.Value, &pc.Origin, &pc.CreatedAt, &pc.UpdatedAt); err != nil {
-				slog.Warn("knowledge: scan context", "error", err)
-				continue
-			}
-			out = append(out, pc)
-		}
-		return out
+		return listRows(rows, err, "list contexts", scanContext)
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -409,21 +369,5 @@ func (s *Store) ListAllTactics(limit int) []Tactic {
 	rows, err := s.db.Query(
 		`SELECT id,tool,command_pattern,outcome,COALESCE(context_tags,''),COALESCE(note,''),hit_count,last_used_at,created_at
 		 FROM procedural_memory ORDER BY hit_count DESC, last_used_at DESC LIMIT ?`, limit)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = rows.Close() }()
-	out := make([]Tactic, 0)
-	for rows.Next() {
-		var t Tactic
-		var tags string
-		if err := rows.Scan(&t.ID, &t.Tool, &t.CommandPattern, &t.Outcome, &tags, &t.Note, &t.HitCount, &t.LastUsedAt, &t.CreatedAt); err != nil {
-			continue
-		}
-		if tags != "" {
-			_ = json.Unmarshal([]byte(tags), &t.ContextTags)
-		}
-		out = append(out, t)
-	}
-	return out
+	return listRows(rows, err, "list all tactics", scanTactic)
 }

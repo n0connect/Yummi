@@ -3,8 +3,9 @@ package controlaccess
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // DecodeObject rejects unknown, duplicate and case-aliased top-level fields
@@ -17,7 +18,7 @@ func DecodeObject(data []byte, out any, allowed ...string) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	token, err := decoder.Token()
 	if err != nil || token != json.Delim('{') {
-		return errors.New("JSON object required")
+		return apperr.New(apperr.BodyInvalid, "JSON object required")
 	}
 	seen := make(map[string]bool)
 	for decoder.More() {
@@ -27,7 +28,7 @@ func DecodeObject(data []byte, out any, allowed ...string) error {
 		}
 		key, ok := token.(string)
 		if !ok || !keys[key] || seen[key] {
-			return errors.New("unknown or duplicate field")
+			return apperr.New(apperr.BodyInvalid, "unknown or duplicate field")
 		}
 		seen[key] = true
 		var value json.RawMessage
@@ -39,7 +40,7 @@ func DecodeObject(data []byte, out any, allowed ...string) error {
 		return err
 	}
 	if _, err := decoder.Token(); err != io.EOF {
-		return errors.New("trailing JSON")
+		return apperr.New(apperr.BodyInvalid, "trailing JSON")
 	}
 	return json.Unmarshal(data, out)
 }

@@ -2,10 +2,11 @@ package agent
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // Direction is the sender of a protocol tag.
@@ -191,7 +192,7 @@ func ParseControl(raw string) (ControlMsg, error) {
 		return ControlMsg{Tag: tag}, nil
 	}
 
-	return ControlMsg{}, errors.New("control parse: no recognizable control tag or payload")
+	return ControlMsg{}, apperr.New(apperr.AgentReplyInvalid, "control parse: no recognizable control tag or payload")
 }
 
 // decodeControl builds a ControlMsg for a known tag, decoding the JSON body when
@@ -200,7 +201,7 @@ func decodeControl(tag, body string) (ControlMsg, error) {
 	msg := ControlMsg{Tag: tag}
 	if strings.Contains(body, "{") {
 		if err := json.Unmarshal([]byte(extractJSON(body)), &msg.Action); err != nil {
-			return ControlMsg{}, fmt.Errorf("control parse: bad JSON body for %s: %w", tag, err)
+			return ControlMsg{}, apperr.Wrap(apperr.AgentReplyInvalid, err, "control parse: bad JSON body for %s", tag)
 		}
 	}
 	return msg, nil

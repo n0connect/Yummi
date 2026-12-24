@@ -4,12 +4,15 @@ package sandbox
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 const (
@@ -117,11 +120,6 @@ type Result struct {
 	Stdout   string `json:"stdout"`
 	Stderr   string `json:"stderr"`
 	Duration int64  `json:"duration_ms"`
-	// Warning carries a non-fatal, operator-visible note about the command's
-	// surrounding infrastructure (e.g. the gateway's nftables unlock failed)
-	// that did not block execution but may explain an otherwise-unexplained
-	// network failure. Empty when nothing to report.
-	Warning string `json:"warning,omitempty"`
 }
 
 // NewBridge creates a bridge to the named container.
@@ -154,7 +152,7 @@ func (b *Bridge) Exec(ctx context.Context, command string) (*Result, error) {
 // onChunk may be nil, in which case this is identical to Exec.
 func (b *Bridge) ExecStream(ctx context.Context, command string, onChunk func(source string, chunk []byte)) (*Result, error) {
 	if command == "" {
-		return nil, fmt.Errorf("empty command")
+		return nil, apperr.New(apperr.CommandMissing, "empty command")
 	}
 
 	if ctx == nil {
@@ -189,18 +187,18 @@ func (b *Bridge) ExecStream(ctx context.Context, command string, onChunk func(so
 				ExitCode: -1,
 				Stderr:   "execution timed out",
 				Duration: elapsed,
-			}, fmt.Errorf("command timed out after %v", b.timeout)
+			}, apperr.New(apperr.ExecutionWaitTimeout, "command timed out after %v", b.timeout)
 		} else if ctxErr == context.Canceled {
 			return &Result{
 				Command:  command,
 				ExitCode: -1,
 				Stderr:   "execution canceled",
 				Duration: elapsed,
-			}, fmt.Errorf("command canceled")
+			}, apperr.New(apperr.CommandCanceled, "command canceled")
 		} else if exitErr, ok := err.(*exec.ExitError); ok {
 			exitCode = exitErr.ExitCode()
 		} else {
-			return nil, fmt.Errorf("docker exec failed: %w", err)
+			return nil, apperr.Wrap(apperr.SandboxExecFailed, err, "docker exec failed")
 		}
 	}
 
@@ -240,14 +238,14 @@ const maxUploadFilenameLen = 255
 func SanitizeUploadFilename(name string) (string, error) {
 	base := filepath.Base(strings.TrimSpace(name))
 	if base == "" || base == "." || base == ".." {
-		return "", fmt.Errorf("invalid filename %q: empty after removing any path", name)
+		return "", apperr.New(apperr.FileInvalid, "invalid filename %q: empty after removing any path", name)
 	}
 	if len(base) > maxUploadFilenameLen {
-		return "", fmt.Errorf("filename too long (%d bytes, max %d)", len(base), maxUploadFilenameLen)
+		return "", apperr.New(apperr.FileInvalid, "filename too long (%d bytes, max %d)", len(base), maxUploadFilenameLen)
 	}
 	for _, r := range base {
 		if r < 0x20 || r == 0x7f {
-			return "", fmt.Errorf("invalid filename %q: contains a control character", name)
+			return "", apperr.New(apperr.FileInvalid, "invalid filename %q: contains a control character", name)
 		}
 	}
 	return base, nil
@@ -281,7 +279,7 @@ func (b *Bridge) UploadFile(ctx context.Context, name string, content io.Reader)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("upload to sandbox failed: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return apperr.Wrap(apperr.SandboxUploadFailed, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String())), "upload to sandbox failed")
 	}
 	return nil
 }
@@ -290,10 +288,10 @@ func (b *Bridge) UploadFile(ctx context.Context, name string, content io.Reader)
 func (b *Bridge) Ping(ctx context.Context) error {
 	result, err := b.Exec(ctx, "echo pong")
 	if err != nil {
-		return fmt.Errorf("sandbox ping failed: %w", err)
+		return apperr.Wrap(apperr.SandboxUnavailable, err, "sandbox ping failed")
 	}
 	if !strings.Contains(result.Stdout, "pong") {
-		return fmt.Errorf("sandbox ping: unexpected output: %s", result.Stdout)
+		return apperr.Wrap(apperr.SandboxUnavailable, errors.New(strings.TrimSpace(result.Stdout+" "+result.Stderr)), "sandbox ping: exit code %d", result.ExitCode)
 	}
 	return nil
 }
