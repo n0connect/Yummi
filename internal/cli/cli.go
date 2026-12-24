@@ -12,7 +12,10 @@ import (
 	"strings"
 
 	"github.com/n0connect/yummi/internal/config"
+	"github.com/n0connect/yummi/internal/console"
 	"github.com/n0connect/yummi/internal/version"
+
+	"github.com/n0connect/yummi/internal/apperr"
 )
 
 const containerName = "yummi-sandbox"
@@ -39,7 +42,7 @@ const (
 func Run(args []string, stdout, stderr io.Writer) int {
 	top, err := parseTopLevelOptions(args)
 	if err != nil {
-		fmt.Fprintf(stderr, "error: %v\n", err)
+		console.Error(stderr, "read arguments", err)
 		printUsage(stderr)
 		return 2
 	}
@@ -62,7 +65,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case actionDoctor:
 		return runDoctor(stdout, stderr)
 	default:
-		fmt.Fprintf(stderr, "error: unknown action %q\n", top.Action)
+		console.Error(stderr, "run", apperr.New(apperr.Usage, "unknown action %q", top.Action))
 		return 2
 	}
 }
@@ -76,7 +79,7 @@ func parseTopLevelOptions(args []string) (topLevelOptions, error) {
 
 	setAction := func(action string) error {
 		if top.Action != "" {
-			return fmt.Errorf("multiple operation flags are not allowed: %s and %s", top.Action, action)
+			return apperr.New(apperr.Usage, "multiple operation flags are not allowed: %s and %s", top.Action, action)
 		}
 		top.Action = action
 		return nil
@@ -85,7 +88,7 @@ func parseTopLevelOptions(args []string) (topLevelOptions, error) {
 	for _, arg := range args {
 		switch arg {
 		case "--json":
-			return topLevelOptions{}, fmt.Errorf("--json is no longer supported; use plain output")
+			return topLevelOptions{}, apperr.New(apperr.Usage, "--json is no longer supported; use plain output")
 		case "--help", "-h":
 			top.Opts.Help = true
 		case "--start":
@@ -112,9 +115,9 @@ func parseTopLevelOptions(args []string) (topLevelOptions, error) {
 			continue
 		default:
 			if strings.HasPrefix(arg, "-") {
-				return topLevelOptions{}, fmt.Errorf("unknown flag %q", arg)
+				return topLevelOptions{}, apperr.New(apperr.Usage, "unknown flag %q", arg)
 			}
-			return topLevelOptions{}, fmt.Errorf("subcommands are removed; use long flags (for example: yummi --start)")
+			return topLevelOptions{}, apperr.New(apperr.Usage, "subcommands are removed; use long flags (for example: yummi --start)")
 		}
 	}
 
@@ -126,7 +129,7 @@ func parseTopLevelOptions(args []string) (topLevelOptions, error) {
 
 func runVersion(stdout, _ io.Writer) int {
 	info := version.Current()
-	fmt.Fprintf(stdout, "%s (git=%s, built=%s)\n", info.Semver, info.GitSHA, info.BuildDate)
+	console.Line(stdout, "%s (git=%s, built=%s)", info.Semver, info.GitSHA, info.BuildDate)
 	return 0
 }
 
@@ -139,7 +142,7 @@ func runStart(stdout, stderr io.Writer) int {
 	if err := runExternal("docker", args, stdout, stderr); err != nil {
 		return reportErr(stderr, "start container", err)
 	}
-	fmt.Fprintf(stdout, "started service %s\n", cfg.Runtime.SandboxService)
+	console.Success(stdout, "started service", cfg.Runtime.SandboxService)
 	return 0
 }
 
@@ -152,7 +155,7 @@ func runStop(stdout, stderr io.Writer) int {
 	if err := runExternal("docker", args, stdout, stderr); err != nil {
 		return reportErr(stderr, "stop container", err)
 	}
-	fmt.Fprintf(stdout, "stopped service %s\n", cfg.Runtime.SandboxService)
+	console.Success(stdout, "stopped service", cfg.Runtime.SandboxService)
 	return 0
 }
 
@@ -184,10 +187,10 @@ func runStatus(stdout, _ io.Writer) int {
 	if free, err := diskFree(diskRef); err == nil {
 		st.DiskFreeBytes = free
 	}
-	fmt.Fprintf(stdout, "sandbox state: %s\n", st.ContainerState)
-	fmt.Fprintf(stdout, "home: %s (exists=%t)\n", st.HomePath, st.HomeExists)
-	fmt.Fprintf(stdout, "home usage: %s\n", humanBytes(st.HomeUsageBytes))
-	fmt.Fprintf(stdout, "disk free: %s\n", humanBytes(int64(st.DiskFreeBytes)))
+	console.Line(stdout, "sandbox state: %s", st.ContainerState)
+	console.Line(stdout, "home: %s (exists=%t)", st.HomePath, st.HomeExists)
+	console.Line(stdout, "home usage: %s", humanBytes(st.HomeUsageBytes))
+	console.Line(stdout, "disk free: %s", humanBytes(int64(st.DiskFreeBytes)))
 	return 0
 }
 
@@ -200,7 +203,7 @@ type checkResult struct {
 func runDoctor(stdout, _ io.Writer) int {
 	home := config.HomeDir()
 
-	sectionHeader(stdout, "Yummi Doctor")
+	console.Section(stdout, "Yummi Doctor")
 
 	type namedCheck struct {
 		label string
@@ -223,37 +226,37 @@ func runDoctor(stdout, _ io.Writer) int {
 	for _, nc := range checks {
 		ch := nc.fn()
 		if ch.OK {
-			stepOK(stdout, ch.Name, ch.Details)
+			console.Success(stdout, ch.Name, ch.Details)
 		} else {
-			stepFail(stdout, ch.Name, ch.Details)
+			console.Fail(stdout, ch.Name, ch.Details)
 			failed++
 		}
 	}
 
-	fmt.Fprintln(stdout)
-	if failed == 0 {
-		fmt.Fprintf(stdout, "  %s  %s\n", boldGreen("doctor:"), green("all checks passed"))
-		return 0
+	console.Line(stdout, "")
+	if failed > 0 {
+		console.Fail(stdout, "doctor", fmt.Sprintf("%d of %d checks failed", failed, len(checks)))
+		return 1
 	}
-	fmt.Fprintf(stdout, "  %s  %s\n", boldRed("doctor:"), red(fmt.Sprintf("%d check(s) failed", failed)))
-	return 1
+	console.Success(stdout, "doctor", "all checks passed")
+	return 0
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintln(w, "yummi [--start|--stop|--status|--doctor|--version] [--help]")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Default:")
-	fmt.Fprintln(w, "  yummi      Start/check services and open Yummi UI in app-window mode")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Operation flags:")
-	fmt.Fprintln(w, "  --version  Print version, git SHA, build date")
-	fmt.Fprintln(w, "  --start    Start runtime services via docker compose")
-	fmt.Fprintln(w, "  --stop     Stop runtime services via docker compose")
-	fmt.Fprintln(w, "  --status   Show sandbox state and local storage stats")
-	fmt.Fprintln(w, "  --doctor   Run environment diagnostics")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Options:")
-	fmt.Fprintln(w, "  --help     Show this help")
+	console.Line(w, "yummi [--start|--stop|--status|--doctor|--version] [--help]")
+	console.Line(w, "")
+	console.Line(w, "Default:")
+	console.Line(w, "  yummi      Start/check services and open Yummi UI in app-window mode")
+	console.Line(w, "")
+	console.Line(w, "Operation flags:")
+	console.Line(w, "  --version  Print version, git SHA, build date")
+	console.Line(w, "  --start    Start runtime services via docker compose")
+	console.Line(w, "  --stop     Stop runtime services via docker compose")
+	console.Line(w, "  --status   Show sandbox state and local storage stats")
+	console.Line(w, "  --doctor   Run environment diagnostics")
+	console.Line(w, "")
+	console.Line(w, "Options:")
+	console.Line(w, "  --help     Show this help")
 }
 
 func runExternal(name string, args []string, stdout, stderr io.Writer) error {
@@ -263,9 +266,9 @@ func runExternal(name string, args []string, stdout, stderr io.Writer) error {
 	if err := cmd.Run(); err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
-			return fmt.Errorf("%s %s: exited with code %d", name, strings.Join(args, " "), ee.ExitCode())
+			return apperr.New(apperr.ExternalFailed, "%s %s: exited with code %d", name, strings.Join(args, " "), ee.ExitCode())
 		}
-		return fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
+		return apperr.Wrap(apperr.ExternalFailed, err, "%s %s", name, strings.Join(args, " "))
 	}
 	return nil
 }
@@ -322,7 +325,7 @@ func humanBytes(v int64) string {
 }
 
 func reportErr(stderr io.Writer, context string, err error) int {
-	fmt.Fprintf(stderr, "error: %s: %v\n", context, err)
+	console.Error(stderr, context, err)
 	return 1
 }
 

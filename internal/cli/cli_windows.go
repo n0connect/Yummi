@@ -3,9 +3,10 @@
 package cli
 
 import (
-	"errors"
 	"syscall"
 	"unsafe"
+
+	"github.com/n0connect/yummi/internal/apperr"
 )
 
 var kernel32 = syscall.NewLazyDLL("kernel32.dll")
@@ -16,7 +17,7 @@ var getDiskFreeSpaceEx = kernel32.NewProc("GetDiskFreeSpaceExW")
 func diskFree(path string) (uint64, error) {
 	if getDiskFreeSpaceEx.Find() != nil {
 		// Fallback if API not available
-		return 0, errors.New("GetDiskFreeSpaceEx not available")
+		return 0, apperr.New(apperr.DiskUnknown, "GetDiskFreeSpaceEx not available")
 	}
 
 	pathPtr, err := syscall.UTF16PtrFromString(path)
@@ -39,7 +40,7 @@ func diskFree(path string) (uint64, error) {
 		if callErr != nil {
 			return 0, callErr
 		}
-		return 0, errors.New("GetDiskFreeSpaceEx failed")
+		return 0, apperr.New(apperr.DiskUnknown, "GetDiskFreeSpaceEx failed")
 	}
 
 	return freeBytesAvailable, nil

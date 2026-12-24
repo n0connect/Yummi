@@ -3,11 +3,12 @@ package config
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/n0connect/yummi/internal/apperr"
 )
 
 const (
@@ -72,10 +73,10 @@ func Load(path string) (Config, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return cfg, nil
 		}
-		return Config{}, fmt.Errorf("read config: %w", err)
+		return Config{}, apperr.Wrap(apperr.ConfigRead, err, "read config")
 	}
 	if err := yaml.Unmarshal(buf, &cfg); err != nil {
-		return Config{}, fmt.Errorf("parse config: %w", err)
+		return Config{}, apperr.Wrap(apperr.ConfigParse, err, "parse config")
 	}
 	if cfg.Runtime.ComposeFile == "" {
 		cfg.Runtime.ComposeFile = DefaultComposeFile

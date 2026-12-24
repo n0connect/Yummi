@@ -3,10 +3,8 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -17,6 +15,9 @@ import (
 	"time"
 
 	"github.com/n0connect/yummi/internal/config"
+	"github.com/n0connect/yummi/internal/console"
+
+	"github.com/n0connect/yummi/internal/apperr"
 )
 
 const (
@@ -38,108 +39,102 @@ type launchContext struct {
 
 func runUI(stdout, stderr io.Writer) int {
 	ctx := &launchContext{UIURL: uiURL()}
-	logger := newLaunchLogger(stderr)
 
 	// ── Pre-flight checks ──────────────────────────────────────────────────
-	sectionHeader(stdout, "Yummi Pre-flight")
-	if !runPreflightChecks(stdout, stderr) {
-		fmt.Fprintln(stderr)
-		fmt.Fprintf(stderr, "%s\n", boldRed("  Pre-flight failed. Run 'yummi --doctor' for details."))
+	console.Section(stdout, "Yummi Pre-flight")
+	if !runPreflightChecks(stdout) {
+		console.Fail(stderr, "pre-flight", "run 'yummi --doctor' for details")
 		return 1
 	}
 
 	// ── Start orchestrator if not already running ───────────────────────────────────
-	sectionHeader(stdout, "Starting Services")
-	stepInfo(stdout, "orchestrator", "checking…")
-	startedCmd, startedLogPath, err := ensureOrchestratorRunning(ctx.UIURL, logger)
+	console.Section(stdout, "Starting Services")
+	console.Info(stdout, "orchestrator", "checking…")
+	startedCmd, startedLogPath, err := ensureOrchestratorRunning(ctx.UIURL)
 	if err != nil {
-		stepFail(stdout, "orchestrator", err.Error())
+		console.Error(stderr, "start orchestrator", err)
 		printStartupHints(stderr)
 		return 1
 	}
 	if startedCmd != nil {
 		ctx.OrchestratorStarted = true
 		ctx.LogPath = startedLogPath
-		stepOK(stdout, "orchestrator", "spawned → "+startedLogPath)
+		console.Success(stdout, "orchestrator", "spawned → "+startedLogPath)
 	} else {
-		stepOK(stdout, "orchestrator", "already running")
+		console.Success(stdout, "orchestrator", "already running")
 	}
 
 	// ── Wait for readiness ─────────────────────────────────────────────────
-	sectionHeader(stdout, "Waiting for Readiness")
-	stepInfo(stdout, "health probes", "sandbox + gateway (timeout 20s)…")
+	console.Section(stdout, "Waiting for Readiness")
+	console.Info(stdout, "health probes", "sandbox + gateway (timeout 20s)…")
 	readyErr := waitUntilReady(ctx.UIURL, readinessTimeout, func(sandbox, gateway string) {
 		ctx.SandboxStatus = sandbox
 		ctx.GatewayStatus = gateway
 	})
 	if readyErr != nil {
 		if startedCmd != nil {
-			stopSpawnedProcess(startedCmd, logger)
+			stopSpawnedProcess(stderr, startedCmd)
 		}
-		stepFail(stdout, "health probes", readyErr.Error())
+		console.Error(stderr, "wait for services", readyErr)
 		printReadinessDetails(stderr, ctx)
 		printStartupHints(stderr)
 		return 1
 	}
-	stepOK(stdout, "sandbox container", ctx.SandboxStatus)
-	stepOK(stdout, "gateway trust boundary", ctx.GatewayStatus)
+	console.Success(stdout, "sandbox container", ctx.SandboxStatus)
+	console.Success(stdout, "gateway trust boundary", ctx.GatewayStatus)
 
 	// ── Open browser ───────────────────────────────────────────────────────
-	sectionHeader(stdout, "Launching UI")
-	stepInfo(stdout, "browser", ctx.UIURL)
+	console.Section(stdout, "Launching UI")
+	console.Info(stdout, "browser", ctx.UIURL)
 	if err := openAppWindow(ctx.UIURL); err != nil {
-		stepFail(stdout, "browser", err.Error())
-		fmt.Fprintln(stderr, "hint: install Chromium/Chrome/Edge or set YUMMI_UI_BROWSER to an app-capable browser binary")
+		console.Error(stderr, "open UI", err)
 		return 1
 	}
 
-	fmt.Fprintln(stdout)
-	fmt.Fprintf(stdout, "  %s  %s\n", boldGreen("YUMMI"), cyan(ctx.UIURL))
+	console.Success(stdout, "YUMMI", ctx.UIURL)
 	if ctx.LogPath != "" {
-		fmt.Fprintf(stdout, "  %s  %s\n", dim("orchestrator log"), ctx.LogPath)
+		console.Info(stdout, "orchestrator log", ctx.LogPath)
 	}
-	fmt.Fprintln(stdout)
 	return 0
 }
 
 // runPreflightChecks runs startup validations and prints colored step output.
 // Returns true if all required checks pass.
-func runPreflightChecks(stdout, stderr io.Writer) bool {
-	_ = stderr
+func runPreflightChecks(stdout io.Writer) bool {
 	pass := true
 
 	// Docker daemon
 	if err := checkDockerDaemonErr(); err != nil {
-		stepFail(stdout, "Docker daemon", "not reachable – start Docker Desktop")
+		console.Fail(stdout, "Docker daemon", "not reachable – start Docker Desktop")
 		pass = false
 	} else {
-		stepOK(stdout, "Docker daemon", "running")
+		console.Success(stdout, "Docker daemon", "running")
 	}
 
 	// docker compose plugin
 	if err := checkDockerComposeErr(); err != nil {
-		stepFail(stdout, "docker compose", "plugin not found")
+		console.Fail(stdout, "docker compose", "plugin not found")
 		pass = false
 	} else {
-		stepOK(stdout, "docker compose", "available")
+		console.Success(stdout, "docker compose", "available")
 	}
 
 	// orchestrator binary (warn, not fatal — we can still try if already running)
 	if _, err := findOrchestratorBinary(); err != nil {
-		stepWarn(stdout, "yummi-orchestrator binary", "not found in PATH or next to binary")
+		console.Warn(stdout, "yummi-orchestrator binary", "not found in PATH or next to binary")
 	} else {
-		stepOK(stdout, "yummi-orchestrator binary", "found")
+		console.Success(stdout, "yummi-orchestrator binary", "found")
 	}
 
 	// sandbox container state
 	state := detectContainerState()
 	switch state {
 	case "running":
-		stepOK(stdout, "sandbox container", "running")
+		console.Success(stdout, "sandbox container", "running")
 	case "not_found":
-		stepWarn(stdout, "sandbox container", "not found – run 'yummi --start'")
+		console.Warn(stdout, "sandbox container", "not found – run 'yummi --start'")
 	default:
-		stepWarn(stdout, "sandbox container", state)
+		console.Warn(stdout, "sandbox container", state)
 	}
 
 	return pass
@@ -152,7 +147,7 @@ func uiURL() string {
 	return defaultUIURL
 }
 
-func ensureOrchestratorRunning(baseURL string, logger *slog.Logger) (*exec.Cmd, string, error) {
+func ensureOrchestratorRunning(baseURL string) (*exec.Cmd, string, error) {
 	if _, _, err := probeInfra(baseURL); err == nil {
 		return nil, "", nil
 	}
@@ -160,12 +155,12 @@ func ensureOrchestratorRunning(baseURL string, logger *slog.Logger) (*exec.Cmd, 
 	home := config.HomeDir()
 	logDir := filepath.Join(home, "logs")
 	if err := os.MkdirAll(logDir, 0o755); err != nil {
-		return nil, "", fmt.Errorf("create log dir: %w", err)
+		return nil, "", apperr.Wrap(apperr.OrchestratorStart, err, "create log dir")
 	}
 	logPath := filepath.Join(logDir, "orchestrator.log")
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
-		return nil, "", fmt.Errorf("open orchestrator log file: %w", err)
+		return nil, "", apperr.Wrap(apperr.OrchestratorStart, err, "open orchestrator log file")
 	}
 
 	orchestratorBin, err := findOrchestratorBinary()
@@ -181,24 +176,23 @@ func ensureOrchestratorRunning(baseURL string, logger *slog.Logger) (*exec.Cmd, 
 
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
-		return nil, "", fmt.Errorf("start orchestrator (%s): %w", orchestratorBin, err)
+		return nil, "", apperr.Wrap(apperr.OrchestratorStart, err, "start orchestrator (%s)", orchestratorBin)
 	}
 	_ = logFile.Close()
 
-	logger.Info("spawned orchestrator", "binary", orchestratorBin, "pid", cmd.Process.Pid, "log_path", logPath)
 	return cmd, logPath, nil
 }
 
-func stopSpawnedProcess(cmd *exec.Cmd, logger *slog.Logger) {
+func stopSpawnedProcess(stderr io.Writer, cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
 		return
 	}
 	if err := cmd.Process.Kill(); err != nil {
-		logger.Warn("failed to kill spawned orchestrator", "error", err)
+		console.Warn(stderr, "orchestrator", fmt.Sprintf("process %d could not be stopped: %v", cmd.Process.Pid, err))
 		return
 	}
-	_ = cmd.Wait()
-	logger.Info("killed spawned orchestrator after readiness failure", "pid", cmd.Process.Pid)
+	_ = cmd.Wait() // "signal: killed" is what was asked for
+	console.Info(stderr, "orchestrator", "stopped again, because the services did not get ready")
 }
 
 func findOrchestratorBinary() (string, error) {
@@ -206,7 +200,7 @@ func findOrchestratorBinary() (string, error) {
 		if existsExecutable(p) {
 			return p, nil
 		}
-		return "", fmt.Errorf("YUMMI_ORCHESTRATOR_BINARY does not exist or is not executable: %s", p)
+		return "", apperr.New(apperr.OrchestratorMissing, "YUMMI_ORCHESTRATOR_BINARY does not exist or is not executable: %s", p)
 	}
 
 	if exe, err := os.Executable(); err == nil {
@@ -227,7 +221,7 @@ func findOrchestratorBinary() (string, error) {
 		return p, nil
 	}
 
-	return "", errors.New("yummi-orchestrator binary not found (expected next to yummi binary or in PATH)")
+	return "", apperr.New(apperr.OrchestratorMissing, "yummi-orchestrator binary not found (expected next to yummi binary or in PATH)")
 }
 
 func existsExecutable(path string) bool {
@@ -256,14 +250,14 @@ func waitUntilReady(baseURL string, timeout time.Duration, sink func(sandbox, ga
 			if sandbox == "healthy" && gateway == "connected" {
 				return nil
 			}
-			lastErr = fmt.Errorf("sandbox=%s gateway=%s", sandbox, gateway)
+			lastErr = apperr.New(apperr.NotReady, "sandbox=%s gateway=%s", sandbox, gateway)
 		} else {
 			lastErr = err
 		}
 
 		if time.Now().After(deadline) {
 			if lastErr == nil {
-				lastErr = errors.New("unknown readiness failure")
+				lastErr = apperr.New(apperr.NotReady, "unknown readiness failure")
 			}
 			return lastErr
 		}
@@ -306,7 +300,7 @@ func getStatusField(ctx context.Context, targetURL string) (string, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return "unknown", fmt.Errorf("%s returned status %d", targetURL, resp.StatusCode)
+		return "unknown", apperr.New(apperr.NotReady, "%s returned status %d", targetURL, resp.StatusCode)
 	}
 	var payload map[string]any
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
@@ -314,7 +308,7 @@ func getStatusField(ctx context.Context, targetURL string) (string, error) {
 	}
 	status, _ := payload["status"].(string)
 	if status == "" {
-		return "unknown", errors.New("status field missing in readiness payload")
+		return "unknown", apperr.New(apperr.NotReady, "status field missing in readiness payload")
 	}
 	return status, nil
 }
@@ -322,7 +316,7 @@ func getStatusField(ctx context.Context, targetURL string) (string, error) {
 func joinURL(base, path string) (string, error) {
 	u, err := url.Parse(base)
 	if err != nil {
-		return "", fmt.Errorf("parse YUMMI_UI_URL: %w", err)
+		return "", apperr.Wrap(apperr.URLInvalid, err, "parse YUMMI_UI_URL")
 	}
 	u.Path = strings.TrimRight(u.Path, "/") + path
 	u.RawQuery = ""
@@ -349,7 +343,7 @@ func openAppWindow(targetURL string) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("no app-window capable browser found (%s)", strings.Join(errs, "; "))
+	return apperr.New(apperr.BrowserMissing, "no app-window capable browser found (%s)", strings.Join(errs, "; "))
 }
 
 func browserCandidates() []string {
@@ -389,13 +383,13 @@ func browserCandidates() []string {
 
 func resolveBrowserBinary(candidate string) (string, error) {
 	if candidate == "" {
-		return "", errors.New("empty candidate")
+		return "", apperr.New(apperr.BrowserMissing, "empty candidate")
 	}
 	if filepath.IsAbs(candidate) {
 		if existsExecutable(candidate) {
 			return candidate, nil
 		}
-		return "", errors.New("not executable")
+		return "", apperr.New(apperr.BrowserMissing, "not executable")
 	}
 	p, err := exec.LookPath(candidate)
 	if err != nil {
@@ -418,22 +412,22 @@ func uniqStrings(in []string) []string {
 }
 
 func printStartupHints(w io.Writer) {
-	fmt.Fprintln(w, "hints:")
-	fmt.Fprintln(w, "  - run: yummi --doctor")
-	fmt.Fprintln(w, "  - start services: yummi --start")
-	fmt.Fprintln(w, "  - verify status: yummi --status")
+	console.Line(w, "hints:")
+	console.Line(w, "  - run: yummi --doctor")
+	console.Line(w, "  - start services: yummi --start")
+	console.Line(w, "  - verify status: yummi --status")
 }
 
 func printReadinessDetails(w io.Writer, lc *launchContext) {
-	fmt.Fprintln(w, "readiness diagnostics:")
-	fmt.Fprintf(w, "  ui_url: %s\n", lc.UIURL)
-	fmt.Fprintf(w, "  sandbox_status: %s\n", fallbackStatus(lc.SandboxStatus))
-	fmt.Fprintf(w, "  gateway_status: %s\n", fallbackStatus(lc.GatewayStatus))
+	console.Line(w, "readiness diagnostics:")
+	console.Line(w, "  ui_url: %s", lc.UIURL)
+	console.Line(w, "  sandbox_status: %s", fallbackStatus(lc.SandboxStatus))
+	console.Line(w, "  gateway_status: %s", fallbackStatus(lc.GatewayStatus))
 	if lc.OrchestratorStarted {
-		fmt.Fprintf(w, "  orchestrator_started_by_cli: true\n")
+		console.Line(w, "  orchestrator_started_by_cli: true")
 	}
 	if lc.LogPath != "" {
-		fmt.Fprintf(w, "  orchestrator_log: %s\n", lc.LogPath)
+		console.Line(w, "  orchestrator_log: %s", lc.LogPath)
 	}
 }
 
@@ -442,9 +436,4 @@ func fallbackStatus(v string) string {
 		return "unknown"
 	}
 	return v
-}
-
-func newLaunchLogger(stderr io.Writer) *slog.Logger {
-	h := slog.NewJSONHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo})
-	return slog.New(h)
 }
