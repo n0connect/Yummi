@@ -77,11 +77,11 @@ else
   OLLAMA_URL="${YUMMI_OLLAMA_URL:-http://localhost:11434}"
   OLLAMA_MODEL="${YUMMI_OLLAMA_MODEL:-gpt-oss:20b}"
 
-  if curl -fsS --connect-timeout 3 "${OLLAMA_URL}/api/tags" >/dev/null 2>&1; then
+  if installed_models="$(curl -fsS --connect-timeout 3 "${OLLAMA_URL}/api/tags" 2>/dev/null)"; then
     echo "[ok] ollama reachable at ${OLLAMA_URL}"
 
     # Check if the configured model is available locally
-    if curl -fsS --connect-timeout 3 "${OLLAMA_URL}/api/tags" 2>/dev/null | grep -q "\"${OLLAMA_MODEL}\""; then
+    if grep -qF "\"${OLLAMA_MODEL}\"" <<<"${installed_models}"; then
       echo "[ok] model ${OLLAMA_MODEL} available"
     else
       echo "[warn] model ${OLLAMA_MODEL} not found — run: ollama pull ${OLLAMA_MODEL}"
@@ -122,72 +122,97 @@ fi
 # the sandbox just has no working egress even after an explicit allow rule,
 # which otherwise looks like a confusing, unexplained hang to the operator.
 # Only meaningful once the stack is actually running.
-if docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^yummi-gateway$' \
-   && docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^yummi-sandbox$'; then
-  ORCH_URL="${YUMMI_ORCHESTRATOR_URL:-http://127.0.0.1:9080}"
-  if curl -fsS --connect-timeout 3 "${ORCH_URL}/api/v1/system/status" >/dev/null 2>&1; then
-    # A per-target allow rule (what this canary adds) is DELIBERATELY inert at
-    # the kernel level while egress mode is "block" — block means "no external
-    # egress, no exceptions," and that's enforced by omitting the
-    # @allowed_targets accept rule entirely from the generated ruleset (see
-    # gateway/src/network/nftables.rs's build_ruleset), not by ignoring the
-    # rule some other way. Since "block" is the fail-closed default (and what
-    # every restart resets to), the canary must switch to "allow" for its own
-    # test and then restore whatever mode it found — otherwise this check
-    # would misreport a perfectly healthy engine as hitting the Docker
-    # Desktop bug, when the real cause is simply the normal default mode.
-    prior_mode=$(curl -fsS "${ORCH_URL}/api/v1/gateway/egress-mode" 2>/dev/null | sed -n 's/.*"mode":"\([^"]*\)".*/\1/p')
-    curl -fsS -X POST "${ORCH_URL}/api/v1/gateway/egress-mode" \
-      -H "Content-Type: application/json" -d '{"mode":"allow"}' >/dev/null 2>&1 || true
-    canary_resp=$(curl -fsS -X POST "${ORCH_URL}/api/v1/gateway/rules" \
-      -H "Content-Type: application/json" \
-      -d '{"network":"1.1.1.1/32","ttl_secs":30,"reason":"doctor trust boundary canary check"}' 2>/dev/null || true)
-    rule_id=""
-    if command -v jq >/dev/null 2>&1; then
-      rule_id=$(echo "${canary_resp}" | jq -r '.rule_id // empty' 2>/dev/null || true)
-    else
-      rule_id=$(echo "${canary_resp}" | sed -n 's/.*"rule_id":"\([^"]*\)".*/\1/p')
-    fi
-    if [[ -n "${rule_id}" ]]; then
-      # A freshly-added allow rule takes a few seconds to actually propagate
-      # (nftables application + VM-layer route/ARP warm-up) — measured ~3-5s
-      # on a healthy OrbStack setup. A single immediate attempt would false-
-      # positive on that normal latency, so retry across a generous window
-      # before concluding forwarding is actually broken, not just not-yet-live.
-      reachable=0
-      for _attempt in 1 2 3 4 5 6; do
-        if docker exec yummi-sandbox curl -fsS -m 3 -o /dev/null https://1.1.1.1 >/dev/null 2>&1; then
-          reachable=1
-          break
-        fi
-        sleep 2
-      done
-      if [[ ${reachable} -eq 1 ]]; then
-        echo "[ok] sandbox egress reaches an explicitly-allowed external target (trust boundary forwarding works)"
-      else
-        echo "[fail] gateway allowed 1.1.1.1 but the sandbox still could not reach it after ~15s of retries."
-        echo "       This matches a known Docker Desktop VM networking bug — traffic between the"
-        echo "       internal/external bridge networks is silently dropped, even though gateway's"
-        echo "       own nftables rules are correct (this is NOT a Yummi bug)."
-        echo "       Fix: switch to OrbStack (https://orbstack.dev) — confirmed working end-to-end —"
-        echo "       or use native Linux Docker Engine. See docs/installation.md for the full writeup."
-        status=1
-      fi
-      curl -fsS -X DELETE "${ORCH_URL}/api/v1/gateway/rules/${rule_id}" >/dev/null 2>&1 || true
-    else
-      echo "[warn] could not add a temporary gateway rule for the trust-boundary canary check — skipping"
-    fi
-    # Restore whatever egress mode was active before this check touched it —
-    # this canary must never be the reason a stack is left less locked-down
-    # than the operator had it. Defaults to the fail-closed "block" if the
-    # prior mode couldn't be read for some reason.
-    curl -fsS -X POST "${ORCH_URL}/api/v1/gateway/egress-mode" \
-      -H "Content-Type: application/json" -d "{\"mode\":\"${prior_mode:-block}\"}" >/dev/null 2>&1 || true
-  else
-    echo "[warn] orchestrator API not reachable at ${ORCH_URL} — skipping trust-boundary canary check"
+#
+# The check needs egress for one address. It asks for exactly that: the
+# rules-only mode with a single 30-second rule, never allow_all. A rule alone
+# would not do, because the default mode (block_all) ignores rules on purpose.
+ORCH_URL="${YUMMI_ORCHESTRATOR_URL:-http://127.0.0.1:9080}"
+CANARY_IP="1.1.1.1"
+canary_prior_mode=""
+canary_rule_id=""
+
+gateway_api() { # method path [json]
+  local request=(-fsS --connect-timeout 3 -X "$1" -H "Content-Type: application/json")
+  if [[ $# -ge 3 ]]; then
+    request+=(-d "$3")
   fi
-else
+  curl "${request[@]}" "${ORCH_URL}/api/v1/gateway/$2" 2>/dev/null
+}
+
+json_string() { # key: first string value of that key on stdin
+  sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"
+}
+
+# Put back what the canary changed. Runs on every way out of this script, Ctrl-C
+# included: a check must never leave the stack more open than it found it.
+restore_gateway() {
+  if [[ -n "${canary_rule_id}" ]]; then
+    gateway_api DELETE "rules/${canary_rule_id}" >/dev/null \
+      || echo "[warn] could not remove the canary rule; it expires by itself within 30 seconds"
+    canary_rule_id=""
+  fi
+  if [[ -n "${canary_prior_mode}" ]]; then
+    if ! gateway_api POST egress-mode "{\"mode\":\"${canary_prior_mode}\"}" >/dev/null; then
+      echo "[fail] could not restore egress mode '${canary_prior_mode}' — set it in the GATEWAY tab"
+      status=1
+    fi
+    canary_prior_mode=""
+  fi
+}
+trap restore_gateway EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+check_trust_boundary() {
+  local mode reachable=0
+  mode="$(gateway_api GET egress-mode | json_string mode || true)"
+  if [[ -z "${mode}" ]]; then
+    echo "[warn] could not read the egress mode — skipping trust-boundary canary check"
+    return
+  fi
+  canary_prior_mode="${mode}" # from here on restore_gateway puts it back
+  if ! gateway_api POST egress-mode '{"mode":"block_except_rules"}' >/dev/null; then
+    echo "[warn] could not switch the egress mode — skipping trust-boundary canary check"
+    return
+  fi
+  canary_rule_id="$(gateway_api POST rules \
+    "{\"network\":\"${CANARY_IP}/32\",\"ttl_secs\":30,\"reason\":\"doctor trust boundary canary check\"}" \
+    | json_string rule_id || true)"
+  if [[ -z "${canary_rule_id}" ]]; then
+    echo "[warn] could not add a temporary gateway rule for the trust-boundary canary check — skipping"
+    return
+  fi
+
+  # A fresh rule takes a few seconds to work (VM-layer route and ARP warm-up,
+  # ~3-5s on a healthy OrbStack setup), so one early failure means nothing.
+  for _attempt in 1 2 3 4 5 6; do
+    if docker exec yummi-sandbox curl -fsS -m 3 -o /dev/null "https://${CANARY_IP}" >/dev/null 2>&1; then
+      reachable=1
+      break
+    fi
+    sleep 2
+  done
+  if [[ ${reachable} -eq 1 ]]; then
+    echo "[ok] sandbox egress reaches an explicitly-allowed external target (trust boundary forwarding works)"
+    return
+  fi
+  echo "[fail] gateway allowed ${CANARY_IP} but the sandbox still could not reach it after ~15s of retries."
+  echo "       This matches a known Docker Desktop VM networking bug — traffic between the"
+  echo "       internal/external bridge networks is silently dropped, even though gateway's"
+  echo "       own nftables rules are correct (this is NOT a Yummi bug)."
+  echo "       Fix: switch to OrbStack (https://orbstack.dev) — confirmed working end-to-end —"
+  echo "       or use native Linux Docker Engine. See docs/installation.md for the full writeup."
+  status=1
+}
+
+running="$(docker ps --format '{{.Names}}' 2>/dev/null || true)"
+if ! grep -qx 'yummi-gateway' <<<"${running}" || ! grep -qx 'yummi-sandbox' <<<"${running}"; then
   echo "[info] gateway/sandbox not running — skipping trust-boundary canary check (run 'make start' first, then 'make doctor' again to verify forwarding)"
+elif ! curl -fsS --connect-timeout 3 "${ORCH_URL}/api/v1/system/status" >/dev/null 2>&1; then
+  echo "[warn] orchestrator API not reachable at ${ORCH_URL} — skipping trust-boundary canary check"
+else
+  check_trust_boundary
+  restore_gateway # before the verdict: a failed restore counts
 fi
 
 if [[ ${status} -eq 0 ]]; then
