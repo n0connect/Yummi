@@ -56,6 +56,39 @@ jobs:
       - name: Test sandbox-MCP in isolated Kali
         run: make _test-sandbox-mcp CONTAINER_ENGINE=docker
 
+  # Every image the release workflow publishes, except the sandbox (built by
+  # go-sandbox-mcp above). Without this a Dockerfile that falls behind go.mod is
+  # only noticed while a release is being published.
+  images:
+    name: Image (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: gateway
+            dockerfile: gateway/Dockerfile
+            context: .
+          - image: orchestrator
+            dockerfile: orchestrator/Dockerfile
+            context: .
+          - image: docker-proxy
+            dockerfile: orchestrator/Dockerfile.docker-proxy
+            context: .
+          - image: ui
+            dockerfile: ui/Dockerfile
+            context: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: false
+          cache-from: type=gha,scope=image-${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=image-${{ matrix.image }}
+
   go-lint:
     name: golangci-lint
     runs-on: ubuntu-latest
@@ -130,7 +163,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22 # vitest 5 and jsdom 31 need it; the image builds on 22 too
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: npm ci

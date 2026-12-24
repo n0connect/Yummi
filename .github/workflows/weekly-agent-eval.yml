@@ -33,7 +33,7 @@ jobs:
           go-version-file: orchestrator/go.mod
 
       - name: Install Ollama
-        run: curl -fsSL https://ollama.com/install.sh | sh
+        run: curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 https://ollama.com/install.sh | sh
 
       - name: Start Ollama and pull the eval model
         run: |

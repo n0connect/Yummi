@@ -1,4 +1,4 @@
-FROM golang:1.27.2-bookworm AS testbuild
+FROM golang:1.27.5-bookworm AS testbuild
 WORKDIR /build
 COPY sandbox-mcp/go.mod sandbox-mcp/go.sum ./
 RUN go mod download
@@ -7,7 +7,7 @@ RUN test -z "$(gofmt -l .)" && CGO_ENABLED=0 go test -c -o /out/sandbox-mcp.test
 RUN /out/sandbox-mcp.test -test.run '^TestConfinement' -test.v
 RUN if /out/yummi-sandbox-mcp; then exit 1; fi
 
-FROM golang:1.27.2-bookworm AS boundary-audit
+FROM golang:1.27.5-bookworm AS boundary-audit
 WORKDIR /orchestrator
 COPY orchestrator/ ./
 RUN --network=none go test ./internal/security/invariants -count=1 -v

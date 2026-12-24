@@ -2,9 +2,9 @@
 # Must track orchestrator/go.mod's own `go` directive exactly — GOTOOLCHAIN
 # defaults to local in this image, so `go mod download` hard-fails instead of
 # auto-fetching a newer toolchain if this tag falls behind go.mod's floor
-# (confirmed live: a go.mod bump to 1.27.2 broke this build with exactly that
-# error before this comment existed).
-FROM golang:1.27.2-bookworm AS builder
+# (a go.mod bump once broke the v1.1.0 image publish with exactly that error;
+# ci.yml's images job now builds every published image on each push).
+FROM golang:1.27.5-bookworm AS builder
 
 WORKDIR /build
 

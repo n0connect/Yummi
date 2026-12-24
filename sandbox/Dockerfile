@@ -17,7 +17,7 @@
 # way — this container's default route still goes through gateway, same as
 # before.
 
-FROM golang:1.27.2-bookworm AS mcpbuilder
+FROM golang:1.27.5-bookworm AS mcpbuilder
 WORKDIR /build
 COPY sandbox-mcp/go.mod sandbox-mcp/go.sum ./
 RUN go mod download
@@ -29,28 +29,49 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/yummi-sandbox-mcp .
 # methodology (persona/v0.1/skills/osint-enum.yaml) its live-probing,
 # resolution, permutation, and historical-URL steps — the pieces subfinder/
 # amass/theHarvester alone don't cover. Installed here and copied as static
-# binaries so the runtime image needs no Go toolchain. @latest is intentional
-# and consistent with this image's design: the base is kali-rolling:latest and
-# subfinder/nuclei come from rolling apt, so the sandbox is deliberately a
-# rolling/latest environment, not a pinned one.
-FROM golang:1.27.2-bookworm AS recontools
+# binaries so the runtime image needs no Go toolchain.
+#
+# Every version is pinned, and has to stay buildable by this stage's own Go
+# image: the official golang image sets GOTOOLCHAIN=local, so a tool whose
+# go.mod asks for a newer Go fails the build. With @latest that happened on its
+# own, without any change here (httpx 1.13 needs Go 1.27.4). Raise a tool and
+# the image tag together.
+FROM golang:1.27.5-bookworm AS recontools
 ENV CGO_ENABLED=0 GOBIN=/out
-RUN go install github.com/projectdiscovery/httpx/cmd/httpx@latest
-RUN go install github.com/projectdiscovery/dnsx/cmd/dnsx@latest
-RUN go install github.com/projectdiscovery/alterx/cmd/alterx@latest
-RUN go install github.com/projectdiscovery/katana/cmd/katana@latest
-RUN go install github.com/projectdiscovery/naabu/v2/cmd/naabu@latest
-RUN go install github.com/projectdiscovery/tlsx/cmd/tlsx@latest
-RUN go install github.com/PentestPad/subzy@latest
+RUN go install github.com/projectdiscovery/httpx/cmd/httpx@v1.13.1
+RUN go install github.com/projectdiscovery/dnsx/cmd/dnsx@v1.3.1
+RUN go install github.com/projectdiscovery/alterx/cmd/alterx@v0.1.0
+RUN go install github.com/projectdiscovery/katana/cmd/katana@v1.9.0
+RUN go install github.com/projectdiscovery/naabu/v2/cmd/naabu@v2.8.0
+RUN go install github.com/projectdiscovery/tlsx/cmd/tlsx@v1.5.4
+RUN go install github.com/PentestPad/subzy@v1.2.1
 # jsluice pulls in go-tree-sitter, whose per-language bindings are cgo —
 # the stage's own CGO_ENABLED=0 default excludes them entirely ("build
 # constraints exclude all Go files"), so this one install needs cgo back
 # on. The golang:*-bookworm builder image ships gcc for exactly this.
-RUN CGO_ENABLED=1 go install github.com/BishopFox/jsluice/cmd/jsluice@latest
-RUN go install github.com/hahwul/dalfox/v2@latest
-RUN go install github.com/lc/gau/v2/cmd/gau@latest
-RUN go install github.com/jpillora/chisel@latest
-RUN go install github.com/ropnop/kerbrute@latest
+RUN CGO_ENABLED=1 go install github.com/BishopFox/jsluice/cmd/jsluice@v0.0.0-20240110145140-0ddfab153e06
+RUN go install github.com/hahwul/dalfox/v2@v2.13.2
+RUN go install github.com/lc/gau/v2/cmd/gau@v2.2.4
+RUN go install github.com/jpillora/chisel@v1.13.1
+RUN go install github.com/ropnop/kerbrute@v1.0.3
+
+# ── burpmcp stage: Burp Suite's own MCP extension, built from source ─────────
+# PortSwigger removed every release and tag of this repository, which turned the
+# prebuilt v1.3.0 downloads into 404s. A commit cannot be moved or replaced: git
+# verifies its content against the hash, so it pins the source and the bundled
+# stdio proxy (libs/mcp-proxy-all.jar) at once. This is the "Bump version to
+# 1.3.0" commit, the version the bridge was written against.
+FROM eclipse-temurin:21-jdk-noble AS burpmcp
+ARG BURP_MCP_COMMIT=df16fa7de33978bf92725679aae8df38c762a8ac
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+RUN git init -q . && \
+    git remote add origin https://github.com/PortSwigger/mcp-server.git && \
+    git fetch -q --depth 1 origin "${BURP_MCP_COMMIT}" && \
+    git checkout -q FETCH_HEAD && \
+    ./gradlew --no-daemon embedProxyJar && \
+    mkdir -p /out && \
+    cp build/libs/burp-mcp-all.jar libs/mcp-proxy-all.jar /out/
 
 FROM kalilinux/kali-rolling:latest
 
@@ -143,7 +164,7 @@ RUN apt-get update && \
       nuclei \
       onesixtyone \
       # Headless JRE to run Burp Suite's own MCP extension's bundled stdio
-      # proxy (mcp-proxy-all.jar, fetched below) — burpsuite itself ships its
+      # proxy (mcp-proxy-all.jar, copied in below) — burpsuite itself ships its
       # own bundled runtime and never touches this one.
       openjdk-21-jre-headless \
       openssh-client \
@@ -260,8 +281,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-pip && 
 # an npm package and needs Node >=22.23.4 (rea-agents' own package.json
 # engines field), well ahead of whatever Kali rolling's apt nodejs currently
 # happens to track, so this pulls a specific Node 22.x line from NodeSource
-# instead of trusting apt. Version-pinned (not @latest, unlike recontools
-# above): rea.go's tests assert against real tool names from a live
+# instead of trusting apt. Version-pinned like the recontools
+# above: rea.go's tests assert against real tool names from a live
 # tools/list (e.g. inspect_analysis_settings, list_adb_devices), which an
 # unpinned install could rename out from under them on a future major.
 # NodeSource's own convenience installer is `curl | bash` — piping a remote
@@ -285,25 +306,12 @@ RUN mkdir -p /usr/share/keyrings && \
     command -v rea >/dev/null || { echo "tool missing: rea" >&2; exit 1; }
 
 # Burp Suite's own official MCP extension (github.com/PortSwigger/mcp-server),
-# bridged by sandbox-mcp/burp_bridge.go's burp_list_tools/burp_call_tool
-# tools. Fetched as prebuilt release artifacts rather than built from source:
-# the v1.3.0 GitHub release already publishes burp-mcp-all.jar (the extension
-# itself, loaded into a running Burp via its Extensions tab — Burp has no
-# documented non-interactive/CLI way to load an extension, Community or Pro,
-# so that one load-it-once step happens through the sandbox's own desktop,
-# not here); the proxy jar it depends on (mcp-proxy-all.jar, a stdio<->SSE
-# bridge burp_bridge.go execs directly) isn't part of that release's assets
-# and is fetched straight from the matching tag instead. Both are pinned to
-# v1.3.0 and checksum-verified — a hash mismatch here means a tampered
-# download or an unexpected upstream change, either way worth failing the
-# build over rather than silently shipping.
-RUN mkdir -p /opt/burp-mcp && \
-    curl -fsSL -o /opt/burp-mcp/burp-mcp-all.jar \
-      https://github.com/PortSwigger/mcp-server/releases/download/v1.3.0/burp-mcp-all.jar && \
-    echo "c4011245ee7da0cb901b9c0435aba3d8458ab5b0e2078e1a87fd025ed93c7892  /opt/burp-mcp/burp-mcp-all.jar" | sha256sum -c - && \
-    curl -fsSL -o /opt/burp-mcp/mcp-proxy-all.jar \
-      https://raw.githubusercontent.com/PortSwigger/mcp-server/v1.3.0/libs/mcp-proxy-all.jar && \
-    echo "b376b860f114f67e8301e50b06760f1edd23dd99e860c3646cbeac144ce7821a  /opt/burp-mcp/mcp-proxy-all.jar" | sha256sum -c -
+# bridged by sandbox-mcp/burp_bridge.go's burp_list_tools/burp_call_tool tools.
+# Built in the burpmcp stage above. burp-mcp-all.jar is the extension itself:
+# Burp has no documented non-interactive way to load one (Community or Pro), so
+# it is loaded once through the sandbox desktop's Extensions tab.
+# mcp-proxy-all.jar is the stdio<->SSE bridge that burp_bridge.go runs directly.
+COPY --from=burpmcp /out/ /opt/burp-mcp/
 
 # PayloadsAllTheThings: curated collection of payloads and bypasses for Web, API,
 # Network, and PrivEsc engagements. Cloned into /opt and symlinked into user home.

@@ -56,6 +56,9 @@ jobs:
           - image: orchestrator
             dockerfile: orchestrator/Dockerfile
             context: .
+          - image: docker-proxy
+            dockerfile: orchestrator/Dockerfile.docker-proxy
+            context: .
           - image: sandbox
             dockerfile: sandbox/Dockerfile
             context: .

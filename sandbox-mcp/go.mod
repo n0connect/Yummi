@@ -1,6 +1,6 @@
 module github.com/n0connect/yummi/sandbox-mcp
 
-go 1.27.2
+go 1.27.5
 
 require (
 	github.com/go-rod/rod v0.116.2
