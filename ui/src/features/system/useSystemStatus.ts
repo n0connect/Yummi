@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import type { SystemStatusResponse } from '../../entities/types'
 import { fetchJSON } from '../../shared/api/http'
+import { logger } from '../../shared/logging/logger'
 
 const POLL_MS = 10_000
 
@@ -14,7 +15,7 @@ export function useSystemStatus(): SystemStatusResponse | null {
     const poll = () => {
       fetchJSON<SystemStatusResponse>('/api/v1/system/status')
         .then(d => { if (!cancelled) setData(d) })
-        .catch(() => {/* keep last known value */})
+        .catch(logger.tolerate('read system status'))
         .finally(() => {
           if (!cancelled) {
             timerRef.current = setTimeout(poll, POLL_MS)

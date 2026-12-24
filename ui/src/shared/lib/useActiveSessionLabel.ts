@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { fetchJSON } from '../api/http'
 import type { SessionSummary } from '../../entities/types'
 import { t } from '../i18n/strings'
+import { logger } from '../logging/logger'
 
 const STORAGE_SID = 'yummi:chat:sessionId'
 
@@ -25,7 +26,8 @@ export function useActiveSessionLabel(): string {
       .then((s) => {
         if (!cancelled) setLabel(s.name || sid)
       })
-      .catch(() => {
+      .catch(err => {
+        logger.failure('read session name', err, 'warn')
         if (!cancelled) setLabel(sid)
       })
     return () => {

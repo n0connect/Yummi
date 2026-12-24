@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { ActivityEvent, AgentTask, ChatStreamEvent, ExecutionRecord, GatewayRule, PendingSkill } from '../../entities/types'
 import { websocketURL } from '../../shared/api/runtime'
+import { logger } from '../../shared/logging/logger'
 import { eventSocketPath, reduceEventCursor, type EventCursor } from './eventCursor'
 
 type EventMeta = { schema_version?: number; epoch?: string; sequence?: number }
@@ -115,8 +116,9 @@ export function useChatStream({ sessionID, onExecution, onTask, onGatewayRules, 
           } else if (msg.type === 'session.changed' && msg.data) {
             onSessionsChangedRef.current?.()
           }
-        } catch {
-          // ignore malformed payloads
+        } catch (err) {
+          // A payload this page does not understand; the next one may be fine.
+          logger.failure('handle event', err, 'warn')
         }
       }
       socket.onclose = () => {

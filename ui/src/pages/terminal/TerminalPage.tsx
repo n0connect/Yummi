@@ -4,6 +4,9 @@ import { BriefingPanel } from '../../features/operator/BriefingPanel'
 import { SessionContextBadge } from '../../shared/lib/SessionContextBadge'
 import './TerminalPage.css'
 import { t } from '../../shared/i18n/strings'
+import { readStored, writeStored } from '../../shared/lib/storage'
+
+const BRIEFING_KEY = 'yummi:terminal:briefing'
 
 // The operator's manual workbench: they drive on the left (a real shell into
 // the sandbox), and Yummi's accumulated knowledge serves them on the right
@@ -11,13 +14,11 @@ import { t } from '../../shared/i18n/strings'
 // assists" is literal — the human runs commands by hand and pulls what Yummi
 // already knows on demand, rather than asking an agent to act for them.
 export function TerminalPage(): JSX.Element {
-  const [briefingOpen, setBriefingOpen] = useState(() => {
-    try { return localStorage.getItem('yummi:terminal:briefing') !== 'hidden' } catch { return true }
-  })
+  const [briefingOpen, setBriefingOpen] = useState(() => readStored(BRIEFING_KEY) !== 'hidden')
   const toggleBriefing = () => {
     const next = !briefingOpen
     setBriefingOpen(next)
-    try { localStorage.setItem('yummi:terminal:briefing', next ? 'shown' : 'hidden') } catch { /* Optional layout preference. */ }
+    writeStored(BRIEFING_KEY, next ? 'shown' : 'hidden')
   }
   return (
     <main className={`page-wrap workbench ${briefingOpen ? '' : 'workbench-wide'}`}>

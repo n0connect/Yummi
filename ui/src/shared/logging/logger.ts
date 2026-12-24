@@ -1,0 +1,44 @@
+import { codeOf, isAbort } from '../errors/errors'
+
+// The UI's log module, and the only place that writes to the console (ESLint
+// enforces it). The server's log is in the LOGS tab.
+
+type Level = 'info' | 'warn' | 'error'
+
+const TAGS: Record<Level, string> = { info: '[ INFO ]', warn: '[ WARN ]', error: '[ ERROR ]' }
+const COLOURS: Record<Level, string> = { info: '#22b8cf', warn: '#f59f00', error: '#fa5252' }
+const MAX_LENGTH = 2000
+const SECRET = /\bsk-[\w-]{16,}|\bbearer\s+[\w.~+/-]{16,}=*|((?:api[_-]?key|token|password|secret)["']?\s*[:=]\s*["']?)[^\s"',}]+/gi
+
+/** Hides secrets, bounds the length and escapes what could forge a line. */
+export function clean(text: string): string {
+  const safe = text
+    .replace(SECRET, (_match, label?: string) => `${label ?? ''}[redacted]`)
+    // eslint-disable-next-line no-control-regex -- control characters are the point
+    .replace(/[\u0000-\u001f\u007f]/g, char => `\\x${char.charCodeAt(0).toString(16).padStart(2, '0')}`)
+  return safe.length > MAX_LENGTH ? `${safe.slice(0, MAX_LENGTH)} …(${safe.length - MAX_LENGTH} cut)` : safe
+}
+
+function write(level: Level, text: string): void {
+  console[level](`%c${TAGS[level]}`, `color:${COLOURS[level]};font-weight:bold`, clean(text))
+}
+
+export const logger = {
+  info: (text: string) => write('info', text),
+
+  /** Logs a failure under its code. An abort is not a failure and not logged. */
+  failure(operation: string, err: unknown, level: Level = 'error'): void {
+    if (isAbort(err)) return
+    const cause = err instanceof Error && err.cause instanceof Error ? ` cause=${err.cause.message}` : ''
+    write(level, `code=${codeOf(err)} ${operation}: ${err instanceof Error ? err.message : String(err)}${cause}`)
+  },
+
+  /**
+   * A handler for failures the page can live with: it keeps what it shows, and the
+   * next poll or event brings it up to date.
+   */
+  tolerate:
+    (operation: string) =>
+    (err: unknown): void =>
+      logger.failure(operation, err, 'warn')
+}

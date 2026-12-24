@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { readStored, writeStored } from './storage'
 
 export type Theme = 'light' | 'dark'
 
@@ -8,16 +9,10 @@ function isTheme(value: unknown): value is Theme {
   return value === 'light' || value === 'dark'
 }
 
+/** null follows the system. */
 function readStoredTheme(): Theme | null {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    return isTheme(raw) ? raw : null
-  } catch {
-    // localStorage can throw in private-browsing / storage-restricted
-    // contexts (e.g. Safari private mode) — degrade to system-preference-only,
-    // same nil-safe-degradation pattern the rest of the app follows.
-    return null
-  }
+  const stored = readStored(STORAGE_KEY)
+  return isTheme(stored) ? stored : null
 }
 
 function systemTheme(): Theme {
@@ -69,12 +64,7 @@ export function useTheme(): { theme: Theme; toggleTheme: () => void } {
   const toggleTheme = useCallback(() => {
     const next: Theme = theme === 'light' ? 'dark' : 'light'
     setOverride(next)
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next)
-    } catch {
-      // Best-effort persistence only — the in-memory override still applies
-      // for the rest of this session even if it can't be saved.
-    }
+    writeStored(STORAGE_KEY, next)
   }, [theme])
 
   return { theme, toggleTheme }

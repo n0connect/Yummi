@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { PendingSkill } from '../../entities/types'
-import { fetchJSON } from '../../shared/api/http'
+import { fetchJSON, sendJSON } from '../../shared/api/http'
+import { logger } from '../../shared/logging/logger'
 import { useChatStream } from '../chat/useChatStream'
 
 export type PendingSkillsData = {
@@ -28,10 +29,10 @@ export function usePendingSkills(): PendingSkillsData {
   const refresh = useCallback(() => {
     fetchJSON<PendingSkill[]>('/api/v1/skills/pending')
       .then(d => setPending(d ?? []))
-      .catch(() => setPending([]))
+      .catch(logger.tolerate('list pending skills'))
     fetchJSON<PendingSkill[]>('/api/v1/skills/pending?status=rejected')
       .then(d => setRejected(d ?? []))
-      .catch(() => setRejected([]))
+      .catch(logger.tolerate('list rejected skills'))
   }, [])
 
   useEffect(() => { refresh() }, [refresh])
@@ -46,20 +47,12 @@ export function usePendingSkills(): PendingSkillsData {
   useChatStream({ onSkillEvent, onReconnect: refresh })
 
   const approve = useCallback(async (id: string, reason = '') => {
-    await fetchJSON(`/api/v1/skills/pending/${encodeURIComponent(id)}/approve`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reason }),
-    })
+    await sendJSON('POST', `/api/v1/skills/pending/${encodeURIComponent(id)}/approve`, { reason })
     refresh()
   }, [refresh])
 
   const reject = useCallback(async (id: string, reason = '') => {
-    await fetchJSON(`/api/v1/skills/pending/${encodeURIComponent(id)}/reject`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reason }),
-    })
+    await sendJSON('POST', `/api/v1/skills/pending/${encodeURIComponent(id)}/reject`, { reason })
     refresh()
   }, [refresh])
 

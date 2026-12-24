@@ -9,6 +9,7 @@ import { presentActivity } from '../../shared/lib/activityPresentation'
 import { sanitizeOperatorText } from '../../shared/lib/operatorText'
 import { t } from '../../shared/i18n/strings'
 import './TaskTracker.css'
+import { logger } from '../../shared/logging/logger'
 
 const STATUS_LABEL: Record<string, string> = {
   planning: t('taskTracker.status.planning'),
@@ -184,14 +185,14 @@ function ApprovalGate({
       </div>
       <code className="tt-gate-cmd">$ {command}</code>
       <div className="tt-actions">
-        <button className="tt-btn tt-btn-approve" onClick={() => void Promise.resolve(onApprove(true)).catch(() => {})}>
+        <button className="tt-btn tt-btn-approve" onClick={() => void Promise.resolve(onApprove(true)).catch(logger.tolerate('task decision'))}>
           {t('taskTracker.approveAndRun')}
         </button>
-        <button className="tt-btn tt-btn-deny" onClick={() => void Promise.resolve(onApprove(false)).catch(() => {})}>
+        <button className="tt-btn tt-btn-deny" onClick={() => void Promise.resolve(onApprove(false)).catch(logger.tolerate('task decision'))}>
           {t('taskTracker.deny')}
         </button>
         {onApproveAndAutoApprove && (
-          <button className="tt-btn tt-btn-auto" onClick={() => void Promise.resolve(onApproveAndAutoApprove()).catch(() => {})}>
+          <button className="tt-btn tt-btn-auto" onClick={() => void Promise.resolve(onApproveAndAutoApprove()).catch(logger.tolerate('task decision'))}>
             {t('taskTracker.approveAndAutoApprove')}
           </button>
         )}

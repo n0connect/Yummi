@@ -9,6 +9,8 @@ import { ReportExportModal } from '../../features/trace/ReportExportModal'
 import { ProxyBridgePanel } from '../../features/trace/ProxyBridgePanel'
 import { usePendingSkills } from '../../features/skills/usePendingSkills'
 import { t } from '../../shared/i18n/strings'
+import { describeError } from '../../shared/errors/errors'
+import { logger } from '../../shared/logging/logger'
 
 const KIND_META: Record<ActivityKind, [string, string]> = {
   plan:              ['◇', t('trace.kind.plan')],
@@ -227,7 +229,8 @@ export function TracePage(): JSX.Element {
     try {
       await approveSkill(id)
     } catch (err) {
-      setSkillError(err instanceof Error ? err.message : 'failed to approve skill')
+      logger.failure('approve skill', err)
+      setSkillError(describeError(err))
     }
   }
   async function handleRejectSkill(id: string) {
@@ -235,7 +238,8 @@ export function TracePage(): JSX.Element {
     try {
       await rejectSkill(id)
     } catch (err) {
-      setSkillError(err instanceof Error ? err.message : 'failed to reject skill')
+      logger.failure('reject skill', err)
+      setSkillError(describeError(err))
     }
   }
 

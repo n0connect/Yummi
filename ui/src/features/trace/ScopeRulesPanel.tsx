@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback } from 'react'
 import type { ScopeRule, ScopeRuleKind, ScopeVerdict } from '../../entities/types'
-import { fetchJSON } from '../../shared/api/http'
+import { fetchJSON, sendJSON } from '../../shared/api/http'
 import { t } from '../../shared/i18n/strings'
 import './ScopeRulesPanel.css'
+import { describeError } from '../../shared/errors/errors'
+import { logger } from '../../shared/logging/logger'
 
 interface ScopeRulesPanelProps {
   sessionID: string
@@ -27,8 +29,10 @@ export function ScopeRulesPanel({ sessionID }: ScopeRulesPanelProps): JSX.Elemen
       const sid = sessionID || 'default'
       const data = await fetchJSON<ScopeRule[]>(`/api/v1/sessions/${encodeURIComponent(sid)}/scope-rules`)
       setRules(data ?? [])
-    } catch {
+    } catch (err) {
+      logger.failure('load scope rules', err)
       setRules([])
+      setRuleError(describeError(err))
     } finally {
       setLoading(false)
     }
@@ -51,20 +55,17 @@ export function ScopeRulesPanel({ sessionID }: ScopeRulesPanelProps): JSX.Elemen
     setSubmitting(true)
     try {
       const sid = sessionID || 'default'
-      await fetchJSON(`/api/v1/sessions/${encodeURIComponent(sid)}/scope-rules`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          pattern: trimmed,
-          kind,
-          note: note.trim() || undefined,
-        }),
+      await sendJSON('POST', `/api/v1/sessions/${encodeURIComponent(sid)}/scope-rules`, {
+        pattern: trimmed,
+        kind,
+        note: note.trim() || undefined,
       })
       setPattern('')
       setNote('')
       await loadRules()
     } catch (err) {
-      setRuleError(err instanceof Error ? err.message : 'Failed to add rule')
+      logger.failure('add scope rule', err)
+      setRuleError(describeError(err))
     } finally {
       setSubmitting(false)
     }
@@ -73,12 +74,11 @@ export function ScopeRulesPanel({ sessionID }: ScopeRulesPanelProps): JSX.Elemen
   const handleDeleteRule = async (ruleID: string) => {
     try {
       const sid = sessionID || 'default'
-      await fetch(`/api/v1/sessions/${encodeURIComponent(sid)}/scope-rules/${encodeURIComponent(ruleID)}`, {
-        method: 'DELETE',
-      })
+      await sendJSON('DELETE', `/api/v1/sessions/${encodeURIComponent(sid)}/scope-rules/${encodeURIComponent(ruleID)}`)
       setRules(prev => prev.filter(r => r.id !== ruleID))
-    } catch {
-      // Failed to delete
+    } catch (err) {
+      logger.failure('delete scope rule', err)
+      setRuleError(describeError(err)) // the rule stays in the list
     }
   }
 
@@ -91,16 +91,14 @@ export function ScopeRulesPanel({ sessionID }: ScopeRulesPanelProps): JSX.Elemen
     try {
       const sid = sessionID || 'default'
       const host = testHost.trim()
-      const res = await fetchJSON<Record<string, ScopeVerdict>>(`/api/v1/sessions/${encodeURIComponent(sid)}/scope-rules/classify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ hostname: host }),
-      })
+      const res = await sendJSON<Record<string, ScopeVerdict>>(
+        'POST', `/api/v1/sessions/${encodeURIComponent(sid)}/scope-rules/classify`, { hostname: host })
       if (res && res[host]) {
         setVerdict(res[host])
       }
-    } catch {
-      // Classification failed
+    } catch (err) {
+      logger.failure('classify host', err)
+      setRuleError(describeError(err))
     } finally {
       setClassifying(false)
     }

@@ -5,6 +5,7 @@ import { fetchJSON } from '../../shared/api/http'
 import { t } from '../../shared/i18n/strings'
 import { useChatStream, type EventConnectionState } from '../chat/useChatStream'
 import { deriveTrustState } from './operatorTrust'
+import { logger } from '../../shared/logging/logger'
 
 const readableCapability = (value: string) => value.replace(/_/g, ' ')
 
@@ -15,11 +16,12 @@ export function OperatorTrustRail(): JSX.Element {
   const [delegations, setDelegations] = useState<AgentDelegationRun[]>([])
 
   const refresh = useCallback(() => {
-    fetchJSON<GatewayStatus>('/api/v1/gateway/status').then(setGateway).catch(() => {
+    fetchJSON<GatewayStatus>('/api/v1/gateway/status').then(setGateway).catch(err => {
+      logger.failure('read gateway status', err, 'warn')
       setGateway({ status: 'disconnected', level: 0, rules_active: false, policy_kernel_consistent: false, enforcement_generation: 0 })
     })
-    fetchJSON<AgentCapabilities>('/api/v1/agent/capabilities').then(setCaps).catch(() => setCaps(null))
-    fetchJSON<AgentDelegationRun[]>('/api/v1/agent/delegations').then(setDelegations).catch(() => setDelegations([]))
+    fetchJSON<AgentCapabilities>('/api/v1/agent/capabilities').then(setCaps).catch(logger.tolerate('read agent capabilities'))
+    fetchJSON<AgentDelegationRun[]>('/api/v1/agent/delegations').then(setDelegations).catch(logger.tolerate('list delegations'))
   }, [])
 
   useEffect(() => {

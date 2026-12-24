@@ -3,6 +3,9 @@ import type { ReportFormat } from '../../entities/types'
 import { t, type StringKey } from '../../shared/i18n/strings'
 import { YummiLogo } from '../../shared/components/YummiLogo'
 import './ReportExportModal.css'
+import { fetchText } from '../../shared/api/http'
+import { describeError } from '../../shared/errors/errors'
+import { logger } from '../../shared/logging/logger'
 
 interface ReportExportModalProps {
   sessionID: string
@@ -28,14 +31,10 @@ export function ReportExportModal({ sessionID, onClose }: ReportExportModalProps
     setError(null)
     try {
       const sid = sessionID || 'default'
-      const res = await fetch(`/api/v1/sessions/${encodeURIComponent(sid)}/report?format=${fmt}`)
-      if (!res.ok) {
-        throw new Error(`Report generation failed (${res.status})`)
-      }
-      const text = await res.text()
-      setContent(text)
+      setContent(await fetchText(`/api/v1/sessions/${encodeURIComponent(sid)}/report?format=${fmt}`))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate report')
+      logger.failure('create report', err)
+      setError(describeError(err))
     } finally {
       setLoading(false)
     }
@@ -50,8 +49,9 @@ export function ReportExportModal({ sessionID, onClose }: ReportExportModalProps
       await navigator.clipboard.writeText(content)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // Fallback
+    } catch (err) {
+      logger.failure('copy report', err)
+      setError(t('assistant.copyFailed'))
     }
   }
 

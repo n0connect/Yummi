@@ -9,13 +9,16 @@ const mockRemoveEventListener = vi.fn()
 
 vi.mock('@novnc/novnc', () => {
   return {
-    default: vi.fn().mockImplementation(() => ({
-      scaleViewport: false,
-      resizeSession: false,
-      disconnect: mockDisconnect,
-      addEventListener: mockAddEventListener,
-      removeEventListener: mockRemoveEventListener,
-    })),
+    // The panel calls it with `new`, which an arrow function does not support.
+    default: vi.fn().mockImplementation(function () {
+      return {
+        scaleViewport: false,
+        resizeSession: false,
+        disconnect: mockDisconnect,
+        addEventListener: mockAddEventListener,
+        removeEventListener: mockRemoveEventListener,
+      }
+    }),
   }
 })
 

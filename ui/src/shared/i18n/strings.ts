@@ -21,6 +21,12 @@ const en = {
   'research.copied': 'Copied',
   'research.kindSearch': 'Search',
   'research.kindFetch': 'Fetch',
+  // ── errors ──────────────────────────────────────────────────────────────
+  'error.unexpected': 'An unexpected error occurred. Reload the page.',
+  'error.unreachable': 'Yummi cannot be reached. Check that it is running.',
+  'error.rejected': 'The request was refused.',
+  'error.unreadable': 'The answer could not be read.',
+  'error.fileUnreadable': 'The file could not be read.',
   // ── common ──────────────────────────────────────────────────────────────
   'common.sessionLabel': 'Session',
   'common.defaultSessionLabel': 'Adhoc',
@@ -591,6 +597,12 @@ const en = {
 }
 
 const tr = {
+  // ── hatalar ─────────────────────────────────────────────────────────────
+  'error.unexpected': 'Beklenmeyen bir hata oluştu. Sayfayı yenile.',
+  'error.unreachable': 'Yummi’ye ulaşılamıyor. Çalıştığını kontrol et.',
+  'error.rejected': 'İstek reddedildi.',
+  'error.unreadable': 'Yanıt okunamadı.',
+  'error.fileUnreadable': 'Dosya okunamadı.',
   'trace.loadingData': 'Kayıtlar yükleniyor…',
   'trace.loadFailed': 'Bazı kayıtlar yüklenemedi:',
   'trace.unavailable': 'Veriye erişilemiyor. Yeniden yükleyin.',

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { t } from '../../shared/i18n/strings'
+import { logger } from '../../shared/logging/logger'
 
 export type Source = {
   source_url: string
@@ -36,7 +37,7 @@ export function ResearchSources({ output }: { output: string }): JSX.Element | n
   const handleCopy = (url: string) => {
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(url).catch(() => {})
+        navigator.clipboard.writeText(url).catch(logger.tolerate('copy source URL'))
       }
     } catch { /* Clipboard access can be unavailable in restricted browsers. */ }
     setCopiedUrl(url)

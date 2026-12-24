@@ -4,16 +4,15 @@ import type {
 } from '../../entities/types'
 import { fetchJSON } from '../../shared/api/http'
 import { useChatStream } from '../chat/useChatStream'
+import { AppError } from '../../shared/errors/errors'
 import { t } from '../../shared/i18n/strings'
+import { readStored } from '../../shared/lib/storage'
+import { logger } from '../../shared/logging/logger'
 
 // resolveSessionID reads the session the AGENT chat is bound to (same key the
 // assistant persists), so TRACE shows the engagement the operator is running.
 export function resolveSessionID(): string {
-  try {
-    return sessionStorage.getItem('yummi:chat:sessionId') ?? 'default'
-  } catch {
-    return 'default'
-  }
+  return readStored('yummi:chat:sessionId', () => sessionStorage) ?? 'default'
 }
 
 export type TraceData = {
@@ -59,11 +58,12 @@ export function useTraceData(sessionID: string): TraceData {
     requests.current[key] = request
     try {
       const data = await fetchJSON<T>(url, { signal })
-      if (data === undefined) throw new Error('Invalid response')
+      if (data === undefined) throw new AppError('UI-NET-003', url)
       if (generation !== version.current || request !== requests.current[key] || signal?.aborted) return
       setter(data ?? fallback)
       setErrors(previous => previous.filter(item => item !== key))
-    } catch {
+    } catch (err) {
+      logger.failure(`load ${key}`, err)
       if (generation !== version.current || request !== requests.current[key] || signal?.aborted) return
       setErrors(previous => previous.includes(key) ? previous : [...previous, key])
     }

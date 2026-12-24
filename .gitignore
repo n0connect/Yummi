@@ -58,7 +58,8 @@ node_modules/
 **/node_modules/
 ui/dist/
 
-# tsc -b output for the Vite/Vitest config (Vite reads the .ts source directly).
+# Compiled configs that older checkouts still have. Vite prefers a .js config over
+# the .ts source, so the scripts in ui/package.json name theirs.
 *.tsbuildinfo
 vite.config.js
 vite.config.d.ts

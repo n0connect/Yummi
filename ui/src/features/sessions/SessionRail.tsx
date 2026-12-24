@@ -1,8 +1,13 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import type { SessionSummary, ServerChatMessage, AgentTask, ExecutionRecord, Finding } from '../../entities/types'
 import { fetchJSON } from '../../shared/api/http'
+import { describeError, isAbort } from '../../shared/errors/errors'
 import { t } from '../../shared/i18n/strings'
+import { readStored, writeStored } from '../../shared/lib/storage'
+import { logger } from '../../shared/logging/logger'
 import './SessionRail.css'
+
+const PINNED_KEY = 'yummi_pinned_sessions'
 
 function ConversationIcon({ open }: { open: boolean }): JSX.Element {
   return (
@@ -104,6 +109,7 @@ function shortWhen(ts?: number): string {
 export function SessionRail({ open, onToggle, activeSessionID, refreshKey, onSelect, onNewChat }: Props): JSX.Element {
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [error, setError] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [query, setQuery] = useState('')
   const [showArchived, setShowArchived] = useState(false)
@@ -114,9 +120,9 @@ export function SessionRail({ open, onToggle, activeSessionID, refreshKey, onSel
 
   const [pinnedSessionIds, setPinnedSessionIds] = useState<string[]>(() => {
     try {
-      const raw = localStorage.getItem('yummi_pinned_sessions')
-      return raw ? JSON.parse(raw) : []
-    } catch {
+      return JSON.parse(readStored(PINNED_KEY) ?? '[]')
+    } catch (err) {
+      logger.failure('read pinned sessions', err, 'warn')
       return []
     }
   })
@@ -139,7 +145,10 @@ export function SessionRail({ open, onToggle, activeSessionID, refreshKey, onSel
         setSessions(rows ?? [])
         setError(false)
       })
-      .catch(err => { if (version === loadVersion.current && err?.name !== 'AbortError') setError(true) })
+      .catch(err => {
+        logger.failure('list sessions', err)
+        if (version === loadVersion.current && !isAbort(err)) setError(true)
+      })
       .finally(() => { if (version === loadVersion.current) setLoading(false) })
     return () => controller.abort()
   }, [])
@@ -165,17 +174,22 @@ export function SessionRail({ open, onToggle, activeSessionID, refreshKey, onSel
     setPinnedSessionIds(prev => {
       const isPinned = prev.includes(id)
       const next = isPinned ? prev.filter(pId => pId !== id) : [id, ...prev]
-      try {
-        localStorage.setItem('yummi_pinned_sessions', JSON.stringify(next))
-      } catch {
-        // ignore storage errors
-      }
+      writeStored(PINNED_KEY, JSON.stringify(next))
       return next
     })
   }, [])
 
   const handleExport = useCallback(async (s: SessionSummary, e: React.MouseEvent) => {
     e.stopPropagation()
+    setActionError(null)
+    // Parts that could not be loaded. The export names them: a report that is
+    // incomplete has to say so.
+    const lost: string[] = []
+    const missing = (part: string) => (err: unknown) => {
+      logger.failure(`export ${part}`, err)
+      lost.push(part)
+      return []
+    }
     try {
       // Plain chat_messages rows are only a fraction of what actually
       // happened in a session — every agent task (goal/plan/summary),
@@ -192,10 +206,10 @@ export function SessionRail({ open, onToggle, activeSessionID, refreshKey, onSel
       // tolerant of failure (an endpoint erroring or returning nothing)
       // so one missing data source never blanks the whole export.
       const [msgs, tasks, executions, findings] = await Promise.all([
-        fetchJSON<ServerChatMessage[]>(`/api/v1/sessions/${s.id}/messages?limit=1000`).catch(() => []),
-        fetchJSON<AgentTask[]>(`/api/v1/sessions/${s.id}/tasks`).catch(() => []),
-        fetchJSON<ExecutionRecord[]>(`/api/v1/sessions/${s.id}/executions?limit=1000`).catch(() => []),
-        fetchJSON<Finding[]>(`/api/v1/sessions/${s.id}/findings`).catch(() => [])
+        fetchJSON<ServerChatMessage[]>(`/api/v1/sessions/${s.id}/messages?limit=1000`).catch(missing('messages')),
+        fetchJSON<AgentTask[]>(`/api/v1/sessions/${s.id}/tasks`).catch(missing('tasks')),
+        fetchJSON<ExecutionRecord[]>(`/api/v1/sessions/${s.id}/executions?limit=1000`).catch(missing('executions')),
+        fetchJSON<Finding[]>(`/api/v1/sessions/${s.id}/findings`).catch(missing('findings'))
       ])
 
       type ExportItem = { at: number; render: () => string[] }
@@ -260,6 +274,7 @@ export function SessionRail({ open, onToggle, activeSessionID, refreshKey, onSel
         '---',
         ''
       ]
+      if (lost.length > 0) lines.push(`> **Incomplete:** these records could not be loaded: ${lost.join(', ')}`, '')
       if (items.length > 0) {
         for (const item of items) {
           const time = item.at ? new Date(item.at * 1000).toLocaleString() : ''
@@ -267,7 +282,7 @@ export function SessionRail({ open, onToggle, activeSessionID, refreshKey, onSel
           lines.push(`${rendered[0]} ${time}`, ...rendered.slice(1))
           lines.push('', '---', '')
         }
-      } else {
+      } else if (lost.length === 0) {
         lines.push('*(Nothing recorded in this session)*')
       }
       const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' })
@@ -281,7 +296,8 @@ export function SessionRail({ open, onToggle, activeSessionID, refreshKey, onSel
       document.body.removeChild(a)
       URL.revokeObjectURL(url)
     } catch (err) {
-      console.error('Failed to export session', err)
+      logger.failure('export session', err)
+      setActionError(describeError(err))
     }
   }, [])
 
@@ -300,7 +316,8 @@ export function SessionRail({ open, onToggle, activeSessionID, refreshKey, onSel
         onNewChat?.()
       }
     } catch (err) {
-      console.error('Failed to update session archive status', err)
+      logger.failure('archive session', err)
+      setActionError(describeError(err))
     }
   }, [activeSessionID, onNewChat])
 
@@ -321,18 +338,15 @@ export function SessionRail({ open, onToggle, activeSessionID, refreshKey, onSel
       setSessions(prev => prev.filter(s => s.id !== id))
       setPinnedSessionIds(prev => {
         const next = prev.filter(pId => pId !== id)
-        try {
-          localStorage.setItem('yummi_pinned_sessions', JSON.stringify(next))
-        } catch {
-          // ignore storage errors
-        }
+        writeStored(PINNED_KEY, JSON.stringify(next))
         return next
       })
       if (id === activeSessionID) {
         onNewChat?.()
       }
     } catch (err) {
-      console.error('Failed to delete session', err)
+      logger.failure('delete session', err)
+      setActionError(describeError(err))
     }
   }, [confirmDeleteId, activeSessionID, onNewChat])
 
@@ -423,6 +437,7 @@ export function SessionRail({ open, onToggle, activeSessionID, refreshKey, onSel
           {loading && sessions.length === 0 && !error && (
             <div className="rail-empty">{t('sessionRail.loading')}</div>
           )}
+          {actionError && <div className="rail-empty rail-error" role="alert">{actionError}</div>}
           {error && (
             <div className="rail-empty rail-error">
               <span>{t('sessionRail.loadError')}</span>

@@ -37,6 +37,16 @@ export default tseslint.config(
       // assertion can index into the mock's recorded call args) — recognize it
       // instead of flagging it as dead code.
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+      // One log module (src/shared/logging) and one request module
+      // (src/shared/api): both give a failure its code.
+      'no-console': 'error',
+      'no-restricted-globals': ['error', { name: 'fetch', message: 'Use fetchJSON or sendJSON from shared/api/http.' }],
+      'no-restricted-syntax': ['error', {
+        selector: "CallExpression[callee.property.name='catch'] > ArrowFunctionExpression[params.length=0] > BlockStatement[body.length=0]",
+        message: 'A swallowed failure. Use logger.tolerate(operation), or say in a comment where it was handled.',
+      }],
     },
   },
+  { files: ['src/shared/logging/logger.ts'], rules: { 'no-console': 'off' } },
+  { files: ['src/shared/api/http.ts', '**/*.test.{ts,tsx}'], rules: { 'no-restricted-globals': 'off' } },
 )

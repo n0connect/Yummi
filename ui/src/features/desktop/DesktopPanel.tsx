@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import RFB from '@novnc/novnc'
 import { websocketURL } from '../../shared/api/runtime'
 import { fetchJSON } from '../../shared/api/http'
+import { DropOverlay } from '../../shared/components/DropOverlay'
+import { describeError } from '../../shared/errors/errors'
 import { t } from '../../shared/i18n/strings'
+import { useFileDrop } from '../../shared/lib/useFileDrop'
+import { logger } from '../../shared/logging/logger'
 import { SessionContextBadge } from '../../shared/lib/SessionContextBadge'
 import './DesktopPanel.css'
 
@@ -34,9 +38,7 @@ export function DesktopPanel(): JSX.Element {
   // immediately visible in the GUI this panel shows. Independent of
   // isUnlocked/status — uploading is a plain host->container file copy, not
   // a VNC session, so it works even while the desktop view is hidden.
-  const [isDraggingOver, setIsDraggingOver] = useState(false)
   const [uploadNote, setUploadNote] = useState<string | null>(null)
-  const dragCounterRef = useRef(0)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const uploadFiles = async (files: File[]) => {
@@ -50,43 +52,14 @@ export function DesktopPanel(): JSX.Element {
         })
         setUploadNote(t('desktopPanel.uploadSuccessPrefix') + res.filename)
       } catch (err) {
-        setUploadNote(t('desktopPanel.uploadErrorPrefix') + (err instanceof Error ? err.message : String(err)))
+        logger.failure('upload to sandbox', err)
+        setUploadNote(t('desktopPanel.uploadErrorPrefix') + describeError(err))
       }
     }
     setTimeout(() => setUploadNote(null), 5000)
   }
 
-  const handleDragEnter = (e: React.DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (e.dataTransfer.types && Array.from(e.dataTransfer.types).includes('Files')) {
-      dragCounterRef.current += 1
-      setIsDraggingOver(true)
-    }
-  }
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    e.dataTransfer.dropEffect = 'copy'
-  }
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    dragCounterRef.current -= 1
-    if (dragCounterRef.current <= 0) {
-      dragCounterRef.current = 0
-      setIsDraggingOver(false)
-    }
-  }
-  const handleDrop = async (e: React.DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    dragCounterRef.current = 0
-    setIsDraggingOver(false)
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      await uploadFiles(Array.from(e.dataTransfer.files))
-    }
-  }
+  const drop = useFileDrop(files => void uploadFiles(files))
 
   // True fullscreen (not just CSS sizing) — the same affordance any real
   // remote-desktop client (Guacamole, an RDP viewer) offers, so this reads
@@ -168,11 +141,8 @@ export function DesktopPanel(): JSX.Element {
   return (
     <section
       ref={panelRef}
-      className={`panel desktop-panel ${isFullscreen ? 'desktop-panel-fullscreen' : ''} ${isDraggingOver ? 'dragging-file' : ''}`}
-      onDragEnter={handleDragEnter}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
+      className={`panel desktop-panel ${isFullscreen ? 'desktop-panel-fullscreen' : ''} ${drop.isDraggingOver ? 'dragging-file' : ''}`}
+      {...drop.handlers}
     >
       <div className="panel-header">
         <span className="panel-header-title">
@@ -252,20 +222,13 @@ export function DesktopPanel(): JSX.Element {
       >
         <div ref={containerRef} className="desktop-host" />
 
-        {isDraggingOver && (
-          <div className="chat-drop-overlay" onDragLeave={handleDragLeave} onDrop={handleDrop}>
-            <div className="chat-drop-card">
-              <div className="chat-drop-icon" aria-hidden="true">
-                <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="17 8 12 3 7 8" />
-                  <line x1="12" y1="3" x2="12" y2="15" />
-                </svg>
-              </div>
-              <h3>{t('desktopPanel.dropzoneTitle')}</h3>
-              <p>{t('desktopPanel.dropzoneHint')}</p>
-            </div>
-          </div>
+        {drop.isDraggingOver && (
+          <DropOverlay
+            title={t('desktopPanel.dropzoneTitle')}
+            hint={t('desktopPanel.dropzoneHint')}
+            onDragLeave={drop.handlers.onDragLeave}
+            onDrop={drop.handlers.onDrop}
+          />
         )}
 
         {uploadNote && <div className="desktop-upload-note">{uploadNote}</div>}

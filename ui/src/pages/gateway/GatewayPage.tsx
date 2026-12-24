@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react'
 import { useGatewayRules, useGatewayAudit, addGatewayRule, removeGatewayRule, useEgressMode, useHostnamePolicy, useGatewayStatus, type HostnameList } from '../../features/gateway/useGatewayData'
 import type { GatewayEgressMode } from '../../entities/types'
-import { apiURL } from '../../shared/api/runtime'
+import { fetchJSON } from '../../shared/api/http'
 import { t } from '../../shared/i18n/strings'
 import './GatewayPage.css'
+import { describeError } from '../../shared/errors/errors'
+import { logger } from '../../shared/logging/logger'
 
 function normalizeEgressMode(mode: GatewayEgressMode | string | null | undefined): GatewayEgressMode {
   if (mode === 'block') return 'block_all'
@@ -67,7 +69,8 @@ export function GatewayPage(): JSX.Element {
       await hostnamePolicy.add(hnList, p)
       setHnPattern('')
     } catch (err) {
-      setHnError(err instanceof Error ? err.message : 'failed to add pattern')
+      logger.failure('add hostname pattern', err)
+      setHnError(describeError(err))
     }
   }
   async function handleRemoveHostname(list: HostnameList, pattern: string) {
@@ -75,7 +78,8 @@ export function GatewayPage(): JSX.Element {
     try {
       await hostnamePolicy.remove(list, pattern)
     } catch (err) {
-      setHnError(err instanceof Error ? err.message : 'failed to remove pattern')
+      logger.failure('remove hostname pattern', err)
+      setHnError(describeError(err))
     }
   }
   const [egressBusy, setEgressBusy] = useState(false)
@@ -91,7 +95,8 @@ export function GatewayPage(): JSX.Element {
     try {
       await setEgress(m)
     } catch (err) {
-      setEgressError(err instanceof Error ? err.message : 'failed to set egress mode')
+      logger.failure('set egress mode', err)
+      setEgressError(describeError(err))
     } finally {
       setEgressBusy(false)
     }
@@ -104,10 +109,9 @@ export function GatewayPage(): JSX.Element {
   const [fingerprint, setFingerprint] = useState<{ ttl_normalize: number | null; mac_randomization: boolean } | null>(null)
 
   useEffect(() => {
-    fetch(apiURL('/api/v1/gateway/fingerprint'))
-      .then(res => res.ok ? res.json() : null)
+    fetchJSON<{ ttl_normalize: number | null; mac_randomization: boolean }>('/api/v1/gateway/fingerprint')
       .then(data => { if (data) setFingerprint(data) })
-      .catch(() => {})
+      .catch(logger.tolerate('read fingerprint settings'))
   }, [])
 
   const canSubmit = network.trim() !== '' && reason.trim() !== '' && !submitting
@@ -121,14 +125,21 @@ export function GatewayPage(): JSX.Element {
       setReason('')
       await refreshRules()
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'failed to add rule')
+      logger.failure('add gateway rule', err)
+      setFormError(describeError(err))
     } finally {
       setSubmitting(false)
     }
   }
 
   async function handleRemove(id: string) {
-    await removeGatewayRule(id)
+    setFormError(null)
+    try {
+      await removeGatewayRule(id)
+    } catch (err) {
+      logger.failure('remove gateway rule', err)
+      setFormError(describeError(err)) // the rule is still in force
+    }
     await refreshRules()
   }
 

@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import type { GatewayRule, GatewayAuditRow, GatewayStatus, GatewayEgressMode, GatewayEgressModeResponse } from '../../entities/types'
-import { apiURL } from '../../shared/api/runtime'
+import { fetchJSON, sendJSON } from '../../shared/api/http'
+import { logger } from '../../shared/logging/logger'
 
 const POLL_MS = 5_000
 
@@ -8,9 +9,10 @@ export function useGatewayStatus() {
   const [gateway, setGateway] = useState<GatewayStatus | null>(null)
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch(apiURL('/api/v1/gateway/status'))
-      if (res.ok) setGateway(await res.json() as GatewayStatus)
-    } catch {
+      const status = await fetchJSON<GatewayStatus>('/api/v1/gateway/status')
+      if (status) setGateway(status)
+    } catch (err) {
+      logger.failure('read gateway status', err, 'warn')
       setGateway({ status: 'disconnected', level: 0, rules_active: false, policy_kernel_consistent: false, enforcement_generation: 0 })
     }
   }, [])
@@ -35,13 +37,11 @@ export function useGatewayRules() {
 
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch(apiURL('/api/v1/gateway/rules'))
-      if (res.ok) {
-        const data = await res.json()
-        setRules(data.rules ?? [])
-        setStatus(data.status ?? 'connected')
-      }
-    } catch {
+      const data = await fetchJSON<{ rules?: GatewayRule[]; status?: GatewayStatus['status'] }>('/api/v1/gateway/rules')
+      setRules(data?.rules ?? [])
+      setStatus(data?.status ?? 'connected')
+    } catch (err) {
+      logger.failure('list gateway rules', err, 'warn')
       setStatus('disconnected')
     }
   }, [])
@@ -57,14 +57,13 @@ export function useGatewayAudit(limit = 50) {
 
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch(apiURL(`/api/v1/gateway/audit?limit=${limit}`))
-      if (res.ok) {
-        const data = await res.json()
-        setRows(data.rows ?? [])
-        setChainVerified(Boolean(data.chain_verified))
-      }
-    } catch {
-      // keep last known rows; status surfaced via the rules hook
+      const data = await fetchJSON<{ rows?: GatewayAuditRow[]; chain_verified?: boolean }>(
+        `/api/v1/gateway/audit?limit=${limit}`)
+      setRows(data?.rows ?? [])
+      setChainVerified(Boolean(data?.chain_verified))
+    } catch (err) {
+      // The last known rows stay; the rules hook shows the connection state.
+      logger.failure('read gateway audit log', err, 'warn')
     }
   }, [limit])
 
@@ -79,13 +78,11 @@ export function useEgressMode() {
 
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch(apiURL('/api/v1/gateway/egress-mode'))
-      if (res.ok) {
-        const data: GatewayEgressModeResponse = await res.json()
-        if (data.mode) setModeState(data.mode)
-        setStatus(data.status ?? 'connected')
-      }
-    } catch {
+      const data = await fetchJSON<GatewayEgressModeResponse>('/api/v1/gateway/egress-mode')
+      if (data?.mode) setModeState(data.mode)
+      setStatus(data?.status ?? 'connected')
+    } catch (err) {
+      logger.failure('read egress mode', err, 'warn')
       setStatus('unreachable')
     }
   }, [])
@@ -102,47 +99,29 @@ export function useEgressMode() {
 }
 
 export async function setEgressMode(mode: GatewayEgressMode): Promise<void> {
-  const res = await fetch(apiURL('/api/v1/gateway/egress-mode'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ mode })
-  })
-  if (!res.ok) {
-    const text = await res.text()
-    throw new Error(`failed to set egress mode: ${text}`)
-  }
+  await sendJSON('POST', '/api/v1/gateway/egress-mode', { mode })
 }
 
 export async function addGatewayRule(network: string, ttlSecs: number, reason: string): Promise<void> {
-  const res = await fetch(apiURL('/api/v1/gateway/rules'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ network, ttl_secs: ttlSecs, reason })
-  })
-  if (!res.ok) {
-    const text = await res.text()
-    throw new Error(`failed to add rule: ${text}`)
-  }
+  await sendJSON('POST', '/api/v1/gateway/rules', { network, ttl_secs: ttlSecs, reason })
 }
 
 export async function removeGatewayRule(id: string): Promise<void> {
-  const res = await fetch(apiURL(`/api/v1/gateway/rules/${encodeURIComponent(id)}`), { method: 'DELETE' })
-  if (!res.ok) {
-    const text = await res.text()
-    throw new Error(`failed to remove rule: ${text}`)
-  }
+  await sendJSON('DELETE', `/api/v1/gateway/rules/${encodeURIComponent(id)}`)
 }
 
 // ─── Hostname policy ──────────────────────────────────────────────────────────
 
 export type HostnameList = 'allow' | 'block'
 
+type HostnamePolicy = { allow?: string[]; block?: string[]; status?: string }
+
 export function useHostnamePolicy() {
   const [allow, setAllow] = useState<string[]>([])
   const [block, setBlock] = useState<string[]>([])
   const [status, setStatus] = useState<GatewayStatus['status']>('not_configured')
 
-  const apply = useCallback((data: { allow?: string[]; block?: string[]; status?: string }) => {
+  const apply = useCallback((data: HostnamePolicy) => {
     setAllow(data.allow ?? [])
     setBlock(data.block ?? [])
     setStatus((data.status as GatewayStatus['status']) ?? 'connected')
@@ -150,9 +129,9 @@ export function useHostnamePolicy() {
 
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch(apiURL('/api/v1/gateway/hostname-policy'))
-      if (res.ok) apply(await res.json())
-    } catch {
+      apply((await fetchJSON<HostnamePolicy>('/api/v1/gateway/hostname-policy')) ?? {})
+    } catch (err) {
+      logger.failure('read hostname policy', err, 'warn')
       setStatus('disconnected')
     }
   }, [apply])
@@ -170,15 +149,8 @@ export function useHostnamePolicy() {
   return { allow, block, status, add, remove }
 }
 
-async function editHostnameRule(method: 'POST' | 'DELETE', list: HostnameList, pattern: string) {
-  const res = await fetch(apiURL('/api/v1/gateway/hostname-policy'), {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ list, pattern })
-  })
-  if (!res.ok) {
-    const text = await res.text()
-    throw new Error(`failed to ${method === 'POST' ? 'add' : 'remove'} hostname pattern: ${text}`)
-  }
-  return res.json()
+async function editHostnameRule(
+  method: 'POST' | 'DELETE', list: HostnameList, pattern: string
+): Promise<HostnamePolicy> {
+  return (await sendJSON<HostnamePolicy>(method, '/api/v1/gateway/hostname-policy', { list, pattern })) ?? {}
 }

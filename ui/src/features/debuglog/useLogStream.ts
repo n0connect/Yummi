@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import type { LogEntry, LogLevel } from '../../entities/types'
 import { apiURL } from '../../shared/api/runtime'
+import { logger } from '../../shared/logging/logger'
 
 const MAX_ENTRIES = 500
 
@@ -29,8 +30,8 @@ export function useLogStream(): StreamedLogEntry[] {
             const next = [...prev, entry]
             return next.length > MAX_ENTRIES ? next.slice(next.length - MAX_ENTRIES) : next
           })
-        } catch {
-          // ignore malformed
+        } catch (err) {
+          logger.failure('read log entry', err, 'warn')
         }
       }
 

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchJSON } from '../../shared/api/http'
 import { t } from '../../shared/i18n/strings'
 import './AgentTerminalsPage.css'
+import { describeError } from '../../shared/errors/errors'
+import { logger } from '../../shared/logging/logger'
 
 // Watch-only view of the terminals the AGENT opened in the sandbox. The
 // operator cannot type into these — the page has no input element, and the
@@ -42,8 +44,9 @@ export function AgentTerminalsPage() {
         setTerminals(res.terminals)
         setError('')
         setSelected(cur => (cur && res.terminals.some(x => x.id === cur) ? cur : res.terminals[0]?.id ?? ''))
-      } catch {
-        if (alive) setError(t('agentTerm.loadError'))
+      } catch (err) {
+        logger.failure('load agent terminals', err, 'warn')
+        if (alive) setError(`${t('agentTerm.loadError')} ${describeError(err)}`)
       }
     }
     void load()
@@ -64,8 +67,9 @@ export function AgentTerminalsPage() {
       try {
         const res = await fetchJSON<TerminalOutput>(`/api/v1/agent-terminals/${encodeURIComponent(selected)}?lines=400`)
         if (alive) setOutput(res)
-      } catch {
-        if (alive) setError(t('agentTerm.loadError'))
+      } catch (err) {
+        logger.failure('load agent terminals', err, 'warn')
+        if (alive) setError(`${t('agentTerm.loadError')} ${describeError(err)}`)
       }
     }
     void read()
@@ -98,8 +102,9 @@ export function AgentTerminalsPage() {
       await fetchJSON(`/api/v1/agent-terminals/${encodeURIComponent(id)}`, { method: 'DELETE' })
       setTerminals(prev => prev.filter(x => x.id !== id))
       setSelected(cur => (cur === id ? '' : cur))
-    } catch {
-      setError(t('agentTerm.closeError'))
+    } catch (err) {
+      logger.failure('close agent terminal', err)
+      setError(`${t('agentTerm.closeError')} ${describeError(err)}`)
     }
   }, [confirmCloseId])
 

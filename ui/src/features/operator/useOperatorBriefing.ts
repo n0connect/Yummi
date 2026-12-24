@@ -1,6 +1,8 @@
 import { useCallback, useState } from 'react'
 import type { OperatorBriefing } from '../../entities/types'
 import { fetchJSON } from '../../shared/api/http'
+import { describeError } from '../../shared/errors/errors'
+import { logger } from '../../shared/logging/logger'
 
 export type BriefingState = {
   data: OperatorBriefing | null
@@ -37,7 +39,8 @@ export function useOperatorBriefing(): BriefingState {
       const result = await fetchJSON<OperatorBriefing>(`/api/v1/operator/briefing?${params.toString()}`)
       setData(result)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      logger.failure('load briefing', e)
+      setError(describeError(e))
       setData(null)
     } finally {
       setLoading(false)

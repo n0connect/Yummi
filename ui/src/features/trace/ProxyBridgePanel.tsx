@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ProxyStatus } from '../../entities/types'
 import { fetchJSON } from '../../shared/api/http'
 import { t } from '../../shared/i18n/strings'
+import { logger } from '../../shared/logging/logger'
 
 export function ProxyBridgePanel(): JSX.Element {
   const [status, setStatus] = useState<ProxyStatus | null>(null)
@@ -9,7 +10,10 @@ export function ProxyBridgePanel(): JSX.Element {
   useEffect(() => {
     fetchJSON<ProxyStatus>('/api/v1/proxy/status')
       .then(setStatus)
-      .catch(() => setStatus(null))
+      .catch(err => {
+        logger.failure('read proxy status', err, 'warn')
+        setStatus(null)
+      })
   }, [])
 
   if (!status) {

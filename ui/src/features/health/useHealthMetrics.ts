@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { apiURL } from '../../shared/api/runtime'
+import { fetchJSON } from '../../shared/api/http'
+import { logger } from '../../shared/logging/logger'
 
 export type MetricSample = {
   ts: number
@@ -27,12 +28,10 @@ export function useHealthMetrics(window: string = '5m'): HealthMetricsResponse |
 
     async function poll() {
       try {
-        const res = await fetch(apiURL(`/api/v1/system/health-metrics?window=${window}`))
-        if (res.ok && !cancelled) {
-          setData(await res.json())
-        }
-      } catch {
-        // network error — `data` already holds the last successful value
+        const metrics = await fetchJSON<HealthMetricsResponse>(`/api/v1/system/health-metrics?window=${window}`)
+        if (metrics && !cancelled) setData(metrics)
+      } catch (err) {
+        logger.failure('read health metrics', err, 'warn') // the last value stays
       }
     }
 

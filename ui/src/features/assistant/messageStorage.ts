@@ -1,6 +1,8 @@
 import type { ServerChatMessage } from '../../entities/types'
 import { sanitizeOperatorText } from '../../shared/lib/operatorText'
 import { t } from '../../shared/i18n/strings'
+import { readStored, writeStored } from '../../shared/lib/storage'
+import { logger } from '../../shared/logging/logger'
 import type { ApprovalMode } from './ContextBar'
 import type { Message } from './messageTypes'
 
@@ -45,12 +47,16 @@ export const freshWelcome = (): Message => ({
 // loadDefaultMessages restores the ad-hoc "default" bucket from sessionStorage.
 export function loadDefaultMessages(): Message[] {
   try {
-    const raw = sessionStorage.getItem(STORAGE_MSGS)
-    if (raw) return JSON.parse(raw) as Message[]
-  } catch {
-    /* corrupted — fall through */
+    const stored = JSON.parse(readStored(STORAGE_MSGS, () => sessionStorage) ?? 'null') as Message[] | null
+    if (stored) return stored
+  } catch (err) {
+    logger.failure('read ad-hoc chat', err, 'warn') // damaged: start a new one
   }
   return [freshWelcome()]
+}
+
+export function saveDefaultMessages(messages: Message[]): void {
+  writeStored(STORAGE_MSGS, JSON.stringify(messages), () => sessionStorage)
 }
 
 // rebuildMessages turns persisted server turns back into thread messages.
@@ -74,21 +80,11 @@ export function rebuildMessages(rows: ServerChatMessage[]): Message[] {
 }
 
 export function loadApprovalMode(): ApprovalMode {
-  try {
-    return localStorage.getItem(STORAGE_MODE) === 'auto'
-      ? 'auto'
-      : 'ask_permission'
-  } catch {
-    return 'ask_permission'
-  }
+  return readStored(STORAGE_MODE) === 'auto' ? 'auto' : 'ask_permission'
 }
 
 export function saveApprovalMode(mode: ApprovalMode): void {
-  try {
-    localStorage.setItem(STORAGE_MODE, mode)
-  } catch {
-    /* unavailable — UI cache only */
-  }
+  writeStored(STORAGE_MODE, mode)
 }
 
 // Terminal statuses where the task is no longer active.

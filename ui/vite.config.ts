@@ -25,6 +25,13 @@ function resolveLang(): 'en' | 'tr' | undefined {
 
 const activeLang = resolveLang()
 
+// Vite's own default target (chrome87/es2020/safari14/...) predates top-level
+// await, which @novnc/novnc's own source uses (a WebCodecs H264 support probe).
+// Yummi is a single-operator local tool served from its own bundled origin, so
+// there is no real audience running a browser this old. The bundle and the dev
+// server's prebuilt dependencies need the same target.
+const target = 'esnext'
+
 // `make dev-ui` runs this standalone against an already-running orchestrator
 // (docker-compose or `make dev-orchestrator`, both on :9080). Without this
 // proxy, relative /api and /ws calls hit the Vite dev server itself instead
@@ -35,16 +42,8 @@ export default defineConfig({
   define: activeLang ? {
     'import.meta.env.VITE_YUMMI_LANG': JSON.stringify(activeLang),
   } : {},
-  build: {
-    // Vite's own default target (chrome87/es2020/safari14/...) predates
-    // top-level await, which @novnc/novnc's own source uses (a WebCodecs
-    // H264 support probe) — not a deliberate legacy-browser commitment this
-    // project ever made, just the unconfigured default. Yummi is a
-    // single-operator local tool served from its own bundled origin, so
-    // there's no real audience running a browser this old; 'esnext' targets
-    // whatever the browser running the build's own toolchain supports.
-    target: 'esnext',
-  },
+  build: { target },
+  optimizeDeps: { esbuildOptions: { target } },
   server: {
     proxy: {
       '/api': { target: 'http://127.0.0.1:9080', changeOrigin: true },
