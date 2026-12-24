@@ -8,17 +8,9 @@
 //! on Linux. The trait layer has been removed — `NftablesController` is the
 //! single concrete implementation.
 
+mod mac;
 pub mod nftables;
-
-use thiserror::Error;
-
-#[derive(Error, Debug)]
-pub enum NetworkError {
-    #[error("nftables install failed: {0}")]
-    InstallFailed(String),
-    #[error("nftables cleanup failed: {0}")]
-    CleanupFailed(String),
-}
+mod ruleset;
 
 pub use nftables::NftablesController;
 

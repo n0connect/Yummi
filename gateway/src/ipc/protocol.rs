@@ -10,7 +10,14 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum IpcRequest {
     /// Check if a destination IP is in scope.
-    CheckScope { ip: String },
+    ///
+    /// `purpose` says what the target is needed for, e.g. the command about to
+    /// run. With it, an allowed check is recorded in the audit chain too.
+    CheckScope {
+        ip: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        purpose: Option<String>,
+    },
     /// Get gateway status.
     GetStatus,
     /// Health check.
@@ -64,6 +71,51 @@ pub enum IpcRequest {
     RemoveHostnameRule { list: String, pattern: String },
 }
 
+impl IpcRequest {
+    /// The operation as it is called in the log.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::CheckScope { .. } => "check_scope",
+            Self::GetStatus => "get_status",
+            Self::Ping => "ping",
+            Self::AddTemporaryRule { .. } => "add_temporary_rule",
+            Self::RemoveRule { .. } => "remove_rule",
+            Self::ListRules => "list_rules",
+            Self::GetAuditLog { .. } => "get_audit_log",
+            Self::AddManualRule { .. } => "add_manual_rule",
+            Self::GetFingerprintConfig => "get_fingerprint_config",
+            Self::SetEgressMode { .. } => "set_egress_mode",
+            Self::GetEgressMode => "get_egress_mode",
+            Self::CheckHostname { .. } => "check_hostname",
+            Self::GetHostnamePolicy => "get_hostname_policy",
+            Self::AddHostnameRule { .. } => "add_hostname_rule",
+            Self::RemoveHostnameRule { .. } => "remove_hostname_rule",
+        }
+    }
+
+    /// Whether the request changes state, and so needs an allowlisted peer. A
+    /// new request does not compile until it is put on one side.
+    pub fn is_write(&self) -> bool {
+        match self {
+            Self::AddTemporaryRule { .. }
+            | Self::RemoveRule { .. }
+            | Self::AddManualRule { .. }
+            | Self::SetEgressMode { .. }
+            | Self::AddHostnameRule { .. }
+            | Self::RemoveHostnameRule { .. } => true,
+            Self::CheckScope { .. }
+            | Self::GetStatus
+            | Self::Ping
+            | Self::ListRules
+            | Self::GetAuditLog { .. }
+            | Self::GetFingerprintConfig
+            | Self::GetEgressMode
+            | Self::CheckHostname { .. }
+            | Self::GetHostnamePolicy => false,
+        }
+    }
+}
+
 /// Response from gateway to orchestrator.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -89,8 +141,14 @@ pub enum IpcResponse {
     },
     /// Pong response to Ping.
     Pong,
-    /// Error response.
-    Error { message: String },
+    /// Error response. `code` is a registered identifier (see `crate::error`),
+    /// `message` what an operator may read; the technical detail is only in the
+    /// gateway's log.
+    Error {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+        message: String,
+    },
     /// Success response for rule operations.
     RuleAdded {
         /// Unique rule ID for removal
@@ -182,6 +240,7 @@ mod tests {
     fn test_request_serialization() {
         let req = IpcRequest::CheckScope {
             ip: "10.0.0.1".to_string(),
+            purpose: None,
         };
         let json = serde_json::to_string(&req).unwrap();
         assert!(json.contains("check_scope"));
@@ -189,7 +248,7 @@ mod tests {
 
         let parsed: IpcRequest = serde_json::from_str(&json).unwrap();
         match parsed {
-            IpcRequest::CheckScope { ip } => assert_eq!(ip, "10.0.0.1"),
+            IpcRequest::CheckScope { ip, .. } => assert_eq!(ip, "10.0.0.1"),
             _ => panic!("wrong variant"),
         }
     }

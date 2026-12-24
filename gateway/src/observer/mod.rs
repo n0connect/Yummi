@@ -11,14 +11,13 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use crate::audit::AuditLog;
+use crate::logging::{info, warn};
 use crate::policy::PolicyEngine;
 
 /// Observer receives packet metadata and records policy decisions.
 #[derive(Clone)]
 pub struct Observer {
-    #[allow(dead_code)]
     policy: PolicyEngine,
-    #[allow(dead_code)]
     audit: AuditLog,
 }
 
@@ -30,7 +29,7 @@ impl Observer {
     /// Main observation loop.
     /// Reads /proc/net/tcp+udp every 5 seconds.
     pub async fn run(self) {
-        tracing::info!("observer started (Level 0 — passive /proc/net monitor)");
+        info!("observer started (Level 0 — passive /proc/net monitor)");
         self.run_loop().await;
     }
 
@@ -56,18 +55,12 @@ impl Observer {
                 if let Ok(dst_ip) = IpAddr::from_str(dst_ip_str) {
                     let (decision, reason) = self.policy.evaluate(dst_ip);
                     if decision == crate::policy::Decision::Block {
-                        tracing::warn!(
+                        warn!(
                             src = %src, dst = %dst, proto = %proto, reason = %reason,
                             "observer: blocked-range connection detected"
                         );
-                        let now_ns = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|d| d.as_nanos() as i64)
-                            .unwrap_or(0);
-                        let _ = self.audit.record_decision(
-                            now_ns, None, dst_ip_str, dst_ip_str, None, None, proto, "block",
-                            reason,
-                        );
+                        self.audit
+                            .note_decision(dst_ip_str, dst_ip_str, proto, "block", reason);
                     }
                 }
             }

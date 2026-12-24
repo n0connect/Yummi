@@ -10,8 +10,9 @@
 //! The IPC server accepts scope-unlock requests from orchestrator that
 //! dynamically open temporary allow rules per-target.
 
-use anyhow::Result;
 use clap::Parser;
+use yummi_gateway::error::{ErrorCode, GatewayError, Result};
+use yummi_gateway::logging;
 
 #[derive(Parser)]
 #[command(
@@ -30,17 +31,18 @@ struct Cli {
 
 #[tokio::main]
 async fn main() {
-    if let Err(e) = run().await {
-        eprintln!("gateway fatal: {e:#}");
+    if let Err(err) = run().await {
+        // Before the configuration is read there is no sink yet; `init` leaves
+        // an existing one alone.
+        logging::init("info");
+        logging::failure("gateway", &err);
         std::process::exit(1);
     }
 }
 
 async fn run() -> Result<()> {
     #[cfg(not(target_os = "linux"))]
-    return Err(anyhow::anyhow!(
-        "gateway only runs on Linux (nftables + /proc required)"
-    ));
+    return Err(GatewayError::from(ErrorCode::UnsupportedPlatform));
 
     #[cfg(target_os = "linux")]
     run_linux().await
@@ -48,25 +50,20 @@ async fn run() -> Result<()> {
 
 #[cfg(target_os = "linux")]
 async fn run_linux() -> Result<()> {
-    use tracing::{error, info, warn};
     use yummi_gateway::audit::AuditLog;
     use yummi_gateway::config::GatewayConfig;
+    use yummi_gateway::error::Coded;
     use yummi_gateway::ipc::IpcServer;
+    use yummi_gateway::logging::{info, warn};
     use yummi_gateway::network::NftablesController;
     use yummi_gateway::observer::Observer;
+    use yummi_gateway::policy::rules::EgressMode;
     use yummi_gateway::policy::PolicyEngine;
     use yummi_gateway::watchdog::Watchdog;
 
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .json()
-        .init();
-
     let cli = Cli::parse();
     let cfg = GatewayConfig::load(&cli.config)?;
+    logging::init(&cfg.logging.level);
 
     info!(
         version = env!("CARGO_PKG_VERSION"),
@@ -116,20 +113,28 @@ async fn run_linux() -> Result<()> {
         interval.tick().await; // installation already established generation 1
         loop {
             interval.tick().await;
-            if let Err(e) = reconcile_policy
-                .apply_current_egress_mode(|mode| reconcile_controller.reconcile(mode))
+            let Err(err) =
+                reconcile_policy.enforce_current(|plan| reconcile_controller.apply(plan))
+            else {
+                continue;
+            };
+            logging::failure(
+                "reconcile",
+                &GatewayError::new(ErrorCode::ReconcileFailed, err),
+            );
+            let lockdown = EgressMode::BlockAll;
+            match reconcile_policy
+                .set_egress_mode_after(lockdown, |plan| reconcile_controller.apply(plan))
             {
-                error!(error = %e, "nftables reconciliation failed — entering fail-closed policy mode");
-                let block = yummi_gateway::policy::rules::EgressMode::BlockAll;
-                if let Err(lockdown_err) = reconcile_policy
-                    .set_egress_mode_after(block, || reconcile_controller.set_egress_mode(block))
-                {
-                    // Even when kernel repair is unavailable, stop authorizing
-                    // new work at the policy boundary and surface inconsistency.
-                    reconcile_policy.set_egress_mode(block);
-                    error!(error = %lockdown_err, "emergency nftables lockdown failed; enforcement status remains inconsistent");
-                } else {
-                    warn!("emergency nftables lockdown committed");
+                Ok(()) => warn!("emergency nftables lockdown committed"),
+                Err(err) => {
+                    // Even when the kernel cannot be repaired, the policy stops
+                    // authorizing new work, and the status shows the mismatch.
+                    reconcile_policy.set_egress_mode(lockdown);
+                    logging::failure(
+                        "emergency_lockdown",
+                        &GatewayError::new(ErrorCode::LockdownFailed, err),
+                    );
                 }
             }
         }
@@ -141,7 +146,9 @@ async fn run_linux() -> Result<()> {
 
     info!("gateway ready — sandbox traffic gated (Level 0 passive observation)");
 
-    tokio::signal::ctrl_c().await?;
+    tokio::signal::ctrl_c()
+        .await
+        .coded(ErrorCode::ShutdownSignal)?;
     info!("shutdown signal received");
 
     // Intentionally NOT removing nftables rules on shutdown (fail-closed).

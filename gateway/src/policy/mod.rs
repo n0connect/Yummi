@@ -4,15 +4,15 @@ pub mod hostname;
 pub mod rules;
 
 use std::net::IpAddr;
-use std::sync::Arc;
-use std::sync::RwLock;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use ipnet::IpNet;
 
 use self::hostname::{HostnameList, HostnamePolicy, HostnameVerdict};
 use self::rules::{EgressMode, PolicyRule, RuleAction, RuleSource};
+use crate::clock;
 use crate::config::ScopeConfig;
+use crate::logging::info;
 
 /// Policy decision for a traffic flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +32,17 @@ pub enum EgressVerdict {
     NeedsApproval,
 }
 
+impl EgressVerdict {
+    /// Wire string of the verdict.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            EgressVerdict::Allow => "allow",
+            EgressVerdict::Block => "block",
+            EgressVerdict::NeedsApproval => "needs_approval",
+        }
+    }
+}
+
 impl std::fmt::Display for Decision {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -41,10 +52,45 @@ impl std::fmt::Display for Decision {
     }
 }
 
+/// Everything the kernel has to enforce, taken from one consistent policy state.
+/// The packet filter is always rendered from a plan and holds no rules of its
+/// own, so there is a single source of truth for what the sandbox may reach.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnforcementPlan {
+    pub mode: EgressMode,
+    /// Networks opened at runtime, with their expiry (Unix seconds). The static
+    /// allow list is part of the gateway's configuration and not repeated here.
+    pub targets: Vec<(IpNet, i64)>,
+    /// `policy.default_allow` with no allow rule in force: every destination
+    /// that is not blocked counts as allowed.
+    pub default_open: bool,
+}
+
+impl EnforcementPlan {
+    /// No egress at all. What a gateway starts with and falls back to.
+    pub fn lockdown() -> Self {
+        Self {
+            mode: EgressMode::BlockAll,
+            targets: Vec::new(),
+            default_open: false,
+        }
+    }
+
+    /// Whether destinations without a rule of their own may be reached.
+    pub fn leaves_egress_open(&self) -> bool {
+        match self.mode {
+            EgressMode::BlockAll => false,
+            EgressMode::AllowAll => true,
+            EgressMode::BlockExceptRules | EgressMode::Ask => self.default_open,
+        }
+    }
+}
+
 /// Combined mutable policy state — both rule lists under a single lock.
 /// Holding a single `RwLock` eliminates the TOCTOU race that would exist if
 /// block_rules and allow_rules were locked separately: evaluation reads the
 /// complete consistent state in one atomic operation.
+#[derive(Clone)]
 struct PolicyState {
     allow_rules: Vec<PolicyRule>,
     block_rules: Vec<PolicyRule>,
@@ -78,6 +124,26 @@ impl std::fmt::Debug for PolicyState {
             .field("allow_rules", &self.allow_rules.len())
             .field("block_rules", &self.block_rules.len())
             .finish()
+    }
+}
+
+impl PolicyState {
+    fn plan(&self) -> EnforcementPlan {
+        let now = clock::unix_secs();
+        EnforcementPlan {
+            mode: self.egress_mode,
+            targets: self
+                .allow_rules
+                .iter()
+                .filter(|r| !r.is_expired(now))
+                .filter_map(|r| Some((r.network, r.expires_at?)))
+                .collect(),
+            default_open: self.default_allow && !self.has_active_allow(now),
+        }
+    }
+
+    fn has_active_allow(&self, now: i64) -> bool {
+        self.allow_rules.iter().any(|r| !r.is_expired(now))
     }
 }
 
@@ -156,67 +222,98 @@ impl PolicyEngine {
         }
     }
 
+    /// Patterns are edited one at a time, so they are valid behind a poisoned lock.
+    fn names(&self) -> RwLockReadGuard<'_, HostnamePolicy> {
+        self.hostname.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn names_mut(&self) -> RwLockWriteGuard<'_, HostnamePolicy> {
+        self.hostname
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Name-level verdict for a hostname (the IPC `check_hostname` entry point).
     /// Block wins; a non-empty allow-list is a whitelist; otherwise Neutral.
     /// IP literals are never name-policed (→ Neutral). See `hostname` module.
     pub fn check_hostname(&self, host: &str) -> HostnameVerdict {
-        self.hostname.read().unwrap().check(host)
+        self.names().check(host)
     }
 
     /// The current hostname allow/block patterns (config + runtime), for
     /// operator visibility.
     pub fn hostname_patterns(&self) -> (Vec<String>, Vec<String>) {
-        let h = self.hostname.read().unwrap();
+        let h = self.names();
         (h.allow_patterns(), h.block_patterns())
     }
 
     /// Add a hostname pattern to the allow or block list at runtime. Returns
     /// false on a malformed pattern. In-memory only (resets on restart).
     pub fn add_hostname_pattern(&self, list: HostnameList, pattern: &str) -> bool {
-        self.hostname.write().unwrap().add(list, pattern)
+        self.names_mut().add(list, pattern)
     }
 
     /// Remove a hostname pattern from the allow or block list. Returns true if
     /// one was removed.
     pub fn remove_hostname_pattern(&self, list: HostnameList, pattern: &str) -> bool {
-        self.hostname.write().unwrap().remove(list, pattern)
+        self.names_mut().remove(list, pattern)
     }
 
-    /// Current operator-set egress mode. Takes (and releases) a read-lock.
+    /// State is only ever replaced whole (see [`PolicyEngine::commit`]) or
+    /// changed by a single assignment, so it is valid behind a poisoned lock.
+    fn read(&self) -> RwLockReadGuard<'_, PolicyState> {
+        self.state.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn write(&self) -> RwLockWriteGuard<'_, PolicyState> {
+        self.state.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Change the policy and the kernel together. `apply` gets the plan of the
+    /// changed state; only when it succeeds is that state published. The write
+    /// lock is held throughout, so no reader sees a verdict the kernel has not
+    /// committed.
+    fn commit<T, E>(
+        &self,
+        change: impl FnOnce(&mut PolicyState) -> T,
+        apply: impl FnOnce(&EnforcementPlan) -> Result<(), E>,
+    ) -> Result<T, E> {
+        let mut state = self.write();
+        let mut next = state.clone();
+        let outcome = change(&mut next);
+        apply(&next.plan())?;
+        *state = next;
+        Ok(outcome)
+    }
+
+    /// Current operator-set egress mode.
     pub fn egress_mode(&self) -> EgressMode {
-        self.state.read().unwrap().egress_mode
+        self.read().egress_mode
     }
 
-    /// Set the operator-controlled egress mode. Takes a write-lock.
+    /// Set the egress mode of the policy alone, without touching the kernel.
     pub fn set_egress_mode(&self, mode: EgressMode) {
-        let mut state = self.state.write().unwrap();
-        state.egress_mode = mode;
-        tracing::info!(mode = %mode, "egress mode set");
+        self.write().egress_mode = mode;
+        info!(mode = %mode, "egress mode set");
     }
 
-    /// Hold the policy write lock while an external enforcement candidate is
-    /// applied, then publish the mode only after that apply succeeds. Readers
-    /// cannot observe a policy verdict that the kernel has not committed.
-    pub fn set_egress_mode_after<E, F>(&self, mode: EgressMode, apply: F) -> Result<(), E>
-    where
-        F: FnOnce() -> Result<(), E>,
-    {
-        let mut state = self.state.write().unwrap();
-        apply()?;
-        state.egress_mode = mode;
-        tracing::info!(mode = %mode, "egress mode committed after enforcement apply");
+    /// Set the egress mode once `apply` has enforced it.
+    pub fn set_egress_mode_after<E>(
+        &self,
+        mode: EgressMode,
+        apply: impl FnOnce(&EnforcementPlan) -> Result<(), E>,
+    ) -> Result<(), E> {
+        self.commit(|state| state.egress_mode = mode, apply)?;
+        info!(mode = %mode, "egress mode committed after enforcement apply");
         Ok(())
     }
 
-    /// Re-apply the currently committed mode while excluding concurrent mode
-    /// transitions. This is the reconciliation counterpart of
-    /// `set_egress_mode_after`.
-    pub fn apply_current_egress_mode<E, F>(&self, apply: F) -> Result<(), E>
-    where
-        F: FnOnce(EgressMode) -> Result<(), E>,
-    {
-        let state = self.state.write().unwrap();
-        apply(state.egress_mode)
+    /// Enforce the current policy again, for reconciliation.
+    pub fn enforce_current<E>(
+        &self,
+        apply: impl FnOnce(&EnforcementPlan) -> Result<(), E>,
+    ) -> Result<(), E> {
+        self.commit(|_| (), apply)
     }
 
     /// Egress-mode-aware destination check — the entry point the IPC
@@ -301,13 +398,10 @@ impl PolicyEngine {
             return (Decision::Block, "always_blocked_address_class");
         }
 
-        let now_unix = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs() as i64;
+        let now_unix = clock::unix_secs();
 
         // Single read-lock covers both lists — no TOCTOU window.
-        let state = self.state.read().unwrap();
+        let state = self.read();
 
         // Block list always wins — UNLESS a Manual allow rule carves out this
         // specific target. Found via live testing: an operator adding a scoped
@@ -341,8 +435,7 @@ impl PolicyEngine {
         }
 
         // If allow list is configured, restrict to it.
-        let has_allow_rules = !state.allow_rules.is_empty();
-        if has_allow_rules {
+        if state.has_active_allow(now_unix) {
             for rule in state.allow_rules.iter() {
                 if rule.is_expired(now_unix) {
                     continue;
@@ -372,65 +465,37 @@ impl PolicyEngine {
         matches!(self.evaluate(ip).0, Decision::Allow)
     }
 
-    /// Add a temporary allow rule with TTL (from IPC request).
-    /// Returns the rule ID and expiration timestamp.
-    pub fn add_temporary_allow(
+    /// Open `net` for `ttl_secs` once `apply` has enforced it. Returns the rule
+    /// ID and expiration timestamp.
+    pub fn add_allow_after<E>(
         &self,
-        net: IpNet,
-        ttl_secs: u64,
-        description: String,
-    ) -> (String, i64) {
-        self.add_allow_rule("temp", RuleSource::Agent, net, ttl_secs, description)
-    }
-
-    /// Add a manually-issued temporary allow rule (operator UI path).
-    /// Always tagged `source: Manual` — the caller cannot override this.
-    pub fn add_manual_allow(&self, net: IpNet, ttl_secs: u64, reason: String) -> (String, i64) {
-        self.add_allow_rule("manual", RuleSource::Manual, net, ttl_secs, reason)
-    }
-
-    /// Shared implementation behind add_temporary_allow/add_manual_allow —
-    /// the two differ only in rule-ID prefix and RuleSource tag.
-    fn add_allow_rule(
-        &self,
-        id_prefix: &str,
         source: RuleSource,
         net: IpNet,
         ttl_secs: u64,
         description: String,
-    ) -> (String, i64) {
-        let now_unix = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs() as i64;
-
-        let expires_at = now_unix + ttl_secs as i64;
-        let rule_id = format!("{}-{}-{}", id_prefix, now_unix, uuid::Uuid::new_v4());
-
+        apply: impl FnOnce(&EnforcementPlan) -> Result<(), E>,
+    ) -> Result<(String, i64), E> {
+        let now = clock::unix_secs();
+        let expires_at = now.saturating_add(i64::try_from(ttl_secs).unwrap_or(i64::MAX));
+        let id = format!("{}-{now}-{}", source.id_prefix(), uuid::Uuid::new_v4());
         let rule = PolicyRule {
-            id: rule_id.clone(),
+            id: id.clone(),
             action: RuleAction::Allow,
             network: net,
             description,
             expires_at: Some(expires_at),
             source,
         };
-
-        let mut state = self.state.write().unwrap();
-        state.allow_rules.push(rule);
-        tracing::info!(%net, rule_id, expires_at, source = id_prefix, "allow rule added");
-
-        (rule_id, expires_at)
+        self.commit(|state| state.allow_rules.push(rule), apply)?;
+        info!(%net, rule_id = id, expires_at, source = source.id_prefix(), "allow rule added");
+        Ok((id, expires_at))
     }
 
     /// Snapshot of all active (non-expired) allow and block rules, for the
     /// management UI / ListRules IPC request.
     pub fn list_rules(&self) -> Vec<PolicyRule> {
-        let now_unix = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs() as i64;
-        let state = self.state.read().unwrap();
+        let now_unix = clock::unix_secs();
+        let state = self.read();
         state
             .allow_rules
             .iter()
@@ -440,33 +505,41 @@ impl PolicyEngine {
             .collect()
     }
 
-    /// Remove a rule by ID. Returns the removed rule (its `network` is what
-    /// the caller needs to also revoke the corresponding kernel-level
-    /// nftables element — this engine has no nftables handle of its own).
-    pub fn remove_rule(&self, rule_id: &str) -> Option<PolicyRule> {
-        let mut state = self.state.write().unwrap();
-        if let Some(pos) = state.allow_rules.iter().position(|r| r.id == rule_id) {
-            let removed = state.allow_rules.remove(pos);
-            tracing::info!(rule_id, "rule removed");
-            return Some(removed);
+    /// Remove a runtime rule once `apply` has enforced its absence. Returns the
+    /// removed rule, or `None` when there is no such rule; rules from the
+    /// configuration cannot be removed at runtime.
+    pub fn remove_rule_after<E>(
+        &self,
+        rule_id: &str,
+        apply: impl FnOnce(&EnforcementPlan) -> Result<(), E>,
+    ) -> Result<Option<PolicyRule>, E> {
+        let removed = self.commit(
+            |state| {
+                let position = state
+                    .allow_rules
+                    .iter()
+                    .position(|r| r.id == rule_id && r.source != RuleSource::Config)?;
+                Some(state.allow_rules.remove(position))
+            },
+            apply,
+        )?;
+        if removed.is_some() {
+            info!(rule_id, "rule removed");
         }
-        None
+        Ok(removed)
     }
 
     /// Remove expired rules (called periodically by background task).
     pub fn cleanup_expired(&self) -> usize {
-        let now_unix = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs() as i64;
+        let now_unix = clock::unix_secs();
 
-        let mut state = self.state.write().unwrap();
+        let mut state = self.write();
         let before = state.allow_rules.len();
         state.allow_rules.retain(|rule| !rule.is_expired(now_unix));
         let removed = before - state.allow_rules.len();
 
         if removed > 0 {
-            tracing::info!(removed, "expired rules cleaned up");
+            info!(removed, "expired rules cleaned up");
         }
         removed
     }
@@ -475,6 +548,29 @@ impl PolicyEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::convert::Infallible;
+
+    /// The policy side of a rule change, with a kernel that accepts everything.
+    impl PolicyEngine {
+        fn add_temporary_allow(&self, net: IpNet, ttl: u64, why: String) -> (String, i64) {
+            let Ok(added) = self.add_allow_after(RuleSource::Agent, net, ttl, why, accept);
+            added
+        }
+
+        pub(crate) fn add_manual_allow(&self, net: IpNet, ttl: u64, why: String) -> (String, i64) {
+            let Ok(added) = self.add_allow_after(RuleSource::Manual, net, ttl, why, accept);
+            added
+        }
+
+        fn remove_rule(&self, rule_id: &str) -> Option<PolicyRule> {
+            let Ok(removed) = self.remove_rule_after(rule_id, accept);
+            removed
+        }
+    }
+
+    fn accept(_: &EnforcementPlan) -> Result<(), Infallible> {
+        Ok(())
+    }
     use crate::config::ScopeConfig;
 
     fn test_scope() -> ScopeConfig {
@@ -495,9 +591,76 @@ mod tests {
     fn test_failed_enforcement_candidate_does_not_publish_mode() {
         let engine = PolicyEngine::new(&test_scope());
         let result: Result<(), &'static str> =
-            engine.set_egress_mode_after(EgressMode::AllowAll, || Err("kernel rejected"));
+            engine.set_egress_mode_after(EgressMode::AllowAll, |_| Err("kernel rejected"));
         assert_eq!(result, Err("kernel rejected"));
         assert_eq!(engine.egress_mode(), EgressMode::BlockAll);
+    }
+
+    #[test]
+    fn test_rejected_rule_changes_leave_the_policy_untouched() {
+        let engine = PolicyEngine::new(&test_scope());
+        let net: IpNet = "203.0.113.7/32".parse().unwrap();
+        let (id, _) = engine.add_manual_allow(net, 60, "kept".into());
+        let before = engine.list_rules().len();
+
+        let other = "203.0.113.8/32".parse().unwrap();
+        let refused = |_: &EnforcementPlan| Err("kernel rejected");
+        assert!(engine
+            .add_allow_after(RuleSource::Agent, other, 60, "lost".into(), refused)
+            .is_err());
+        assert!(engine.remove_rule_after(&id, refused).is_err());
+        assert_eq!(engine.list_rules().len(), before);
+        assert!(engine.is_in_scope(net.addr()));
+        assert!(!engine.is_in_scope(other.addr()));
+    }
+
+    // Removing one of two rules for a network has to leave exactly the lifetime
+    // of the other one behind, in the kernel as in the policy.
+    #[test]
+    fn test_plan_follows_the_rules_that_are_left() {
+        let engine = PolicyEngine::new(&test_scope());
+        let net: IpNet = "203.0.113.7/32".parse().unwrap();
+        let (long, _) = engine.add_temporary_allow(net, 3600, "approved".into());
+        let (_, short_expiry) = engine.add_manual_allow(net, 60, "manual".into());
+
+        let mut enforced = Vec::new();
+        let removed = engine.remove_rule_after(&long, |plan| {
+            enforced = plan.targets.clone();
+            Ok::<(), Infallible>(())
+        });
+        assert!(matches!(removed, Ok(Some(_))));
+        assert_eq!(enforced, [(net, short_expiry)]);
+    }
+
+    #[test]
+    fn test_config_rules_cannot_be_removed_at_runtime() {
+        let engine = PolicyEngine::new(&test_scope());
+        assert!(engine.remove_rule("allow-0").is_none());
+        assert!(engine.list_rules().iter().any(|r| r.id == "allow-0"));
+    }
+
+    // `default_allow` opens the kernel only while no allow rule narrows it, the
+    // same condition evaluate() uses.
+    #[test]
+    fn test_default_open_ends_with_the_first_allow_rule() {
+        let engine = PolicyEngine::with_default_allow(&ScopeConfig::default(), true);
+        let plan = |engine: &PolicyEngine| engine.read().plan();
+        assert!(plan(&engine).default_open);
+
+        let net: IpNet = "203.0.113.7/32".parse().unwrap();
+        let (id, _) = engine.add_manual_allow(net, 60, "narrow".into());
+        assert!(!plan(&engine).default_open);
+        assert!(!engine.is_in_scope("198.51.100.1".parse().unwrap()));
+
+        engine.remove_rule(&id);
+        assert!(plan(&engine).default_open);
+        assert!(engine.is_in_scope("198.51.100.1".parse().unwrap()));
+        assert!(
+            !PolicyEngine::new(&ScopeConfig::default())
+                .read()
+                .plan()
+                .default_open
+        );
     }
 
     #[test]

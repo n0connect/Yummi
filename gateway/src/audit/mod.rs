@@ -4,10 +4,13 @@
 //! `prev_hash` of the preceding row. Running `verify_chain()` over the
 //! table detects any deletion, reordering, or field modification.
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
-use std::sync::{Arc, Mutex};
-use thiserror::Error;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use crate::clock;
+use crate::error::{Coded, ErrorCode, GatewayError, Result};
+use crate::logging;
 
 const SCHEMA: &str = include_str!("schema.sql");
 
@@ -15,16 +18,6 @@ const SCHEMA: &str = include_str!("schema.sql");
 const GENESIS_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 type AuditChainRow = (i64, i64, String, String, String, String, String, String);
-
-#[derive(Error, Debug)]
-pub enum AuditError {
-    #[error("database error: {0}")]
-    Database(#[from] rusqlite::Error),
-    #[error("lock poisoned")]
-    LockPoisoned,
-    #[error("hash chain broken at id {0}: expected {1}, got {2}")]
-    ChainBroken(i64, String, String),
-}
 
 /// Thread-safe audit log writer backed by SQLite (WAL mode) with a
 /// SHA256 hash chain for tamper evidence.
@@ -36,22 +29,64 @@ pub struct AuditLog {
 impl AuditLog {
     /// Open or create the audit database at the given path.
     /// Use ":memory:" for testing.
-    pub fn open(path: &str) -> Result<Self, AuditError> {
+    pub fn open(path: &str) -> Result<Self> {
         let conn = if path == ":memory:" {
-            Connection::open_in_memory()?
+            Connection::open_in_memory()
         } else {
             if let Some(parent) = std::path::Path::new(path).parent() {
-                let _ = std::fs::create_dir_all(parent);
+                std::fs::create_dir_all(parent).coded(ErrorCode::AuditOpen)?;
             }
-            Connection::open(path)?
-        };
+            Connection::open(path)
+        }
+        .coded(ErrorCode::AuditOpen)?;
 
-        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")?;
-        conn.execute_batch(SCHEMA)?;
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")
+            .coded(ErrorCode::AuditOpen)?;
+        conn.execute_batch(SCHEMA).coded(ErrorCode::AuditOpen)?;
 
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
+    }
+
+    /// SQLite rolls an interrupted statement back, so the connection behind a
+    /// poisoned lock is still consistent.
+    fn conn(&self) -> MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Record a decision now. An audit row that cannot be written is logged with
+    /// its code and never undoes the decision it describes.
+    pub fn note_decision(
+        &self,
+        src: &str,
+        dst: &str,
+        protocol: &str,
+        decision: &str,
+        reason: &str,
+    ) {
+        logging::if_failed(
+            "audit_decision",
+            self.record_decision(
+                clock::unix_nanos(),
+                None,
+                src,
+                dst,
+                None,
+                None,
+                protocol,
+                decision,
+                reason,
+            ),
+        );
+    }
+
+    /// Record a rule or mode change now; see [`AuditLog::note_decision`].
+    pub fn note_rule_event(&self, network: &str, event: &str, source_prefixed_reason: &str) {
+        logging::if_failed(
+            "audit_rule_event",
+            self.record_rule_event(clock::unix_nanos(), network, event, source_prefixed_reason),
+        );
     }
 
     /// Record a policy decision, computing and storing the SHA256 hash chain.
@@ -69,17 +104,21 @@ impl AuditLog {
         protocol: &str,
         decision: &str,
         reason: &str,
-    ) -> Result<(), AuditError> {
-        let conn = self.conn.lock().map_err(|_| AuditError::LockPoisoned)?;
+    ) -> Result<()> {
+        let conn = self.conn();
 
-        // Fetch the hash of the most recent row (or GENESIS_HASH if first row).
+        // The hash of the most recent row, or GENESIS_HASH for the first row. A
+        // failed read is an error: falling back to GENESIS_HASH there would
+        // append a row that breaks the chain.
         let prev_hash: String = conn
             .query_row(
                 "SELECT row_hash FROM decisions ORDER BY id DESC LIMIT 1",
                 [],
                 |row| row.get(0),
             )
-            .unwrap_or_else(|_| GENESIS_HASH.to_string());
+            .optional()
+            .coded(ErrorCode::AuditWrite)?
+            .unwrap_or_else(|| GENESIS_HASH.to_string());
 
         // Compute SHA256(timestamp || src_ip || dst_ip || decision || reason || prev_hash)
         let row_hash = compute_hash(timestamp_ns, src_ip, dst_ip, decision, reason, &prev_hash);
@@ -101,25 +140,28 @@ impl AuditLog {
                 row_hash,
                 prev_hash
             ],
-        )?;
+        )
+        .coded(ErrorCode::AuditWrite)?;
         Ok(())
     }
 
     /// Count total decisions (for status reporting).
-    pub fn decision_count(&self) -> Result<i64, AuditError> {
-        let conn = self.conn.lock().map_err(|_| AuditError::LockPoisoned)?;
-        let count: i64 = conn.query_row("SELECT COUNT(*) FROM decisions", [], |row| row.get(0))?;
-        Ok(count)
+    pub fn decision_count(&self) -> Result<i64> {
+        let conn = self.conn();
+        conn.query_row("SELECT COUNT(*) FROM decisions", [], |row| row.get(0))
+            .coded(ErrorCode::AuditRead)
     }
 
     /// Verify the entire hash chain. Returns Ok(n) where n is the number of
     /// verified rows, or `Err(ChainBroken)` on the first tampered entry.
-    pub fn verify_chain(&self) -> Result<usize, AuditError> {
-        let conn = self.conn.lock().map_err(|_| AuditError::LockPoisoned)?;
-        let mut stmt = conn.prepare(
-            "SELECT id, timestamp, src_ip, dst_ip, decision, reason, row_hash, prev_hash
+    pub fn verify_chain(&self) -> Result<usize> {
+        let conn = self.conn();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, timestamp, src_ip, dst_ip, decision, reason, row_hash, prev_hash
              FROM decisions ORDER BY id ASC",
-        )?;
+            )
+            .coded(ErrorCode::AuditRead)?;
 
         let rows: Vec<AuditChainRow> = stmt
             .query_map([], |row| {
@@ -133,21 +175,18 @@ impl AuditLog {
                     row.get(6)?,
                     row.get(7)?,
                 ))
-            })?
-            .collect::<Result<_, _>>()?;
+            })
+            .and_then(Iterator::collect)
+            .coded(ErrorCode::AuditRead)?;
 
         let mut expected_prev = GENESIS_HASH.to_string();
         for (id, ts, src_ip, dst_ip, decision, reason, row_hash, prev_hash) in &rows {
             if prev_hash != &expected_prev {
-                return Err(AuditError::ChainBroken(
-                    *id,
-                    expected_prev.clone(),
-                    prev_hash.clone(),
-                ));
+                return Err(chain_broken(*id, &expected_prev, prev_hash));
             }
             let computed = compute_hash(*ts, src_ip, dst_ip, decision, reason, prev_hash);
             if &computed != row_hash {
-                return Err(AuditError::ChainBroken(*id, computed, row_hash.clone()));
+                return Err(chain_broken(*id, &computed, row_hash));
             }
             expected_prev = row_hash.clone();
         }
@@ -155,10 +194,10 @@ impl AuditLog {
     }
 
     /// Flush pending writes (WAL checkpoint).
-    pub async fn flush(&self) -> Result<(), AuditError> {
-        let conn = self.conn.lock().map_err(|_| AuditError::LockPoisoned)?;
-        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
-        Ok(())
+    pub async fn flush(&self) -> Result<()> {
+        let conn = self.conn();
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .coded(ErrorCode::AuditWrite)
     }
 
     /// Record a rule lifecycle event (add/remove) into the same tamper-evident
@@ -172,7 +211,7 @@ impl AuditLog {
         network: &str,
         event: &str,
         source_prefixed_reason: &str,
-    ) -> Result<(), AuditError> {
+    ) -> Result<()> {
         self.record_decision(
             timestamp_ns,
             None,
@@ -195,13 +234,15 @@ impl AuditLog {
     /// parameter would go negative, and SQLite treats a negative LIMIT as
     /// unbounded — silently returning the entire audit table instead of a
     /// bounded page.
-    pub fn recent_rows(&self, limit: usize) -> Result<(Vec<AuditRow>, bool), AuditError> {
+    pub fn recent_rows(&self, limit: usize) -> Result<(Vec<AuditRow>, bool)> {
         let limit = limit.clamp(1, 1000);
-        let conn = self.conn.lock().map_err(|_| AuditError::LockPoisoned)?;
-        let mut stmt = conn.prepare(
-            "SELECT id, timestamp, src_ip, dst_ip, decision, reason
+        let conn = self.conn();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, timestamp, src_ip, dst_ip, decision, reason
              FROM decisions ORDER BY id DESC LIMIT ?1",
-        )?;
+            )
+            .coded(ErrorCode::AuditRead)?;
         let mut rows: Vec<AuditRow> = stmt
             .query_map([limit as i64], |row| {
                 Ok(AuditRow {
@@ -212,12 +253,15 @@ impl AuditLog {
                     decision: row.get(4)?,
                     reason: row.get(5)?,
                 })
-            })?
-            .collect::<Result<_, _>>()?;
+            })
+            .and_then(Iterator::collect)
+            .coded(ErrorCode::AuditRead)?;
         rows.reverse(); // oldest first
         drop(stmt);
         drop(conn);
-        let verified = self.verify_chain().is_ok();
+        let chain = self.verify_chain();
+        let verified = chain.is_ok();
+        logging::if_failed("verify_audit_chain", chain);
         Ok((rows, verified))
     }
 }
@@ -233,6 +277,13 @@ pub struct AuditRow {
     pub dst_ip: String,
     pub decision: String,
     pub reason: String,
+}
+
+fn chain_broken(id: i64, expected: &str, found: &str) -> GatewayError {
+    GatewayError::new(
+        ErrorCode::AuditChainBroken,
+        format!("row {id}: expected {expected}, found {found}"),
+    )
 }
 
 fn compute_hash(
@@ -338,7 +389,7 @@ mod tests {
         // Chain verification must detect the tamper
         assert!(matches!(
             audit.verify_chain(),
-            Err(AuditError::ChainBroken(..))
+            Err(e) if e.code() == ErrorCode::AuditChainBroken
         ));
     }
 

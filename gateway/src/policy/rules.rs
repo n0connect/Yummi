@@ -83,16 +83,45 @@ impl std::fmt::Display for EgressMode {
 
 /// Where a temporary rule originated — drives the audit trail and the
 /// management UI's "source" badge. Config = loaded from gateway's own YAML
-/// config at startup (PolicyEngine::new). Agent = added automatically by the
-/// executor on approved command execution (add_temporary_allow). Manual =
-/// added by an operator through the gateway management UI, independent of
-/// the approval flow (add_manual_allow).
+/// config at startup (PolicyEngine::new). Agent = opened when an operator
+/// approved the destination of a held execution. Manual = added by an operator
+/// through the gateway management UI, independent of the approval flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RuleSource {
     Config,
     Agent,
     Manual,
+}
+
+impl RuleSource {
+    /// Prefix of the IDs of rules from this source.
+    pub fn id_prefix(self) -> &'static str {
+        match self {
+            RuleSource::Config => "allow",
+            RuleSource::Agent => "temp",
+            RuleSource::Manual => "manual",
+        }
+    }
+
+    /// Lowercase wire string, matching the serde representation.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RuleSource::Config => "config",
+            RuleSource::Agent => "agent",
+            RuleSource::Manual => "manual",
+        }
+    }
+}
+
+impl RuleAction {
+    /// Lowercase wire string, matching the serde representation.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RuleAction::Allow => "allow",
+            RuleAction::Block => "block",
+        }
+    }
 }
 
 impl PolicyRule {

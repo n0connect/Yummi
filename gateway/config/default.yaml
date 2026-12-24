@@ -61,6 +61,11 @@ network:
   # sandbox container IP — only this source IP is subject to FORWARD filtering.
   # Other containers (orchestrator, gateway itself) are unaffected.
   sandbox_ip: "172.20.0.10"
+  # The only DNS servers the sandbox may query (UDP/53) without an approval in
+  # every mode but block_all. Keep in step with the sandbox's `dns:` entries in
+  # docker-compose.yml. A target's own DNS server is an ordinary destination and
+  # needs a rule or an approval.
+  dns_resolvers: ["1.1.1.1", "1.0.0.1"]
   # Fingerprint masking (both default OFF):
   #   ttl_normalize: rewrite the IP TTL of sandbox-originated forwarded packets
   #     to a fixed value, defeating simple OS fingerprinting (p0f, `nmap -O`).

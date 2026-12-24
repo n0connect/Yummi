@@ -2,16 +2,9 @@
 
 use ipnet::IpNet;
 use serde::Deserialize;
-use std::path::Path;
-use thiserror::Error;
+use std::net::{IpAddr, Ipv4Addr};
 
-#[derive(Error, Debug)]
-pub enum ConfigError {
-    #[error("failed to read config file: {0}")]
-    Read(#[from] std::io::Error),
-    #[error("failed to parse config: {0}")]
-    Parse(#[from] serde_yaml::Error),
-}
+use crate::error::{Coded, ErrorCode, Result};
 
 /// Top-level gateway configuration.
 #[derive(Debug, Clone, Deserialize)]
@@ -56,6 +49,11 @@ pub struct NetworkConfig {
     /// are unaffected. Leave empty to filter ALL forwarded traffic.
     #[serde(default)]
     pub sandbox_ip: String,
+    /// Resolvers the sandbox may reach over UDP/53 without an approval in every
+    /// mode but `block_all`. Has to match the sandbox's `dns:` entries in
+    /// docker-compose.yml. Any other DNS server is an ordinary destination.
+    #[serde(default = "default_dns_resolvers")]
+    pub dns_resolvers: Vec<IpAddr>,
     /// Normalize the IP TTL of all sandbox-originated forwarded packets to
     /// this value, defeating simple OS-fingerprinting (p0f, `nmap -O`) that
     /// relies on the real Linux default TTL. None = no normalization.
@@ -77,6 +75,7 @@ impl Default for NetworkConfig {
             nat_chain: default_nat_chain(),
             interface: String::new(),
             sandbox_ip: String::new(),
+            dns_resolvers: default_dns_resolvers(),
             ttl_normalize: None,
             mac_randomization: false,
         }
@@ -177,13 +176,20 @@ fn default_nat_chain() -> String {
     "yummi_nat".to_string()
 }
 
+/// Cloudflare, the resolver both the sandbox and the orchestrator use.
+fn default_dns_resolvers() -> Vec<IpAddr> {
+    vec![
+        IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)),
+        IpAddr::V4(Ipv4Addr::new(1, 0, 0, 1)),
+    ]
+}
+
 impl GatewayConfig {
     /// Load configuration from a YAML file.
     /// Returns defaults for missing fields.
-    pub fn load(path: &str) -> Result<Self, ConfigError> {
-        let contents = std::fs::read_to_string(Path::new(path))?;
-        let cfg: Self = serde_yaml::from_str(&contents)?;
-        Ok(cfg)
+    pub fn load(path: &str) -> Result<Self> {
+        let contents = std::fs::read_to_string(path).coded(ErrorCode::ConfigRead)?;
+        serde_yaml::from_str(&contents).coded(ErrorCode::ConfigParse)
     }
 
     /// Create a config suitable for testing.

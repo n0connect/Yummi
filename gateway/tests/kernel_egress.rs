@@ -7,7 +7,8 @@ use std::thread::sleep;
 use std::time::Duration;
 use yummi_gateway::config::GatewayConfig;
 use yummi_gateway::network::NftablesController;
-use yummi_gateway::policy::rules::EgressMode;
+use yummi_gateway::policy::rules::{EgressMode, RuleSource};
+use yummi_gateway::policy::PolicyEngine;
 
 fn run(args: &[&str]) {
     let out = Command::new(args[0]).args(&args[1..]).output().unwrap();
@@ -244,7 +245,27 @@ fn exercise(v6: bool) {
         }
         assert!(reachable, "unfiltered {ns} topology unavailable");
     }
+    // The DNS exception covers the configured resolver and no other host.
+    cfg.network.dns_resolvers = vec![peer.parse().unwrap()];
     let ctrl = NftablesController::new(&cfg);
+    let policy = PolicyEngine::new(&cfg.scope);
+    let set_mode = |mode| {
+        policy
+            .set_egress_mode_after(mode, |plan| ctrl.apply(plan))
+            .unwrap()
+    };
+    let permit = |net: &str, ttl_secs| {
+        policy
+            .add_allow_after(
+                RuleSource::Manual,
+                net.parse().unwrap(),
+                ttl_secs,
+                "kernel test".into(),
+                |plan| ctrl.apply(plan),
+            )
+            .unwrap()
+            .0
+    };
     ctrl.install_rules().unwrap();
     // Exceeds nft's default five-packet log burst. Any response is a leak.
     assert_eq!(
@@ -258,7 +279,7 @@ fn exercise(v6: bool) {
         2,
         "other container was filtered"
     );
-    ctrl.set_egress_mode(EgressMode::AllowAll).unwrap();
+    set_mode(EgressMode::AllowAll);
     assert_eq!(udp("sb", peer, 5353, 2), 2);
     assert_eq!(
         udp("sb", blocked, 5353, 8),
@@ -267,27 +288,27 @@ fn exercise(v6: bool) {
     );
     let mut stream = Stream::new(peer);
     assert!(stream.probe());
-    ctrl.set_egress_mode(EgressMode::BlockAll).unwrap();
+    set_mode(EgressMode::BlockAll);
     assert!(!stream.probe(), "block_all retained established TCP egress");
     assert_eq!(udp("sb", peer, 53, 2), 0, "DNS escaped lockdown");
-    ctrl.set_egress_mode(EgressMode::BlockExceptRules).unwrap();
+    set_mode(EgressMode::BlockExceptRules);
     assert_eq!(
         udp("sb", peer, 5353, 8),
         0,
         "rules_only permitted an unapproved target"
     );
-    let target = format!("{peer}/{prefix}").parse().unwrap();
-    ctrl.add_allowed_target(&target, 2).unwrap();
+    let target = format!("{peer}/{prefix}");
+    permit(&target, 2);
     assert_eq!(udp("sb", peer, 5353, 2), 2);
     let mut ttl_stream = Stream::new(peer);
     assert!(ttl_stream.probe());
-    ctrl.set_egress_mode(EgressMode::BlockAll).unwrap();
+    set_mode(EgressMode::BlockAll);
     assert_eq!(
         udp("sb", peer, 5353, 2),
         0,
         "active approval escaped hard lockdown"
     );
-    ctrl.set_egress_mode(EgressMode::Ask).unwrap();
+    set_mode(EgressMode::Ask);
     assert_eq!(
         udp("sb", peer, 5353, 2),
         2,
@@ -307,11 +328,22 @@ fn exercise(v6: bool) {
         0,
         "expired target remained reachable"
     );
-    ctrl.add_allowed_target(&target, 30).unwrap();
+    // A host inside an already permitted network: nft refuses overlapping
+    // intervals, so this pair used to end in an emergency lockdown.
+    let network = if v6 { "fd92::/64" } else { "10.92.0.0/24" };
+    let broad = permit(network, 30);
+    let narrow = permit(&target, 30);
+    policy.enforce_current(|plan| ctrl.apply(plan)).unwrap();
+    assert_eq!(udp("sb", peer, 5353, 2), 2, "overlapping permits failed");
+    policy
+        .remove_rule_after(&broad, |plan| ctrl.apply(plan))
+        .unwrap();
     assert_eq!(udp("sb", peer, 5353, 2), 2);
     let mut revoked_stream = Stream::new(peer);
     assert!(revoked_stream.probe());
-    ctrl.remove_allowed_target(&target).unwrap();
+    policy
+        .remove_rule_after(&narrow, |plan| ctrl.apply(plan))
+        .unwrap();
     assert!(
         !revoked_stream.probe(),
         "revoked approval retained established TCP"
