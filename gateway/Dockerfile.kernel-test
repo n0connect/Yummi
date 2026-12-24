@@ -2,7 +2,7 @@
 # docker run --rm --pull never --network none --privileged yummi/gateway-kernel-test:local
 # Privileged is needed for disposable ip-netns mounts; no host mounts, sockets,
 # ports or external networks are attached. Never run the binary on a live stack.
-FROM rust:1.86-slim-bookworm AS builder
+FROM rust:1.97-slim-bookworm AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libsqlite3-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 COPY gateway/Cargo.toml gateway/Cargo.lock ./

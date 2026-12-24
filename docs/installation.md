@@ -21,7 +21,7 @@ For native development and the broader Make targets:
 |---|---|
 | Go | All three `go.mod` files declare **1.27.5**. |
 | C compiler | Native orchestrator builds need SQLite cgo bindings. |
-| Rust/Cargo | Stable toolchain for the Edition 2021 gateway crate; the container builder uses Rust 1.86. |
+| Rust/Cargo | Stable toolchain for the Edition 2021 gateway crate; the crate needs Rust 1.89 or newer and the container builder uses Rust 1.97. |
 | Node.js/npm | Node 22.22.2 or newer, as in `ui/Dockerfile` and CI. |
 | Python 3 | Archived QC checks (`make _test-qc`). |
 | uv | Optional `brain/` installation and tests; see [brain README](../brain/README.md). |

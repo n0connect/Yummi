@@ -4,7 +4,7 @@
 # No host mounts, Docker socket, provider credentials or external network.
 # The operator test/gateway run UID0; installed MCP child is UID/GID1000,
 # with empty supplementary groups and zero effective/permitted/ambient caps.
-FROM rust:1.86-slim-bookworm AS gatewaybuild
+FROM rust:1.97-slim-bookworm AS gatewaybuild
 RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libsqlite3-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /gateway
 COPY gateway/Cargo.toml gateway/Cargo.lock ./
