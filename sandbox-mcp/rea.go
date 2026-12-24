@@ -2,12 +2,9 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os/exec"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -38,52 +35,13 @@ import (
 // sandbox-mcp process's lifetime (or until it stops responding, at which
 // point the next call respawns it).
 
-const reaHealthCheckBudget = 2 * time.Second
+var globalRea = &toolBridge{name: "yummi-sandbox-rea-bridge", prepare: prepareRea}
 
-type reaBridge struct {
-	mu     sync.Mutex
-	client *mcp.ClientSession
-	instr  string
-}
-
-var globalRea = &reaBridge{}
-
-// session returns a live ClientSession to `rea --mcp`, spawning it if this
-// is the first call or the previous child stopped responding.
-func (r *reaBridge) session(ctx context.Context) (*mcp.ClientSession, error) {
-	if err := requireSandboxRuntime(); err != nil {
-		return nil, err
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if r.client != nil {
-		healthCtx, cancel := context.WithTimeout(ctx, reaHealthCheckBudget)
-		_, err := r.client.ListTools(healthCtx, nil)
-		cancel()
-		if err == nil {
-			return r.client, nil
-		}
-		_ = r.client.Close()
-		r.client = nil
-	}
-
+func prepareRea(context.Context) (*exec.Cmd, error) {
 	if _, err := exec.LookPath("rea"); err != nil {
-		return nil, fmt.Errorf("sandbox REA (rea) missing: %w", err)
+		return nil, wrapFailure(codeToolMissing, err, "sandbox REA (rea) missing")
 	}
-	// Independent of ctx: this connection must outlive the single tool call
-	// that happens to trigger it — see burp_bridge.go's session() for the
-	// same reasoning.
-	client := mcp.NewClient(&mcp.Implementation{Name: "yummi-sandbox-rea-bridge", Version: "v1"}, nil)
-	session, err := client.Connect(context.Background(), &mcp.CommandTransport{Command: exec.Command("rea", "--mcp")}, nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to start rea --mcp: %w", err)
-	}
-	r.client = session
-	if init := session.InitializeResult(); init != nil {
-		r.instr = init.Instructions
-	}
-	return session, nil
+	return exec.Command("rea", "--mcp"), nil
 }
 
 // ── rea_list_tools ───────────────────────────────────────────────────────────
@@ -93,32 +51,22 @@ type reaListToolsArgs struct {
 }
 
 func reaListToolsHandler(ctx context.Context, _ *mcp.CallToolRequest, args reaListToolsArgs) (*mcp.CallToolResult, any, error) {
-	session, err := globalRea.session(ctx)
+	tools, guidance, err := globalRea.list(ctx)
 	if err != nil {
-		return errResult(err.Error())
-	}
-	result, err := session.ListTools(ctx, nil)
-	if err != nil {
-		return errResult(fmt.Sprintf("rea_list_tools failed: %v", err))
+		return failResult(err)
 	}
 	filter := strings.ToLower(strings.TrimSpace(args.NameFilter))
 	var sb strings.Builder
-	globalRea.mu.Lock()
-	instr := globalRea.instr
-	globalRea.mu.Unlock()
-	if instr != "" {
-		sb.WriteString(instr)
-		sb.WriteString("\n\n")
-	}
+	sb.WriteString(guidance)
 	matched := 0
-	for _, t := range result.Tools {
+	for _, t := range tools {
 		if filter != "" && !strings.Contains(strings.ToLower(t.Name), filter) {
 			continue
 		}
 		matched++
-		fmt.Fprintf(&sb, "- %s: %s\n", t.Name, t.Description)
+		writeTool(&sb, t)
 	}
-	fmt.Fprintf(&sb, "\n(%d of %d tools shown", matched, len(result.Tools))
+	fmt.Fprintf(&sb, "\n(%d of %d tools shown", matched, len(tools))
 	if filter != "" {
 		fmt.Fprintf(&sb, ", filtered by %q", args.NameFilter)
 	}
@@ -136,32 +84,9 @@ type reaCallToolArgs struct {
 func reaCallToolHandler(ctx context.Context, _ *mcp.CallToolRequest, args reaCallToolArgs) (*mcp.CallToolResult, any, error) {
 	name := strings.TrimSpace(args.ToolName)
 	if name == "" {
-		return errResult("tool_name is required (see rea_list_tools)")
+		return refuse("tool_name is required (see rea_list_tools)")
 	}
-	session, err := globalRea.session(ctx)
-	if err != nil {
-		return errResult(err.Error())
-	}
-	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args.Arguments})
-	if err != nil {
-		return errResult(fmt.Sprintf("rea tool %q failed: %v", name, err))
-	}
-	var sb strings.Builder
-	for _, c := range result.Content {
-		if tc, ok := c.(*mcp.TextContent); ok {
-			sb.WriteString(tc.Text)
-			sb.WriteString("\n")
-		}
-	}
-	if sb.Len() == 0 {
-		if b, mErr := json.Marshal(result); mErr == nil {
-			sb.Write(b)
-		}
-	}
-	if result.IsError {
-		return errResult(sb.String())
-	}
-	return textResult(sb.String())
+	return globalRea.call(ctx, name, args.Arguments)
 }
 
 func registerReaTools(server *mcp.Server) {

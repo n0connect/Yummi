@@ -42,22 +42,22 @@ type passiveReconResult struct {
 func passiveReconBatchHandler(ctx context.Context, _ *mcp.CallToolRequest, args passiveReconBatchArgs) (*mcp.CallToolResult, any, error) {
 	domain := strings.TrimSpace(args.Domain)
 	if domain == "" {
-		return errResult("domain is required")
+		return refuse("domain is required")
 	}
 	if err := rejectIfFlagLike("domain", domain); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	outputDir := strings.TrimSpace(args.OutputDir)
 	if outputDir == "" {
-		return errResult("output_dir is required")
+		return refuse("output_dir is required")
 	}
 	if !filepath.IsAbs(outputDir) {
-		return errResult(fmt.Sprintf("output_dir %q must be an absolute path", outputDir))
+		return refuse("output_dir %q must be an absolute path", outputDir)
 	}
 
 	runSet, err := resolvePassiveReconSources(args.Sources)
 	if err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 
 	results := make([]passiveReconResult, len(runSet))
@@ -92,13 +92,13 @@ func resolvePassiveReconSources(requested []string) ([]string, error) {
 			continue
 		}
 		if !knownSet[s] {
-			return nil, fmt.Errorf("unknown source %q — must be one of subfinder, amass, theharvester, gau", s)
+			return nil, newFailure(codeArgument, "unknown source %q — must be one of subfinder, amass, theharvester, gau", s)
 		}
 		seen[s] = true
 		runSet = append(runSet, s)
 	}
 	if len(runSet) == 0 {
-		return nil, fmt.Errorf("sources must name at least one known passive source")
+		return nil, newFailure(codeArgument, "sources must name at least one known passive source")
 	}
 	return runSet, nil
 }

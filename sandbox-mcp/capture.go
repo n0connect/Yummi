@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -54,13 +55,6 @@ func (b *cappedBuffer) String() string {
 	return b.buf.String()
 }
 
-// errResult builds an MCP tool-execution failure result (not a Go error —
-// a tool that ran and failed is a normal MCP result per spec, distinct from
-// a protocol-level error).
-func errResult(msg string) (*mcp.CallToolResult, any, error) {
-	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: msg}}}, nil, nil
-}
-
 // runCaptured execs program with argv directly — never a shell, so there is
 // no metacharacter injection surface. A non-zero exit or a launch failure
 // (binary not found) both become an MCP IsError result; the returned Go
@@ -82,7 +76,7 @@ func runCaptured(ctx context.Context, program string, args ...string) (*mcp.Call
 // server's concurrently-handled tool calls.
 func runCapturedEnv(ctx context.Context, extraEnv []string, program string, args ...string) (*mcp.CallToolResult, any, error) {
 	if err := requireSandboxRuntime(); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, execTimeout)
 	defer cancel()
@@ -105,9 +99,15 @@ func runCapturedEnv(ctx context.Context, extraEnv []string, program string, args
 		out += stderr.String()
 	}
 	if runErr != nil {
+		code := codeToolFailed
+		if errors.Is(runErr, exec.ErrNotFound) {
+			code = codeToolMissing
+		}
+		logFailure("program failed", wrapFailure(code, runErr, "%s", program), "output", out)
 		if out == "" {
 			out = runErr.Error()
 		}
+		// The program's own words, unchanged: they are what the agent acts on.
 		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: out}}}, nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: out}}}, nil, nil

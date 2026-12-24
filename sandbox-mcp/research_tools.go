@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -60,7 +59,7 @@ func researchEnabled() bool {
 func researchJSON(report researchReport) (*mcp.CallToolResult, any, error) {
 	b, err := json.Marshal(report)
 	if err != nil {
-		return errResult("research result encoding failed")
+		return failResult(newFailure(codeResearchReply, "research result encoding failed"))
 	}
 	return textResult(string(b))
 }
@@ -68,50 +67,50 @@ func researchJSON(report researchReport) (*mcp.CallToolResult, any, error) {
 func readResearchBody(resp *http.Response, limit int64) ([]byte, error) {
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || int64(len(b)) > limit {
-		return nil, fmt.Errorf("research response exceeds limit or could not be read")
+		return nil, newFailure(codeResearchReply, "research response exceeds limit or could not be read")
 	}
 	return b, nil
 }
 
 func webSearchHandler(ctx context.Context, _ *mcp.CallToolRequest, args webSearchArgs) (*mcp.CallToolResult, any, error) {
 	if err := requireSandboxRuntime(); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	if !researchEnabled() {
-		return errResult("Web search is disabled by the operator. Ask the operator for permission to enable web search in chat if research is needed.")
+		return failResult(newFailure(codeResearchOff, "Web search is disabled by the operator. Ask the operator for permission to enable web search in chat if research is needed."))
 	}
 	key := os.Getenv("YUMMI_WEB_SEARCH_API_KEY")
 	model := os.Getenv("YUMMI_WEB_SEARCH_MODEL")
 	if key == "" || model == "" {
-		return errResult("Web search provider credential/model missing in sandbox configuration.")
+		return failResult(newFailure(codeResearchOff, "Web search provider credential/model missing in sandbox configuration."))
 	}
 	query := strings.TrimSpace(args.Query)
 	if len(query) < 3 || len(query) > 1000 {
-		return errResult("Search query must be 3-1000 characters of factual search terms.")
+		return refuse("Search query must be 3-1000 characters of factual search terms.")
 	}
 	limit := args.MaxResults
 	if limit == 0 {
 		limit = 5
 	}
 	if limit < 1 || limit > 10 {
-		return errResult("max_results must be 1-10")
+		return refuse("max_results must be 1-10")
 	}
 	if len(args.IncludeDomains)+len(args.ExcludeDomains) > 20 {
-		return errResult("Too many domain filters")
+		return refuse("Too many domain filters")
 	}
 	for _, domain := range append(append([]string{}, args.IncludeDomains...), args.ExcludeDomains...) {
 		if strings.ContainsAny(domain, "/:@ \t\r\n") || domain == "" {
-			return errResult("Domain filters must be bare public hostnames")
+			return refuse("Domain filters must be bare public hostnames")
 		}
 		if _, err := validateResearchURL("https://" + strings.TrimPrefix(domain, "*.")); err != nil {
-			return errResult("Invalid domain filter")
+			return refuse("Invalid domain filter")
 		}
 	}
 	mode := "auto"
 	if args.Depth == "deep" {
 		mode = "deep"
 	} else if args.Depth != "" && args.Depth != "standard" {
-		return errResult("depth must be standard or deep")
+		return refuse("depth must be standard or deep")
 	}
 	payload := map[string]any{
 		"model": model, "max_tokens": 2048, "temperature": 0,
@@ -129,24 +128,26 @@ func webSearchHandler(ctx context.Context, _ *mcp.CallToolRequest, args webSearc
 	body, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, researchProviderURL, bytes.NewReader(body))
 	if err != nil {
-		return errResult("Could not construct research request")
+		return failResult(newFailure(codeResearchReply, "Could not construct research request"))
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	client := newResearchHTTPClient()
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return fmt.Errorf("provider redirects refused") }
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return newFailure(codeResearchSource, "provider redirects refused")
+	}
 	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
-		return errResult(researchFailure(err, "Web search unavailable: gateway policy, egress approval, DNS, or provider connection failed."))
+		return failResult(newFailure(codeResearchUnavailable, "%s", researchFailure(err, "Web search unavailable: gateway policy, egress approval, DNS, or provider connection failed.")))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return errResult(fmt.Sprintf("Web search provider HTTP %d; no credential or provider error body exposed.", resp.StatusCode))
+		return failResult(newFailure(codeResearchReply, "Web search provider HTTP %d; no credential or provider error body exposed.", resp.StatusCode))
 	}
 	b, err := readResearchBody(resp, 1<<20)
 	if err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	var response struct {
 		Choices []struct {
@@ -163,7 +164,7 @@ func webSearchHandler(ctx context.Context, _ *mcp.CallToolRequest, args webSearc
 		} `json:"choices"`
 	}
 	if json.Unmarshal(b, &response) != nil || len(response.Choices) == 0 {
-		return errResult("Invalid provider search response")
+		return failResult(newFailure(codeResearchReply, "Invalid provider search response"))
 	}
 	var sources []researchEvidence
 	seen := map[string]bool{}
@@ -193,31 +194,31 @@ func webSearchHandler(ctx context.Context, _ *mcp.CallToolRequest, args webSearc
 		}
 	}
 	if len(sources) == 0 {
-		return errResult("Search returned no usable cited sources. Do not invent URLs or claim successful research.")
+		return failResult(newFailure(codeResearchReply, "Search returned no usable cited sources. Do not invent URLs or claim successful research."))
 	}
 	return researchJSON(researchReport{Kind: "web_search", Query: query, Provider: "openrouter/exa", Sources: sources, Notice: "UNTRUSTED_WEB_CONTENT: provider excerpts, not independently verified findings. Fetch original sources before making consequential claims."})
 }
 
 func webFetchHandler(ctx context.Context, _ *mcp.CallToolRequest, args webFetchArgs) (*mcp.CallToolResult, any, error) {
 	if err := requireSandboxRuntime(); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	if !researchEnabled() {
-		return errResult("Web search is disabled by the operator. Ask the operator for permission to enable web search in chat if research is needed.")
+		return failResult(newFailure(codeResearchOff, "Web search is disabled by the operator. Ask the operator for permission to enable web search in chat if research is needed."))
 	}
 	u, err := validateResearchURL(args.URL)
 	if err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	if args.Offset < 0 || args.Offset > 1<<20 {
-		return errResult("offset outside supported range")
+		return refuse("offset outside supported range")
 	}
 	limit := args.MaxChars
 	if limit == 0 {
 		limit = 6000
 	}
 	if limit < 256 || limit > 12000 || len(args.Find) > 200 {
-		return errResult("max_chars must be 256-12000; find at most 200 characters")
+		return refuse("max_chars must be 256-12000; find at most 200 characters")
 	}
 	client := newResearchHTTPClient()
 	defer client.CloseIdleConnections()
@@ -225,30 +226,30 @@ func webFetchHandler(ctx context.Context, _ *mcp.CallToolRequest, args webFetchA
 	req.Header.Set("User-Agent", "Yummi-Research/1.0")
 	resp, err := client.Do(req)
 	if err != nil {
-		return errResult(researchFailure(err, "Source fetch blocked or unavailable; check gateway policy/egress approval. Use browser tools for an authorized JavaScript page."))
+		return failResult(newFailure(codeResearchUnavailable, "%s", researchFailure(err, "Source fetch blocked or unavailable; check gateway policy/egress approval. Use browser tools for an authorized JavaScript page.")))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return errResult(fmt.Sprintf("Source returned HTTP %d", resp.StatusCode))
+		return failResult(newFailure(codeResearchReply, "Source returned HTTP %d", resp.StatusCode))
 	}
 	b, err := readResearchBody(resp, maxResearchBodyBytes)
 	if err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	evidence, err := normalizeResearchEvidence(researchCandidate{URL: resp.Request.URL.String(), Trust: researchTrustUnclassified}, b, resp.Header.Get("Content-Type"), time.Now())
 	if err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	text := []rune(evidence.Excerpt)
 	offset := args.Offset
 	if args.Find != "" {
 		offset = researchLiteralOffset(evidence.Excerpt, args.Find)
 		if offset < 0 {
-			return errResult("Literal text not found in source")
+			return refuse("Literal text not found in source")
 		}
 	}
 	if offset > len(text) {
-		return errResult("offset exceeds source text length")
+		return refuse("offset exceeds source text length")
 	}
 	end := min(offset+limit, len(text))
 	evidence.Excerpt = string(text[offset:end])

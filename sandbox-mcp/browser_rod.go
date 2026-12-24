@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/go-rod/rod"
-	"github.com/go-rod/rod/lib/input"
 	"github.com/go-rod/rod/lib/launcher"
 	"github.com/go-rod/rod/lib/proto"
 	"github.com/go-rod/stealth"
@@ -57,7 +56,7 @@ func (d *RodDriver) ensureBrowser(ctx context.Context, reqHeadless *bool) error 
 	}
 	if d.browser != nil {
 		if reqHeadless != nil && *reqHeadless != d.headless {
-			return fmt.Errorf("browser mode is already active; call browser_session reset before changing headless mode")
+			return newFailure(codeBrowserStart, "browser mode is already active; call browser_session reset before changing headless mode")
 		}
 		// Ping browser to ensure connection is still alive (bounded 1s timeout)
 		if _, err := d.browser.Context(ctx).Timeout(1 * time.Second).Version(); err == nil {
@@ -79,7 +78,7 @@ func (d *RodDriver) ensureBrowser(ctx context.Context, reqHeadless *bool) error 
 	// Find Chromium binary in container
 	binPath := "/usr/bin/chromium"
 	if _, err := os.Stat(binPath); err != nil {
-		return fmt.Errorf("sandbox Chromium missing: %w", err)
+		return wrapFailure(codeBrowserStart, err, "sandbox Chromium missing")
 	}
 
 	userDataDir := os.Getenv("CHROMIUM_USER_DATA_DIR")
@@ -91,14 +90,14 @@ func (d *RodDriver) ensureBrowser(ctx context.Context, reqHeadless *bool) error 
 		}
 	}
 	if !filepath.IsAbs(userDataDir) || !hasPathPrefix(filepath.Clean(userDataDir), "/home/pentester") {
-		return fmt.Errorf("browser profile must remain under sandbox home")
+		return newFailure(codeBrowserStart, "browser profile must remain under sandbox home")
 	}
 	if err := os.MkdirAll(userDataDir, 0755); err != nil {
-		return fmt.Errorf("sandbox browser profile unavailable: %w", err)
+		return wrapFailure(codeBrowserStart, err, "sandbox browser profile unavailable")
 	}
 	cleanProfile, reason := confineDir(userDataDir)
 	if reason != "" {
-		return fmt.Errorf("sandbox browser profile: %s", reason)
+		return newFailure(codeBrowserStart, "sandbox browser profile: %s", reason)
 	}
 	userDataDir = cleanProfile
 	// Chrome's documented Local State preferences keep DNS in the sandbox
@@ -115,7 +114,7 @@ func (d *RodDriver) ensureBrowser(ctx context.Context, reqHeadless *bool) error 
 	state["async_dns"] = map[string]any{"enabled": true}
 	stateBytes, _ := json.Marshal(state)
 	if _, reason := writeConfinedFile(statePath, stateBytes); reason != "" {
-		return fmt.Errorf("sandbox browser DNS profile: %s", reason)
+		return newFailure(codeBrowserStart, "sandbox browser DNS profile: %s", reason)
 	}
 	_ = os.Remove(filepath.Join(userDataDir, "SingletonLock"))
 	_ = os.Remove(filepath.Join(userDataDir, "SingletonSocket"))
@@ -128,7 +127,7 @@ func (d *RodDriver) ensureBrowser(ctx context.Context, reqHeadless *bool) error 
 
 	proxy, err := newBrowserProxy()
 	if err != nil {
-		return fmt.Errorf("sandbox browser connection guard: %w", err)
+		return wrapFailure(codeBrowserStart, err, "sandbox browser connection guard")
 	}
 	connected := false
 	defer func() {
@@ -170,16 +169,16 @@ func (d *RodDriver) ensureBrowser(ctx context.Context, reqHeadless *bool) error 
 		wsURL, err = l.Launch()
 		forceHeadless = true
 		if err != nil {
-			return fmt.Errorf("failed to launch chromium: %w", err)
+			return wrapFailure(codeBrowserStart, err, "failed to launch chromium")
 		}
 	} else if err != nil {
-		return fmt.Errorf("failed to launch chromium: %w", err)
+		return wrapFailure(codeBrowserStart, err, "failed to launch chromium")
 	}
 
 	d.launcherURL = wsURL
 	browser := rod.New().ControlURL(wsURL)
 	if err := browser.Connect(); err != nil {
-		return fmt.Errorf("failed to connect to chromium: %w", err)
+		return wrapFailure(codeBrowserStart, err, "failed to connect to chromium")
 	}
 
 	d.browser = browser
@@ -211,7 +210,7 @@ func (d *RodDriver) ensureBrowser(ctx context.Context, reqHeadless *bool) error 
 	}); err != nil {
 		_ = browser.Close()
 		d.browser = nil
-		return fmt.Errorf("browser request policy setup failed: %w", err)
+		return wrapFailure(codeBrowserStart, err, "browser request policy setup failed")
 	}
 	d.requestRouter = router
 	go router.Run()
@@ -229,11 +228,11 @@ func (d *RodDriver) activeBrowserLocked() (*rod.Browser, error) {
 		return b, nil
 	}
 	if len(d.contexts) >= 16 {
-		return nil, fmt.Errorf("browser session limit reached; reset unused sessions")
+		return nil, newFailure(codeBrowserSession, "browser session limit reached; reset unused sessions")
 	}
 	b, err := d.browser.Incognito()
 	if err != nil {
-		return nil, fmt.Errorf("isolated browser session failed: %w", err)
+		return nil, wrapFailure(codeBrowserSession, err, "isolated browser session failed")
 	}
 	d.contexts[label] = b
 	return b, nil
@@ -452,7 +451,7 @@ func (d *RodDriver) getActivePageLocked(ctx context.Context) (*rod.Page, error) 
 	if err != nil {
 		page, err = activeBrowser.Page(proto.TargetCreateTarget{URL: ""})
 		if err != nil {
-			return nil, fmt.Errorf("failed to create page: %w", err)
+			return nil, wrapFailure(codeBrowserSession, err, "failed to create page")
 		}
 	}
 	d.activePage = page
@@ -473,7 +472,7 @@ func (d *RodDriver) Open(ctx context.Context, p OpenParams) (*PageInfo, error) {
 		label = "default"
 	}
 	if !sessIDPattern.MatchString(label) {
-		return nil, fmt.Errorf("session label must be 1-40 letters, digits, underscores or hyphens")
+		return nil, newFailure(codeBrowserSession, "session label must be 1-40 letters, digits, underscores or hyphens")
 	}
 	d.activeSession = label
 	activeBrowser, err := d.activeBrowserLocked()
@@ -485,7 +484,7 @@ func (d *RodDriver) Open(ctx context.Context, p OpenParams) (*PageInfo, error) {
 	if err != nil {
 		page, err = activeBrowser.Page(proto.TargetCreateTarget{URL: ""})
 		if err != nil {
-			return nil, fmt.Errorf("failed to create page: %w", err)
+			return nil, wrapFailure(codeBrowserSession, err, "failed to create page")
 		}
 	}
 
@@ -506,11 +505,15 @@ func (d *RodDriver) Open(ctx context.Context, p OpenParams) (*PageInfo, error) {
 
 	// Ensure automatic download directory is set up
 	downloadDir := "/home/pentester/work/downloads"
-	_ = os.MkdirAll(downloadDir, 0o777)
-	_ = proto.BrowserSetDownloadBehavior{
+	if err := os.MkdirAll(downloadDir, 0o755); err != nil {
+		logFailure("downloads are off for this page", wrapFailure(codeFileRefused, err, "create download directory"))
+	}
+	if err := (proto.BrowserSetDownloadBehavior{
 		Behavior:     proto.BrowserSetDownloadBehaviorBehaviorAllow,
 		DownloadPath: downloadDir,
-	}.Call(d.browser)
+	}).Call(d.browser); err != nil {
+		logFailure("downloads are off for this page", wrapFailure(codeBrowserSession, err, "set download directory"))
+	}
 
 	d.hookPageEvents(page, label)
 
@@ -520,7 +523,10 @@ func (d *RodDriver) Open(ctx context.Context, p OpenParams) (*PageInfo, error) {
 		for k, v := range p.Headers {
 			hdrMap[k] = gson.New(v)
 		}
-		_ = proto.NetworkSetExtraHTTPHeaders{Headers: hdrMap}.Call(page)
+		if err := (proto.NetworkSetExtraHTTPHeaders{Headers: hdrMap}).Call(page); err != nil {
+			// Going on would send the request without e.g. its Authorization.
+			return nil, wrapFailure(codeBrowserNavigate, err, "set request headers")
+		}
 	}
 
 	var httpStatus atomic.Int64
@@ -545,7 +551,7 @@ func (d *RodDriver) Open(ctx context.Context, p OpenParams) (*PageInfo, error) {
 			[]proto.NetworkResourceType{proto.NetworkResourceTypeWebSocket, proto.NetworkResourceTypeEventSource})
 	}
 	if err := page.Context(ctx).Navigate(p.URL); err != nil {
-		return nil, fmt.Errorf("navigate to %s: %w", p.URL, err)
+		return nil, wrapFailure(codeBrowserNavigate, err, "navigate to %s", p.URL)
 	}
 
 	var waitErr error
@@ -559,7 +565,7 @@ func (d *RodDriver) Open(ctx context.Context, p OpenParams) (*PageInfo, error) {
 		waitErr = page.Context(ctx).WaitLoad()
 	}
 	if waitErr != nil {
-		return nil, fmt.Errorf("wait for page: %w", waitErr)
+		return nil, wrapFailure(codeBrowserNavigate, waitErr, "wait for page")
 	}
 	// Keep navigation, settling, and snapshot atomic with respect to other tools.
 	waitMs := min(max(p.WaitMs, 0), 10000)
@@ -569,7 +575,7 @@ func (d *RodDriver) Open(ctx context.Context, p OpenParams) (*PageInfo, error) {
 		select {
 		case <-timer.C:
 		case <-ctx.Done():
-			return nil, fmt.Errorf("wait for page settling: %w", ctx.Err())
+			return nil, wrapFailure(codeBrowserNavigate, ctx.Err(), "wait for page settling")
 		}
 	}
 
@@ -583,7 +589,7 @@ func (d *RodDriver) Open(ctx context.Context, p OpenParams) (*PageInfo, error) {
 
 	snap, err := d.generateSnapshotLocked(ctx, true, true, 4, "")
 	if err != nil {
-		return nil, fmt.Errorf("initial snapshot: %w", err)
+		return nil, wrapFailure(codeBrowserNavigate, err, "initial snapshot")
 	}
 
 	return &PageInfo{
@@ -753,7 +759,7 @@ func (d *RodDriver) generateSnapshotLocked(ctx context.Context, interactiveOnly,
 
 	val, err := page.Eval(extractJS, selector, interactiveOnly)
 	if err != nil {
-		return nil, fmt.Errorf("eval snapshot extractor: %w", err)
+		return nil, wrapFailure(codeBrowserCapture, err, "eval snapshot extractor")
 	}
 
 	var rawItems []struct {
@@ -956,7 +962,7 @@ func (d *RodDriver) resolveElement(ctx context.Context, ref, selector string) (*
 		}
 	}
 
-	return nil, fmt.Errorf("element %q not found or reference is stale; please run browser_snapshot to refresh refs", ref)
+	return nil, newFailure(codeBrowserElement, "element %q not found or reference is stale; please run browser_snapshot to refresh refs", ref)
 }
 
 // Status observations are bounded and exclude hidden, empty, and disabled live regions.
@@ -1014,7 +1020,7 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 		_ = el.Timeout(2 * time.Second).ScrollIntoView()
 		if err := el.Timeout(2*time.Second).Click(proto.InputMouseButtonLeft, 1); err != nil {
 			if _, evalErr := el.Timeout(2 * time.Second).Eval(`() => this.click()`); evalErr != nil {
-				return nil, fmt.Errorf("click failed: %w", err)
+				return nil, wrapFailure(codeBrowserAction, err, "click failed")
 			}
 		}
 		res.Message = "clicked " + res.Target
@@ -1067,7 +1073,7 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 		}
 		_ = el.Timeout(2 * time.Second).ScrollIntoView()
 		if err := el.Timeout(2*time.Second).Click(proto.InputMouseButtonLeft, 2); err != nil {
-			return nil, fmt.Errorf("double click failed: %w", err)
+			return nil, wrapFailure(codeBrowserAction, err, "double click failed")
 		}
 		res.Message = "double clicked " + res.Target
 
@@ -1078,7 +1084,7 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 		}
 		_ = el.Timeout(2 * time.Second).ScrollIntoView()
 		if err := el.Timeout(2*time.Second).Click(proto.InputMouseButtonRight, 1); err != nil {
-			return nil, fmt.Errorf("right click failed: %w", err)
+			return nil, wrapFailure(codeBrowserAction, err, "right click failed")
 		}
 		res.Message = "right-clicked " + res.Target
 
@@ -1116,16 +1122,16 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 
 	case "click_at", "mouse_click":
 		if err := page.Mouse.MoveTo(proto.Point{X: p.X, Y: p.Y}); err != nil {
-			return nil, fmt.Errorf("move to (%v, %v): %w", p.X, p.Y, err)
+			return nil, wrapFailure(codeBrowserAction, err, "move to (%v, %v)", p.X, p.Y)
 		}
 		if err := page.Mouse.Click(proto.InputMouseButtonLeft, 1); err != nil {
-			return nil, fmt.Errorf("click at (%v, %v): %w", p.X, p.Y, err)
+			return nil, wrapFailure(codeBrowserAction, err, "click at (%v, %v)", p.X, p.Y)
 		}
 		res.Message = fmt.Sprintf("clicked at viewport coordinate (%.1f, %.1f)", p.X, p.Y)
 
 	case "move_to":
 		if err := page.Mouse.MoveTo(proto.Point{X: p.X, Y: p.Y}); err != nil {
-			return nil, fmt.Errorf("move to (%v, %v): %w", p.X, p.Y, err)
+			return nil, wrapFailure(codeBrowserAction, err, "move to (%v, %v)", p.X, p.Y)
 		}
 		res.Message = fmt.Sprintf("moved mouse pointer to (%.1f, %.1f)", p.X, p.Y)
 
@@ -1135,7 +1141,7 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 		if p.Ref != "" || p.Selector != "" {
 			srcEl, err := d.resolveElement(ctx, p.Ref, p.Selector)
 			if err != nil {
-				return nil, fmt.Errorf("drag source: %w", err)
+				return nil, wrapFailure(codeBrowserAction, err, "drag source")
 			}
 			_ = srcEl.ScrollIntoView()
 			if shape, err := srcEl.Shape(); err == nil && shape != nil {
@@ -1148,7 +1154,7 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 		if p.ToRef != "" {
 			dstEl, err := d.resolveElement(ctx, p.ToRef, "")
 			if err != nil {
-				return nil, fmt.Errorf("drag destination: %w", err)
+				return nil, wrapFailure(codeBrowserAction, err, "drag destination")
 			}
 			_ = dstEl.ScrollIntoView()
 			if shape, err := dstEl.Shape(); err == nil && shape != nil {
@@ -1158,10 +1164,9 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 				}
 			}
 		}
-		_ = page.Mouse.MoveTo(proto.Point{X: startX, Y: startY})
-		_ = page.Mouse.Down(proto.InputMouseButtonLeft, 1)
-		_ = page.Mouse.MoveLinear(proto.Point{X: endX, Y: endY}, 10)
-		_ = page.Mouse.Up(proto.InputMouseButtonLeft, 1)
+		if err := dragMouse(page, proto.Point{X: startX, Y: startY}, proto.Point{X: endX, Y: endY}); err != nil {
+			return nil, err
+		}
 		res.Message = fmt.Sprintf("dragged from (%.1f, %.1f) to (%.1f, %.1f)", startX, startY, endX, endY)
 
 	case "set_viewport":
@@ -1181,7 +1186,7 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 			Mobile:            isMobile,
 		}
 		if err := override.Call(page); err != nil {
-			return nil, fmt.Errorf("set_viewport (%dx%d): %w", w, h, err)
+			return nil, wrapFailure(codeBrowserAction, err, "set_viewport (%dx%d)", w, h)
 		}
 		res.Message = fmt.Sprintf("viewport set to %dx%d (mobile=%v)", w, h, isMobile)
 
@@ -1195,19 +1200,16 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 		}`)
 		if err == nil && val != nil && val.Value.Str() != "" {
 			res.Message = val.Value.Str()
-		} else if out, execErr := os.ReadFile("/tmp/yummi_clipboard.txt"); execErr == nil {
+		} else if out, execErr := os.ReadFile(clipboardFile); execErr == nil {
 			res.Message = string(out)
 		} else {
 			res.Message = ""
 		}
 
 	case "clipboard_write":
-		_, _ = page.Timeout(1*time.Second).Eval(`(text) => {
-			try {
-				return navigator.clipboard.writeText(text);
-			} catch(e) {}
-		}`, p.Value)
-		_ = os.WriteFile("/tmp/yummi_clipboard.txt", []byte(p.Value), 0o644)
+		if err := writeClipboard(page, p.Value); err != nil {
+			return nil, err
+		}
 		res.Message = fmt.Sprintf("copied %q to clipboard", p.Value)
 
 	case "fill":
@@ -1228,7 +1230,7 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 			// Fallback: clear and type
 			_, _ = el.Timeout(1 * time.Second).Eval(`() => { this.value = ''; }`)
 			if typeErr := el.Timeout(3 * time.Second).Input(p.Value); typeErr != nil {
-				return nil, fmt.Errorf("fill input failed: %w", evalErr)
+				return nil, wrapFailure(codeBrowserAction, evalErr, "fill input failed")
 			}
 		}
 		res.Message = fmt.Sprintf("filled %s with %q", res.Target, p.Value)
@@ -1240,7 +1242,7 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 		}
 		_ = el.Timeout(1 * time.Second).Focus()
 		if err := el.Timeout(3 * time.Second).Input(p.Value); err != nil {
-			return nil, fmt.Errorf("type failed: %w", err)
+			return nil, wrapFailure(codeBrowserAction, err, "type failed")
 		}
 		res.Message = fmt.Sprintf("typed %q into %s", p.Value, res.Target)
 
@@ -1250,32 +1252,8 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 				_ = el.Timeout(1 * time.Second).Focus()
 			}
 		}
-		key := strings.ToLower(strings.TrimSpace(p.Value))
-		switch key {
-		case "enter":
-			_ = page.Keyboard.Press(input.Enter)
-		case "tab":
-			_ = page.Keyboard.Press(input.Tab)
-		case "escape", "esc":
-			_ = page.Keyboard.Press(input.Escape)
-		case "backspace":
-			_ = page.Keyboard.Press(input.Backspace)
-		case "delete":
-			_ = page.Keyboard.Press(input.Delete)
-		case "space":
-			_ = page.Keyboard.Press(input.Space)
-		case "arrowdown", "down":
-			_ = page.Keyboard.Press(input.ArrowDown)
-		case "arrowup", "up":
-			_ = page.Keyboard.Press(input.ArrowUp)
-		case "arrowleft", "left":
-			_ = page.Keyboard.Press(input.ArrowLeft)
-		case "arrowright", "right":
-			_ = page.Keyboard.Press(input.ArrowRight)
-		case "ctrl+a", "control+a":
-			_, _ = page.Timeout(1 * time.Second).Eval(`() => document.execCommand('selectAll')`)
-		default:
-			_ = page.InsertText(p.Value)
+		if err := pressKey(page, p.Value); err != nil {
+			return nil, err
 		}
 		res.Message = "pressed key " + p.Value
 
@@ -1284,7 +1262,9 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 		if err != nil {
 			return nil, err
 		}
-		_ = el.Hover()
+		if err := el.Hover(); err != nil {
+			return nil, wrapFailure(codeBrowserAction, err, "hover failed")
+		}
 		res.Message = "hovered over " + res.Target
 
 	case "select":
@@ -1293,7 +1273,7 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 			return nil, err
 		}
 		if err := el.Select([]string{p.Value}, true, rod.SelectorTypeRegex); err != nil {
-			return nil, fmt.Errorf("select option failed: %w", err)
+			return nil, wrapFailure(codeBrowserAction, err, "select option failed")
 		}
 		res.Message = fmt.Sprintf("selected option %q in %s", p.Value, res.Target)
 
@@ -1304,10 +1284,10 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 		}
 		cleanFile := filepath.Clean(p.Value)
 		if !filepath.IsAbs(cleanFile) {
-			return nil, fmt.Errorf("upload path must be absolute: %s", p.Value)
+			return nil, newFailure(codeArgument, "upload path must be absolute: %s", p.Value)
 		}
 		if err := el.SetFiles([]string{cleanFile}); err != nil {
-			return nil, fmt.Errorf("file upload failed: %w", err)
+			return nil, wrapFailure(codeBrowserAction, err, "file upload failed")
 		}
 		res.Message = fmt.Sprintf("uploaded file %s to %s", cleanFile, res.Target)
 
@@ -1316,13 +1296,12 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 		if amount <= 0 {
 			amount = 500
 		}
-		switch strings.ToLower(p.ScrollDir) {
-		case "up":
-			_ = page.Mouse.Scroll(0, float64(-amount), 5)
-		case "down":
-			_ = page.Mouse.Scroll(0, float64(amount), 5)
-		default:
-			_ = page.Mouse.Scroll(0, float64(amount), 5)
+		distance := float64(amount)
+		if strings.EqualFold(p.ScrollDir, "up") {
+			distance = -distance
+		}
+		if err := scrollMouse(page, 0, distance); err != nil {
+			return nil, err
 		}
 		res.Message = fmt.Sprintf("scrolled %s by %d px", p.ScrollDir, amount)
 
@@ -1332,10 +1311,14 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 			if err != nil {
 				return nil, err
 			}
-			_ = el.Timeout(2 * time.Second).ScrollIntoView()
+			if err := el.Timeout(2 * time.Second).ScrollIntoView(); err != nil {
+				return nil, wrapFailure(codeBrowserAction, err, "scroll element into view")
+			}
 			res.Message = "scrolled element " + res.Target + " into view"
 		} else {
-			_ = page.Mouse.Scroll(p.X, p.Y, 5)
+			if err := scrollMouse(page, p.X, p.Y); err != nil {
+				return nil, err
+			}
 			res.Message = fmt.Sprintf("scrolled viewport to (%.1f, %.1f)", p.X, p.Y)
 		}
 
@@ -1345,14 +1328,14 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 			targetSel = fmt.Sprintf(`[data-yummi-ref="%s"]`, p.Ref)
 		}
 		if targetSel == "" {
-			return nil, fmt.Errorf("selector is required for wait_for_selector")
+			return nil, newFailure(codeArgument, "selector is required for wait_for_selector")
 		}
 		dur := 5 * time.Second
 		if p.Duration > 0 {
 			dur = time.Duration(p.Duration * float64(time.Second))
 		}
 		if _, err := page.Timeout(dur).Element(targetSel); err != nil {
-			return nil, fmt.Errorf("timeout waiting for selector %s: %w", targetSel, err)
+			return nil, wrapFailure(codeBrowserAction, err, "timeout waiting for selector %s", targetSel)
 		}
 		res.Message = "waited for selector " + targetSel
 
@@ -1362,7 +1345,7 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 			dur = time.Duration(p.Duration * float64(time.Second))
 		}
 		if dur > 30*time.Second {
-			return nil, fmt.Errorf("wait duration exceeds 30 seconds")
+			return nil, newFailure(codeArgument, "wait duration exceeds 30 seconds")
 		}
 		select {
 		case <-ctx.Done():
@@ -1372,7 +1355,7 @@ func (d *RodDriver) Interact(ctx context.Context, p InteractParams) (*InteractRe
 		res.Message = fmt.Sprintf("waited for %v", dur)
 
 	default:
-		return nil, fmt.Errorf("unsupported interaction action: %s", p.Action)
+		return nil, newFailure(codeArgument, "unsupported interaction action: %s", p.Action)
 	}
 
 	// Short wait for any resulting DOM or navigation update
@@ -1407,14 +1390,14 @@ func (d *RodDriver) Eval(ctx context.Context, script string) (any, error) {
 	}
 	res, err := req.Call(pageObj.Context(ctx))
 	if err != nil {
-		return nil, fmt.Errorf("eval failed: %w", err)
+		return nil, wrapFailure(codeBrowserAction, err, "eval failed")
 	}
 	if res.ExceptionDetails != nil {
 		errDesc := res.ExceptionDetails.Text
 		if res.ExceptionDetails.Exception != nil && res.ExceptionDetails.Exception.Description != "" {
 			errDesc = res.ExceptionDetails.Exception.Description
 		}
-		return nil, fmt.Errorf("eval js error: %s", errDesc)
+		return nil, newFailure(codeBrowserAction, "eval js error: %s", errDesc)
 	}
 	if res.Result == nil || res.Result.Value.Val() == nil {
 		if res.Result != nil && res.Result.Description != "" {
@@ -1443,7 +1426,7 @@ func (d *RodDriver) Screenshot(ctx context.Context, fullPage, annotate bool, out
 	}
 	clean, reason := confineDir(filepath.Dir(out))
 	if reason != "" {
-		return nil, fmt.Errorf("output directory %s: %s", filepath.Dir(out), reason)
+		return nil, newFailure(codeFileRefused, "output directory %s: %s", filepath.Dir(out), reason)
 	}
 	targetPath := filepath.Join(clean, filepath.Base(out))
 
@@ -1511,11 +1494,11 @@ func (d *RodDriver) Screenshot(ctx context.Context, fullPage, annotate bool, out
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("screenshot capture failed: %w", err)
+		return nil, wrapFailure(codeBrowserCapture, err, "screenshot capture failed")
 	}
 
 	if _, reason := writeConfinedFile(targetPath, imgBytes); reason != "" {
-		return nil, fmt.Errorf("write screenshot file: %s", reason)
+		return nil, newFailure(codeFileRefused, "write screenshot file: %s", reason)
 	}
 
 	return &ScreenshotResult{
@@ -1543,7 +1526,7 @@ func (d *RodDriver) Storage(ctx context.Context, p StorageParams) (*StorageResul
 	case "get_cookies":
 		ckList, err := page.Cookies(nil)
 		if err != nil {
-			return nil, fmt.Errorf("get cookies failed: %w", err)
+			return nil, wrapFailure(codeBrowserStorage, err, "get cookies failed")
 		}
 		var formatted []map[string]any
 		for _, c := range ckList {
@@ -1566,7 +1549,7 @@ func (d *RodDriver) Storage(ctx context.Context, p StorageParams) (*StorageResul
 		cookieName := strings.TrimSpace(p.Name)
 		cookieVal := strings.TrimSpace(p.Value)
 		if cookieName == "" {
-			return nil, fmt.Errorf("cookie name is required for set_cookie")
+			return nil, newFailure(codeArgument, "cookie name is required for set_cookie")
 		}
 		curInfo, _ := page.Info()
 		cookieDomain := p.Domain
@@ -1594,7 +1577,7 @@ func (d *RodDriver) Storage(ctx context.Context, p StorageParams) (*StorageResul
 			// Fallback: document.cookie eval
 			_, evalErr := page.Eval(`(name, val) => { document.cookie = name + "=" + encodeURIComponent(val) + "; path=/"; }`, cookieName, cookieVal)
 			if evalErr != nil {
-				return nil, fmt.Errorf("set cookie failed: %w", err)
+				return nil, wrapFailure(codeBrowserStorage, err, "set cookie failed")
 			}
 		}
 		return &StorageResult{
@@ -1610,11 +1593,12 @@ func (d *RodDriver) Storage(ctx context.Context, p StorageParams) (*StorageResul
 			};
 		}`)
 		if err != nil {
-			return nil, fmt.Errorf("get_storage failed: %w", err)
+			return nil, wrapFailure(codeBrowserStorage, err, "get_storage failed")
 		}
-		rawBytes, _ := json.Marshal(res.Value.Val())
 		var storeData map[string]map[string]string
-		_ = json.Unmarshal(rawBytes, &storeData)
+		if err := res.Value.Unmarshal(&storeData); err != nil {
+			return nil, wrapFailure(codeBrowserStorage, err, "get_storage failed")
+		}
 		return &StorageResult{
 			Action:  act,
 			Storage: storeData,
@@ -1622,11 +1606,15 @@ func (d *RodDriver) Storage(ctx context.Context, p StorageParams) (*StorageResul
 		}, nil
 
 	case "clear":
-		_ = proto.NetworkClearBrowserCookies{}.Call(page)
-		_, _ = page.Timeout(1 * time.Second).Eval(`() => {
+		if err := (proto.NetworkClearBrowserCookies{}).Call(page); err != nil {
+			return nil, wrapFailure(codeBrowserStorage, err, "clear cookies failed")
+		}
+		if _, err := page.Timeout(1 * time.Second).Eval(`() => {
 			window.localStorage.clear();
 			window.sessionStorage.clear();
-		}`)
+		}`); err != nil {
+			return nil, wrapFailure(codeBrowserStorage, err, "cookies are cleared, but clear storage failed")
+		}
 		return &StorageResult{
 			Action:  act,
 			Message: "cleared all cookies, localStorage, and sessionStorage",
@@ -1639,12 +1627,18 @@ func (d *RodDriver) Storage(ctx context.Context, p StorageParams) (*StorageResul
 		}
 		clean, reason := confineDir(filepath.Dir(savePath))
 		if reason != "" {
-			return nil, fmt.Errorf("save_state dir: %s", reason)
+			return nil, newFailure(codeFileRefused, "save_state dir: %s", reason)
 		}
 		fullSavePath := filepath.Join(clean, filepath.Base(savePath))
 
-		ckList, _ := page.Cookies(nil)
-		localData, _ := page.Eval(`() => JSON.stringify(window.localStorage)`)
+		ckList, err := page.Cookies(nil)
+		if err != nil {
+			return nil, wrapFailure(codeBrowserStorage, err, "save_state: read cookies")
+		}
+		localData, err := page.Eval(`() => JSON.stringify(window.localStorage)`)
+		if err != nil {
+			return nil, wrapFailure(codeBrowserStorage, err, "save_state: read localStorage")
+		}
 
 		state := map[string]any{
 			"timestamp":    time.Now().Format(time.RFC3339),
@@ -1656,7 +1650,7 @@ func (d *RodDriver) Storage(ctx context.Context, p StorageParams) (*StorageResul
 			return nil, err
 		}
 		if _, reason := writeConfinedFile(fullSavePath, b); reason != "" {
-			return nil, fmt.Errorf("write auth state: %s", reason)
+			return nil, newFailure(codeFileRefused, "write auth state: %s", reason)
 		}
 		return &StorageResult{
 			Action:  act,
@@ -1667,29 +1661,31 @@ func (d *RodDriver) Storage(ctx context.Context, p StorageParams) (*StorageResul
 	case "load_state":
 		clean, reason := confinedBrowserRead(p.Path)
 		if reason != "" {
-			return nil, fmt.Errorf("load_state path: %s", reason)
+			return nil, newFailure(codeFileRefused, "load_state path: %s", reason)
 		}
 		data, err := os.ReadFile(clean)
 		if err != nil {
-			return nil, fmt.Errorf("read auth state: %w", err)
+			return nil, wrapFailure(codeBrowserStorage, err, "read auth state")
 		}
 		var state struct {
 			Cookies      []*proto.NetworkCookieParam `json:"cookies"`
 			LocalStorage string                      `json:"localStorage"`
 		}
 		if err := json.Unmarshal(data, &state); err != nil {
-			return nil, fmt.Errorf("invalid state json: %w", err)
+			return nil, wrapFailure(codeBrowserStorage, err, "invalid state json")
 		}
 		if len(state.Cookies) > 0 {
-			_ = page.SetCookies(state.Cookies)
+			if err := page.SetCookies(state.Cookies); err != nil {
+				return nil, wrapFailure(codeBrowserStorage, err, "restore cookies")
+			}
 		}
 		if state.LocalStorage != "" {
-			_, _ = page.Eval(`(data) => {
-				try {
-					const obj = JSON.parse(data);
-					for (const k in obj) { window.localStorage.setItem(k, obj[k]); }
-				} catch(e) {}
-			}`, state.LocalStorage)
+			if _, err := page.Eval(`(data) => {
+				const obj = JSON.parse(data);
+				for (const k in obj) { window.localStorage.setItem(k, obj[k]); }
+			}`, state.LocalStorage); err != nil {
+				return nil, wrapFailure(codeBrowserStorage, err, "restore local storage")
+			}
 		}
 		return &StorageResult{
 			Action:  act,
@@ -1698,7 +1694,7 @@ func (d *RodDriver) Storage(ctx context.Context, p StorageParams) (*StorageResul
 		}, nil
 
 	default:
-		return nil, fmt.Errorf("unsupported storage action: %s", p.Action)
+		return nil, newFailure(codeArgument, "unsupported storage action: %s", p.Action)
 	}
 }
 
@@ -1719,7 +1715,7 @@ func (d *RodDriver) Tabs(ctx context.Context, action string, tabID int, urlStr s
 	}
 	pages, err := sessionPages(ctx, activeBrowser)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get pages: %w", err)
+		return nil, wrapFailure(codeBrowserSession, err, "failed to get pages")
 	}
 
 	act := strings.ToLower(strings.TrimSpace(action))
@@ -1768,7 +1764,7 @@ func (d *RodDriver) Tabs(ctx context.Context, action string, tabID int, urlStr s
 
 	case "switch":
 		if tabID < 1 || tabID > len(pages) {
-			return nil, fmt.Errorf("invalid tab id %d (have %d tabs)", tabID, len(pages))
+			return nil, newFailure(codeBrowserSession, "invalid tab id %d (have %d tabs)", tabID, len(pages))
 		}
 		d.activePage = pages[tabID-1]
 		d.currentRefs = make(map[string]*rod.Element)
@@ -1777,12 +1773,19 @@ func (d *RodDriver) Tabs(ctx context.Context, action string, tabID int, urlStr s
 		return res, nil
 
 	case "close":
+		target := d.activePage
 		if tabID >= 1 && tabID <= len(pages) {
-			_ = pages[tabID-1].Close()
-		} else if d.activePage != nil {
-			_ = d.activePage.Close()
+			target = pages[tabID-1]
 		}
-		newPages, _ := sessionPages(ctx, activeBrowser)
+		if target != nil {
+			if err := target.Close(); err != nil {
+				return nil, wrapFailure(codeBrowserSession, err, "close tab")
+			}
+		}
+		newPages, err := sessionPages(ctx, activeBrowser)
+		if err != nil {
+			return nil, wrapFailure(codeBrowserSession, err, "list tabs after closing one")
+		}
 		if len(newPages) > 0 {
 			d.activePage = newPages[0]
 		} else {
@@ -1791,7 +1794,7 @@ func (d *RodDriver) Tabs(ctx context.Context, action string, tabID int, urlStr s
 		return res, nil
 
 	default:
-		return nil, fmt.Errorf("unsupported tab action: %s", action)
+		return nil, newFailure(codeArgument, "unsupported tab action: %s", action)
 	}
 }
 
@@ -1900,6 +1903,6 @@ func (d *RodDriver) Session(ctx context.Context, action string) (map[string]any,
 		}
 		return map[string]any{"running": d.browser != nil, "headless": d.headless, "active_session": d.activeSession, "sessions": labels, "environment": "sandbox"}, nil
 	default:
-		return nil, fmt.Errorf("browser_session action must be status or reset")
+		return nil, newFailure(codeBrowserSession, "browser_session action must be status or reset")
 	}
 }

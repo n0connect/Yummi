@@ -161,7 +161,7 @@ func runTmux(ctx context.Context, args ...string) (string, error) {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", fmt.Errorf("tmux %s: %s", strings.Join(args, " "), msg)
+		return "", newFailure(codeTerminal, "tmux %s: %s", strings.Join(args, " "), msg)
 	}
 	return string(out), nil
 }
@@ -239,8 +239,8 @@ type termIDArg struct {
 // ---- handlers ----
 
 func termOpenHandler(ctx context.Context, _ *mcp.CallToolRequest, args termOpenArgs) (*mcp.CallToolResult, any, error) {
-	if !tmuxAvailable() {
-		return errResult("tmux is not installed in this sandbox — the terminal-session tools require it")
+	if err := checkTmux(); err != nil {
+		return failResult(err)
 	}
 	id := strings.TrimSpace(args.Label)
 	terminals.mu.Lock()
@@ -251,7 +251,7 @@ func termOpenHandler(ctx context.Context, _ *mcp.CallToolRequest, args termOpenA
 	terminals.mu.Unlock()
 
 	if !sessIDPattern.MatchString(id) {
-		return errResult(fmt.Sprintf("invalid session id %q — use letters, digits, _ and - (max 40 chars, no leading -)", id))
+		return refuse("invalid session id %q — use letters, digits, _ and - (max 40 chars, no leading -)", id)
 	}
 	// term_open is deliberately IDEMPOTENT on an already-live id: if the
 	// session is already open, report success and reuse it rather than
@@ -290,7 +290,7 @@ func termOpenHandler(ctx context.Context, _ *mcp.CallToolRequest, args termOpenA
 		sessArgs = append(sessArgs, sh)
 	}
 	if _, err := runTmux(ctx, sessArgs...); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	// Generous scrollback so long scans are not lost from history.
 	_, _ = runTmux(ctx, "set-option", "-t", tmuxName(id), "history-limit", "100000")
@@ -305,10 +305,10 @@ func termOpenHandler(ctx context.Context, _ *mcp.CallToolRequest, args termOpenA
 func termRunHandler(ctx context.Context, _ *mcp.CallToolRequest, args termRunArgs) (*mcp.CallToolResult, any, error) {
 	id := strings.TrimSpace(args.ID)
 	if err := requireSession(ctx, id); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	if strings.TrimSpace(args.Command) == "" {
-		return errResult("command is required")
+		return refuse("command is required")
 	}
 	// Serialize against any other term_run/term_keys targeting this SAME
 	// session — see sessionLocks' doc comment. Different sessions are
@@ -320,7 +320,7 @@ func termRunHandler(ctx context.Context, _ *mcp.CallToolRequest, args termRunArg
 	if !wait {
 		// Fire-and-return: type the command, press Enter, do not wait.
 		if err := sendLine(ctx, id, args.Command); err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		return textResult(fmt.Sprintf("[%s] sent (no wait). Use term_wait/term_read to observe.", id))
 	}
@@ -339,7 +339,7 @@ func termRunHandler(ctx context.Context, _ *mcp.CallToolRequest, args termRunArg
 		args.Command,
 		"printf '\\n"+endPrefix+"%d__\\n' \"$?\"",
 	); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 
 	timeout := resolveTimeout(args.TimeoutSecs, defaultRunTimeout)
@@ -347,7 +347,7 @@ func termRunHandler(ctx context.Context, _ *mcp.CallToolRequest, args termRunArg
 	for {
 		pane, err := capturePane(ctx, id, true, 0)
 		if err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		if m := endRe.FindStringSubmatch(pane); m != nil {
 			// Settle-and-recapture: the END sentinel appearing in this
@@ -367,12 +367,12 @@ func termRunHandler(ctx context.Context, _ *mcp.CallToolRequest, args termRunArg
 			// context cancellation during the sleep is handled cleanly.
 			select {
 			case <-ctx.Done():
-				return errResult("context cancelled while waiting for command")
+				return failResult(newFailure(codeInterrupted, "context cancelled while waiting for command"))
 			case <-time.After(settleDelay):
 			}
 			settled, err := capturePane(ctx, id, true, 0)
 			if err != nil {
-				return errResult(err.Error())
+				return failResult(err)
 			}
 			if m2 := endRe.FindStringSubmatch(settled); m2 != nil {
 				pane, m = settled, m2
@@ -388,7 +388,7 @@ func termRunHandler(ctx context.Context, _ *mcp.CallToolRequest, args termRunArg
 		}
 		select {
 		case <-ctx.Done():
-			return errResult("context cancelled while waiting for command")
+			return failResult(newFailure(codeInterrupted, "context cancelled while waiting for command"))
 		case <-time.After(pollInterval):
 		}
 	}
@@ -397,7 +397,7 @@ func termRunHandler(ctx context.Context, _ *mcp.CallToolRequest, args termRunArg
 func termReadHandler(ctx context.Context, _ *mcp.CallToolRequest, args termReadArgs) (*mcp.CallToolResult, any, error) {
 	id := strings.TrimSpace(args.ID)
 	if err := requireSession(ctx, id); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	lines := args.Lines
 	if lines <= 0 {
@@ -405,7 +405,7 @@ func termReadHandler(ctx context.Context, _ *mcp.CallToolRequest, args termReadA
 	}
 	pane, err := capturePane(ctx, id, args.Full, lines)
 	if err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	return textResult(capString(strings.TrimRight(pane, "\n")))
 }
@@ -413,18 +413,18 @@ func termReadHandler(ctx context.Context, _ *mcp.CallToolRequest, args termReadA
 func termWaitHandler(ctx context.Context, _ *mcp.CallToolRequest, args termWaitArgs) (*mcp.CallToolResult, any, error) {
 	id := strings.TrimSpace(args.ID)
 	if err := requireSession(ctx, id); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	var pat *regexp.Regexp
 	if strings.TrimSpace(args.Pattern) != "" {
 		p, err := regexp.Compile(args.Pattern)
 		if err != nil {
-			return errResult(fmt.Sprintf("invalid pattern regexp: %v", err))
+			return refuse("invalid pattern regexp: %v", err)
 		}
 		pat = p
 	}
 	if pat == nil && args.IdleSecs <= 0 {
-		return errResult("term_wait needs at least one of: pattern, idle_secs")
+		return refuse("term_wait needs at least one of: pattern, idle_secs")
 	}
 
 	timeout := resolveTimeout(args.TimeoutSecs, defaultRunTimeout)
@@ -436,7 +436,7 @@ func termWaitHandler(ctx context.Context, _ *mcp.CallToolRequest, args termWaitA
 	for {
 		pane, err := capturePane(ctx, id, false, defaultReadLines)
 		if err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		if pat != nil && pat.MatchString(pane) {
 			return textResult(fmt.Sprintf("[%s] matched pattern.\n%s", id, capString(strings.TrimRight(pane, "\n"))))
@@ -453,7 +453,7 @@ func termWaitHandler(ctx context.Context, _ *mcp.CallToolRequest, args termWaitA
 		}
 		select {
 		case <-ctx.Done():
-			return errResult("context cancelled while waiting")
+			return failResult(newFailure(codeInterrupted, "context cancelled while waiting"))
 		case <-time.After(pollInterval):
 		}
 	}
@@ -644,10 +644,10 @@ func isEnterKeyToken(tok string) bool { return enterKeyNames[strings.ToLower(tok
 func termKeysHandler(ctx context.Context, _ *mcp.CallToolRequest, args termKeysArgs) (*mcp.CallToolResult, any, error) {
 	id := strings.TrimSpace(args.ID)
 	if err := requireSession(ctx, id); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	if args.Keys == "" && !args.Enter {
-		return errResult("keys is required")
+		return refuse("keys is required")
 	}
 	// Same per-session serialization as termRunHandler. In the intended
 	// usage pattern (wait=false term_run, then term_wait/term_keys), this
@@ -662,12 +662,12 @@ func termKeysHandler(ctx context.Context, _ *mcp.CallToolRequest, args termKeysA
 	if args.Literal {
 		if args.Keys != "" {
 			if _, err := runTmux(ctx, append(append([]string{}, base...), "-l", "--", args.Keys)...); err != nil {
-				return errResult(err.Error())
+				return failResult(err)
 			}
 		}
 		if args.Enter {
 			if _, err := runTmux(ctx, append(append([]string{}, base...), "--", "Enter")...); err != nil {
-				return errResult(err.Error())
+				return failResult(err)
 			}
 		}
 		return keysSentResult(id, pressedReturn)
@@ -678,7 +678,7 @@ func termKeysHandler(ctx context.Context, _ *mcp.CallToolRequest, args termKeysA
 			// Pure space-separated tmux key names (e.g. "C-c", "Up Up Enter", "C-c C-c").
 			fields := strings.Fields(args.Keys)
 			if _, err := runTmux(ctx, append(append(append([]string{}, base...), "--"), fields...)...); err != nil {
-				return errResult(err.Error())
+				return failResult(err)
 			}
 			for _, f := range fields {
 				if isEnterKeyToken(f) {
@@ -691,7 +691,7 @@ func termKeysHandler(ctx context.Context, _ *mcp.CallToolRequest, args termKeysA
 			// Sending literally (-l --) preserves all spaces, quotes, and punctuation without tmux
 			// command parsing errors on ';'.
 			if _, err := runTmux(ctx, append(append([]string{}, base...), "-l", "--", args.Keys)...); err != nil {
-				return errResult(err.Error())
+				return failResult(err)
 			}
 		} else {
 			// Enter is false: parse into segments of literal text and special tmux keys (e.g. "y Enter", "admin Tab pass Enter").
@@ -699,14 +699,14 @@ func termKeysHandler(ctx context.Context, _ *mcp.CallToolRequest, args termKeysA
 			for _, seg := range segments {
 				if seg.isKey {
 					if _, err := runTmux(ctx, append(append([]string{}, base...), "--", seg.text)...); err != nil {
-						return errResult(err.Error())
+						return failResult(err)
 					}
 					if isEnterKeyToken(seg.text) {
 						pressedReturn = true
 					}
 				} else {
 					if _, err := runTmux(ctx, append(append([]string{}, base...), "-l", "--", seg.text)...); err != nil {
-						return errResult(err.Error())
+						return failResult(err)
 					}
 				}
 			}
@@ -715,7 +715,7 @@ func termKeysHandler(ctx context.Context, _ *mcp.CallToolRequest, args termKeysA
 
 	if args.Enter {
 		if _, err := runTmux(ctx, append(append([]string{}, base...), "--", "Enter")...); err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 	}
 	return keysSentResult(id, pressedReturn)
@@ -734,8 +734,8 @@ func keysSentResult(id string, pressedReturn bool) (*mcp.CallToolResult, any, er
 }
 
 func termListHandler(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-	if !tmuxAvailable() {
-		return errResult("tmux is not installed in this sandbox")
+	if err := checkTmux(); err != nil {
+		return failResult(err)
 	}
 	out, err := runTmux(ctx, "list-sessions", "-F", "#{session_name}\t#{session_windows}w\t#{window_width}x#{window_height}\t#{t:session_created}")
 	if err != nil {
@@ -743,7 +743,7 @@ func termListHandler(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*
 		if strings.Contains(err.Error(), "no server running") || strings.Contains(err.Error(), "error connecting") {
 			return textResult("no open sessions")
 		}
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	var b strings.Builder
 	terminals.mu.Lock()
@@ -771,10 +771,10 @@ func termListHandler(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*
 func termCloseHandler(ctx context.Context, _ *mcp.CallToolRequest, args termIDArg) (*mcp.CallToolResult, any, error) {
 	id := strings.TrimSpace(args.ID)
 	if !sessIDPattern.MatchString(id) {
-		return errResult(fmt.Sprintf("invalid session id %q", id))
+		return refuse("invalid session id %q", id)
 	}
 	if _, err := runTmux(ctx, "kill-session", "-t", tmuxName(id)); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	terminals.mu.Lock()
 	delete(terminals.labels, id)
@@ -785,16 +785,23 @@ func termCloseHandler(ctx context.Context, _ *mcp.CallToolRequest, args termIDAr
 
 // ---- helpers ----
 
+func checkTmux() error {
+	if !tmuxAvailable() {
+		return newFailure(codeToolMissing, "tmux is not installed in this sandbox — the terminal-session tools require it")
+	}
+	return nil
+}
+
 // requireSession validates the id shape and confirms the session is live.
 func requireSession(ctx context.Context, id string) error {
-	if !tmuxAvailable() {
-		return fmt.Errorf("tmux is not installed in this sandbox")
+	if err := checkTmux(); err != nil {
+		return err
 	}
 	if !sessIDPattern.MatchString(id) {
-		return fmt.Errorf("invalid session id %q — use letters, digits, _ and - (max 40 chars, no leading -)", id)
+		return newFailure(codeArgument, "invalid session id %q — use letters, digits, _ and - (max 40 chars, no leading -)", id)
 	}
 	if _, err := runTmux(ctx, "has-session", "-t", tmuxName(id)); err != nil {
-		return fmt.Errorf("no such session %q (open one with term_open first)", id)
+		return newFailure(codeTerminalUnknown, "no such session %q (open one with term_open first)", id)
 	}
 	return nil
 }

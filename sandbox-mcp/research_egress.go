@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -26,15 +25,17 @@ func (e *researchEgressError) Error() string {
 // flow may open a rule; this endpoint cannot mutate gateway policy.
 func requireResearchEgress(ctx context.Context, target string, ips []netip.Addr) error {
 	client := &http.Client{
-		Timeout:       3 * time.Second,
-		Transport:     &http.Transport{Proxy: nil},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return fmt.Errorf("policy redirects refused") },
+		Timeout:   3 * time.Second,
+		Transport: &http.Transport{Proxy: nil},
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return newFailure(codeResearchSource, "policy redirects refused")
+		},
 	}
 	defer client.CloseIdleConnections()
 	approval := false
 	addresses := make([]string, 0, len(ips))
 	if len(ips) == 0 || len(ips) > 8 {
-		return fmt.Errorf("invalid research address set")
+		return newFailure(codeResearchUnavailable, "invalid research address set")
 	}
 	for _, ip := range ips {
 		body, _ := json.Marshal(map[string]string{"ip": ip.String()})
@@ -45,7 +46,7 @@ func requireResearchEgress(ctx context.Context, target string, ips []netip.Addr)
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := client.Do(req)
 		if err != nil {
-			return fmt.Errorf("gateway egress policy unavailable: %w", err)
+			return wrapFailure(codeResearchUnavailable, err, "gateway egress policy unavailable")
 		}
 		var result struct {
 			Verdict string `json:"verdict"`
@@ -54,16 +55,16 @@ func requireResearchEgress(ctx context.Context, target string, ips []netip.Addr)
 		err = dec.Decode(&result)
 		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusOK || err != nil {
-			return fmt.Errorf("gateway egress policy unavailable")
+			return newFailure(codeResearchUnavailable, "gateway egress policy unavailable")
 		}
 		switch result.Verdict {
 		case "allow":
 		case "needs_approval":
 			approval = true
 		case "block":
-			return fmt.Errorf("GATEWAY_BLOCKED: research destination denied")
+			return newFailure(codeResearchDenied, "GATEWAY_BLOCKED: research destination denied")
 		default:
-			return fmt.Errorf("gateway returned invalid egress verdict")
+			return newFailure(codeResearchUnavailable, "gateway returned invalid egress verdict")
 		}
 		addresses = append(addresses, ip.String())
 	}

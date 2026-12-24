@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -18,7 +17,7 @@ const researchProviderURL = "https://openrouter.ai/api/v1/chat/completions"
 // getGatewayHostnamePolicy queries the orchestrator/gateway hostname-policy endpoint.
 func getGatewayHostnamePolicy(ctx context.Context) (allow []string, block []string, err error) {
 	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return fmt.Errorf("policy redirects refused")
+		return newFailure(codeResearchSource, "policy redirects refused")
 	}}
 	defer client.CloseIdleConnections()
 	var policy struct {
@@ -32,11 +31,11 @@ func getGatewayHostnamePolicy(ctx context.Context) (allow []string, block []stri
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, nil, fmt.Errorf("gateway hostname policy unavailable: %w", err)
+		return nil, nil, wrapFailure(codeResearchUnavailable, err, "gateway hostname policy unavailable")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 65536)).Decode(&policy) != nil || policy.Status != "connected" {
-		return nil, nil, fmt.Errorf("gateway hostname policy unavailable")
+		return nil, nil, newFailure(codeResearchUnavailable, "gateway hostname policy unavailable")
 	}
 	return policy.Allow, policy.Block, nil
 }
@@ -72,7 +71,7 @@ func researchHostnameAllowed(ctx context.Context, host string) error {
 	}
 	for _, pattern := range block {
 		if researchHostMatch(host, pattern) {
-			return fmt.Errorf("GATEWAY_BLOCKED: hostname denied")
+			return newFailure(codeResearchDenied, "GATEWAY_BLOCKED: hostname denied")
 		}
 	}
 	if len(allow) == 0 {
@@ -83,7 +82,7 @@ func researchHostnameAllowed(ctx context.Context, host string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("GATEWAY_BLOCKED: hostname outside allow policy")
+	return newFailure(codeResearchDenied, "GATEWAY_BLOCKED: hostname outside allow policy")
 }
 
 func researchHostMatch(host, pattern string) bool {
@@ -99,13 +98,13 @@ func researchHostMatch(host, pattern string) bool {
 func validateResearchURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || (u.Port() != "" && u.Port() != "443") {
-		return nil, fmt.Errorf("research requires a public HTTPS URL on port 443 without credentials")
+		return nil, newFailure(codeResearchSource, "research requires a public HTTPS URL on port 443 without credentials")
 	}
 	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && !publicResearchIP(ip) {
-		return nil, fmt.Errorf("research refuses non-public addresses")
+		return nil, newFailure(codeResearchSource, "research refuses non-public addresses")
 	}
 	if strings.EqualFold(u.Hostname(), "localhost") || strings.ContainsAny(raw, "\x00\r\n") {
-		return nil, fmt.Errorf("research refuses local or malformed URLs")
+		return nil, newFailure(codeResearchSource, "research refuses local or malformed URLs")
 	}
 	u.Fragment = ""
 	return u, nil
@@ -131,7 +130,7 @@ func newResearchHTTPClient() *http.Client {
 	transport.DialContext = func(ctx context.Context, _, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil || port != "443" {
-			return nil, fmt.Errorf("invalid research destination")
+			return nil, newFailure(codeResearchSource, "invalid research destination")
 		}
 		if err := researchHostnameAllowed(ctx, host); err != nil {
 			return nil, err
@@ -141,11 +140,11 @@ func newResearchHTTPClient() *http.Client {
 			return nil, err
 		}
 		if len(ips) == 0 || len(ips) > 8 {
-			return nil, fmt.Errorf("research DNS resolution failed")
+			return nil, newFailure(codeResearchUnavailable, "research DNS resolution failed")
 		}
 		for _, ip := range ips {
 			if !publicResearchIP(ip) {
-				return nil, fmt.Errorf("research DNS returned a non-public address")
+				return nil, newFailure(codeResearchSource, "research DNS returned a non-public address")
 			}
 		}
 		if err := requireResearchEgress(ctx, host, ips); err != nil {
@@ -157,11 +156,11 @@ func newResearchHTTPClient() *http.Client {
 				return conn, nil
 			}
 		}
-		return nil, fmt.Errorf("research connection blocked or unavailable; check gateway egress approval")
+		return nil, newFailure(codeResearchUnavailable, "research connection blocked or unavailable; check gateway egress approval")
 	}
 	return &http.Client{Transport: transport, Timeout: 90 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) > 3 {
-			return fmt.Errorf("research redirect limit exceeded")
+			return newFailure(codeResearchSource, "research redirect limit exceeded")
 		}
 		_, err := validateResearchURL(req.URL.String())
 		return err
@@ -181,7 +180,9 @@ func resolveResearchIPs(ctx context.Context, host string) ([]netip.Addr, error) 
 	transport := &http.Transport{Proxy: nil, TLSHandshakeTimeout: 5 * time.Second, DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", "1.1.1.1:443")
 	}}
-	client := &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return fmt.Errorf("DNS redirects refused") }}
+	client := &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return newFailure(codeResearchSource, "DNS redirects refused")
+	}}
 	defer client.CloseIdleConnections()
 	var ips []netip.Addr
 	for _, kind := range []string{"A", "AAAA"} {
@@ -189,7 +190,7 @@ func resolveResearchIPs(ctx context.Context, host string) ([]netip.Addr, error) 
 		req.Header.Set("Accept", "application/dns-json")
 		resp, err := client.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("sandbox DNS-over-HTTPS unavailable; check gateway egress")
+			return nil, newFailure(codeResearchUnavailable, "sandbox DNS-over-HTTPS unavailable; check gateway egress")
 		}
 		var answer struct {
 			Status int `json:"Status"`
@@ -201,7 +202,7 @@ func resolveResearchIPs(ctx context.Context, host string) ([]netip.Addr, error) 
 		err = json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&answer)
 		_ = resp.Body.Close()
 		if err != nil || resp.StatusCode != 200 || answer.Status != 0 {
-			return nil, fmt.Errorf("sandbox DNS-over-HTTPS response invalid")
+			return nil, newFailure(codeResearchReply, "sandbox DNS-over-HTTPS response invalid")
 		}
 		for _, entry := range answer.Answer {
 			if entry.Type == 1 || entry.Type == 28 {

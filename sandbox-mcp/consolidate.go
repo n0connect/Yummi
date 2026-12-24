@@ -32,17 +32,17 @@ type consolidateArgs struct {
 func consolidateHandler(_ context.Context, _ *mcp.CallToolRequest, args consolidateArgs) (*mcp.CallToolResult, any, error) {
 	domain := strings.ToLower(strings.TrimSpace(args.Domain))
 	if domain == "" {
-		return errResult("domain is required")
+		return refuse("domain is required")
 	}
 	if err := rejectIfFlagLike("domain", domain); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	if len(args.InputFiles) == 0 {
-		return errResult("input_files is required")
+		return refuse("input_files is required")
 	}
 	outputFile := strings.TrimSpace(args.OutputFile)
 	if outputFile == "" {
-		return errResult("output_file is required")
+		return refuse("output_file is required")
 	}
 
 	// Matches the bare apex ("example.com") or any depth of subdomain
@@ -50,7 +50,7 @@ func consolidateHandler(_ context.Context, _ *mcp.CallToolRequest, args consolid
 	// (alphanumeric, internal hyphens only, max 63 chars).
 	pattern, err := regexp.Compile(`^(([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+)?` + regexp.QuoteMeta(domain) + `$`)
 	if err != nil {
-		return errResult(fmt.Sprintf("invalid domain %q", domain))
+		return refuse("invalid domain %q", domain)
 	}
 
 	seen := make(map[string]struct{})
@@ -92,7 +92,7 @@ func consolidateHandler(_ context.Context, _ *mcp.CallToolRequest, args consolid
 
 	clean, reason := writeConfinedFile(outputFile, []byte(strings.Join(unique, "\n")+"\n"))
 	if reason != "" {
-		return errResult(fmt.Sprintf("output_file %q was not written: %s", outputFile, reason))
+		return refuse("output_file %q was not written: %s", outputFile, reason)
 	}
 
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: consolidateSummary(args, domain, clean, linesRead, len(unique), dropped, unreadable, unique)}}}, nil, nil

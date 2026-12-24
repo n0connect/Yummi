@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	stdhtml "html"
 	"io"
 	"net/url"
@@ -53,14 +52,14 @@ var (
 func normalizeResearchEvidence(candidate researchCandidate, body []byte, contentType string, now time.Time) (researchEvidence, error) {
 	parsed, err := url.Parse(candidate.URL)
 	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" {
-		return researchEvidence{}, fmt.Errorf("invalid research source URL")
+		return researchEvidence{}, newFailure(codeResearchSource, "invalid research source URL")
 	}
 	if len(body) > maxResearchBodyBytes {
-		return researchEvidence{}, fmt.Errorf("research response exceeds %d bytes", maxResearchBodyBytes)
+		return researchEvidence{}, newFailure(codeResearchReply, "research response exceeds %d bytes", maxResearchBodyBytes)
 	}
 	mediaType := strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
 	if mediaType != "text/html" && mediaType != "text/plain" {
-		return researchEvidence{}, fmt.Errorf("unsupported content type %q", mediaType)
+		return researchEvidence{}, newFailure(codeResearchReply, "unsupported content type %q", mediaType)
 	}
 
 	raw := string(body)
@@ -78,7 +77,7 @@ func normalizeResearchEvidence(candidate researchCandidate, body []byte, content
 	excerpt := normalizeResearchText(raw)
 	title = normalizeResearchText(title)
 	if containsResearchInstruction(excerpt) || containsResearchInstruction(title) {
-		return researchEvidence{}, fmt.Errorf("untrusted content rejected by sandbox research guard")
+		return researchEvidence{}, newFailure(codeResearchReply, "untrusted content rejected by sandbox research guard")
 	}
 	title = normalizeResearchText(title)
 	if len(title) > 300 {
@@ -135,7 +134,7 @@ func extractResearchHTML(raw string) (string, string, error) {
 		switch z.Next() {
 		case html.ErrorToken:
 			if z.Err() != io.EOF {
-				return "", "", fmt.Errorf("source HTML parsing failed")
+				return "", "", newFailure(codeResearchReply, "source HTML parsing failed")
 			}
 			return body.String(), normalizeResearchText(title.String()), nil
 		case html.StartTagToken:

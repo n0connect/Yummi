@@ -29,19 +29,19 @@ type screenshotTriageArgs struct {
 func screenshotTriageHandler(ctx context.Context, _ *mcp.CallToolRequest, args screenshotTriageArgs) (*mcp.CallToolResult, any, error) {
 	target := strings.TrimSpace(args.Target)
 	if target == "" {
-		return errResult("target is required")
+		return refuse("target is required")
 	}
 	if !filepath.IsAbs(target) {
-		return errResult(fmt.Sprintf("target %q must be an absolute path to a file of hosts (one per line)", target))
+		return refuse("target %q must be an absolute path to a file of hosts (one per line)", target)
 	}
 
 	outDir := strings.TrimSpace(args.OutputDir)
 	if outDir == "" {
-		return errResult("output_dir is required")
+		return refuse("output_dir is required")
 	}
 	clean, reason := confineDir(outDir)
 	if reason != "" {
-		return errResult(fmt.Sprintf("output_dir %q %s", outDir, reason))
+		return refuse("output_dir %q %s", outDir, reason)
 	}
 
 	// -system-chrome: use the sandbox's own installed chromium rather than

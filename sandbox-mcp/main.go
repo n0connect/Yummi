@@ -2,48 +2,39 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"os"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func main() {
-	if err := requireSandboxRuntime(); err != nil {
-		log.Println(err)
+	setupLogging(os.Stderr)
+	if err := run(); err != nil {
+		logFailure("yummi-sandbox-mcp stopped", err)
 		os.Exit(1)
 	}
+}
+
+func run() error {
+	if err := requireSandboxRuntime(); err != nil {
+		return err
+	}
+	// These hold child processes that would outlive the server.
+	defer closeOnExit("browser", globalBrowser.shutdown)
+	defer closeOnExit("burp bridge", globalBurp.shutdown)
+	defer closeOnExit("rea bridge", globalRea.shutdown)
+
 	server := mcp.NewServer(&mcp.Implementation{Name: "yummi-sandbox", Version: "v1"}, nil)
-	defer func() {
-		globalBrowser.mu.Lock()
-		driver := globalBrowser.driver
-		globalBrowser.driver = nil
-		globalBrowser.mu.Unlock()
-		if driver != nil {
-			_ = driver.Close()
-		}
-	}()
-	defer func() {
-		globalBurp.mu.Lock()
-		session := globalBurp.client
-		globalBurp.client = nil
-		globalBurp.mu.Unlock()
-		if session != nil {
-			_ = session.Close()
-		}
-	}()
-	defer func() {
-		globalRea.mu.Lock()
-		session := globalRea.client
-		globalRea.client = nil
-		globalRea.mu.Unlock()
-		if session != nil {
-			_ = session.Close()
-		}
-	}()
 	registerTools(server)
 	if err := server.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
-		log.Println("yummi-sandbox-mcp exited:", err)
-		os.Exit(1)
+		return wrapFailure(codeUnclassified, err, "serve MCP on stdio")
+	}
+	return nil
+}
+
+func closeOnExit(name string, shutdown func() error) {
+	if err := shutdown(); err != nil {
+		slog.Info("child process was already gone", "name", name, "error", err)
 	}
 }

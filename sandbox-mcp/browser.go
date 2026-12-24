@@ -17,6 +17,17 @@ type browserManager struct {
 
 var globalBrowser = &browserManager{}
 
+func (m *browserManager) shutdown() error {
+	m.mu.Lock()
+	driver := m.driver
+	m.driver = nil
+	m.mu.Unlock()
+	if driver == nil {
+		return nil
+	}
+	return driver.Close()
+}
+
 func (m *browserManager) getDriver() BrowserDriver {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -48,10 +59,10 @@ func browserOpenHandler(ctx context.Context, _ *mcp.CallToolRequest, args browse
 		u = strings.TrimSpace(args.URI)
 	}
 	if u == "" {
-		return errResult("url is required")
+		return refuse("url is required")
 	}
 	if err := rejectIfFlagLike("url", u); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	waitMs := args.WaitMs
 	if waitMs < 0 {
@@ -71,7 +82,7 @@ func browserOpenHandler(ctx context.Context, _ *mcp.CallToolRequest, args browse
 		Headless:  args.Headless,
 	})
 	if err != nil {
-		return errResult(fmt.Sprintf("browser_open failed: %v", err))
+		return refuse("browser_open failed: %v", err)
 	}
 
 	var text strings.Builder
@@ -114,7 +125,7 @@ func browserSnapshotHandler(ctx context.Context, _ *mcp.CallToolRequest, args br
 	driver := globalBrowser.getDriver()
 	snap, err := driver.Snapshot(ctx, interOnly, compact, depth, args.Selector)
 	if err != nil {
-		return errResult(fmt.Sprintf("browser_snapshot failed: %v", err))
+		return refuse("browser_snapshot failed: %v", err)
 	}
 	return textResult(snap.TreeText)
 }
@@ -147,7 +158,7 @@ type browserInteractArgs struct {
 func browserInteractHandler(ctx context.Context, _ *mcp.CallToolRequest, args browserInteractArgs) (*mcp.CallToolResult, any, error) {
 	act := strings.TrimSpace(args.Action)
 	if act == "" {
-		return errResult("action is required")
+		return refuse("action is required")
 	}
 
 	ref := strings.TrimSpace(args.Ref)
@@ -199,7 +210,7 @@ func browserInteractHandler(ctx context.Context, _ *mcp.CallToolRequest, args br
 		Duration:     args.Duration,
 	})
 	if err != nil {
-		return errResult(fmt.Sprintf("browser_interact error: %v", err))
+		return refuse("browser_interact error: %v", err)
 	}
 
 	var text strings.Builder
@@ -233,13 +244,13 @@ func browserEvalHandler(ctx context.Context, _ *mcp.CallToolRequest, args browse
 		script = strings.TrimSpace(args.JS)
 	}
 	if script == "" {
-		return errResult("script is required")
+		return refuse("script is required")
 	}
 
 	driver := globalBrowser.getDriver()
 	val, err := driver.Eval(ctx, script)
 	if err != nil {
-		return errResult(fmt.Sprintf("browser_eval error: %v", err))
+		return refuse("browser_eval error: %v", err)
 	}
 
 	outJSON, _ := json.MarshalIndent(val, "", "  ")
@@ -272,7 +283,7 @@ func browserScreenshotHandler(ctx context.Context, _ *mcp.CallToolRequest, args 
 	driver := globalBrowser.getDriver()
 	res, err := driver.Screenshot(ctx, args.FullPage, args.Annotate, outPath)
 	if err != nil {
-		return errResult(fmt.Sprintf("browser_screenshot error: %v", err))
+		return refuse("browser_screenshot error: %v", err)
 	}
 
 	msg := fmt.Sprintf("Screenshot saved to: %s (%dx%d)", res.FilePath, res.Width, res.Height)
@@ -292,7 +303,7 @@ type browserStorageArgs struct {
 func browserStorageHandler(ctx context.Context, _ *mcp.CallToolRequest, args browserStorageArgs) (*mcp.CallToolResult, any, error) {
 	act := strings.ToLower(strings.TrimSpace(args.Action))
 	if act == "" {
-		return errResult("action is required (get_cookies, get_storage, clear, save_state, load_state, set_cookie)")
+		return refuse("action is required (get_cookies, get_storage, clear, save_state, load_state, set_cookie)")
 	}
 
 	driver := globalBrowser.getDriver()
@@ -304,7 +315,7 @@ func browserStorageHandler(ctx context.Context, _ *mcp.CallToolRequest, args bro
 		Domain: args.Domain,
 	})
 	if err != nil {
-		return errResult(fmt.Sprintf("browser_storage error: %v", err))
+		return refuse("browser_storage error: %v", err)
 	}
 
 	if act == "get_cookies" {
@@ -329,13 +340,13 @@ type browserTabsArgs struct {
 func browserTabsHandler(ctx context.Context, _ *mcp.CallToolRequest, args browserTabsArgs) (*mcp.CallToolResult, any, error) {
 	act := strings.TrimSpace(args.Action)
 	if act == "" {
-		return errResult("action is required (list, new, switch, close)")
+		return refuse("action is required (list, new, switch, close)")
 	}
 
 	driver := globalBrowser.getDriver()
 	res, err := driver.Tabs(ctx, act, args.TabID, args.URL)
 	if err != nil {
-		return errResult(fmt.Sprintf("browser_tabs error: %v", err))
+		return refuse("browser_tabs error: %v", err)
 	}
 
 	if act == "list" {
@@ -365,7 +376,7 @@ func browserLogsHandler(ctx context.Context, _ *mcp.CallToolRequest, args browse
 	driver := globalBrowser.getDriver()
 	res, err := driver.Logs(ctx, args.Filter, args.Clear)
 	if err != nil {
-		return errResult(fmt.Sprintf("browser_logs error: %v", err))
+		return refuse("browser_logs error: %v", err)
 	}
 
 	if len(res.Entries) == 0 {
@@ -431,11 +442,11 @@ type browserSessionArgs struct {
 func browserSessionHandler(ctx context.Context, _ *mcp.CallToolRequest, args browserSessionArgs) (*mcp.CallToolResult, any, error) {
 	result, err := globalBrowser.getDriver().Session(ctx, args.Action)
 	if err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	b, err := json.Marshal(result)
 	if err != nil {
-		return errResult("browser status encoding failed")
+		return refuse("browser status encoding failed")
 	}
 	return textResult(string(b))
 }

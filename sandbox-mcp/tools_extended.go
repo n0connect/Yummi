@@ -48,7 +48,7 @@ var amassBinary = "/usr/lib/amass/amass"
 func amassHandler(ctx context.Context, _ *mcp.CallToolRequest, args amassArgs) (*mcp.CallToolResult, any, error) {
 	domain := strings.TrimSpace(args.Domain)
 	if domain == "" {
-		return errResult("domain is required")
+		return refuse("domain is required")
 	}
 	argv := []string{"enum", "-d", domain}
 	if args.Passive {
@@ -65,7 +65,7 @@ type subfinderArgs struct {
 func subfinderHandler(ctx context.Context, _ *mcp.CallToolRequest, args subfinderArgs) (*mcp.CallToolResult, any, error) {
 	domain := strings.TrimSpace(args.Domain)
 	if domain == "" {
-		return errResult("domain is required")
+		return refuse("domain is required")
 	}
 	return runCapturedToFile(ctx, args.OutputFile, "subfinder", "-d", domain, "-silent")
 }
@@ -79,7 +79,7 @@ type theharvesterArgs struct {
 func theharvesterHandler(ctx context.Context, _ *mcp.CallToolRequest, args theharvesterArgs) (*mcp.CallToolResult, any, error) {
 	domain := strings.TrimSpace(args.Domain)
 	if domain == "" {
-		return errResult("domain is required")
+		return refuse("domain is required")
 	}
 	source := args.Source
 	if source == "" {
@@ -95,10 +95,10 @@ type dnsenumArgs struct {
 func dnsenumHandler(ctx context.Context, _ *mcp.CallToolRequest, args dnsenumArgs) (*mcp.CallToolResult, any, error) {
 	domain := strings.TrimSpace(args.Domain)
 	if domain == "" {
-		return errResult("domain is required")
+		return refuse("domain is required")
 	}
 	if err := rejectIfFlagLike("domain", domain); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	return runCaptured(ctx, "dnsenum", domain)
 }
@@ -110,12 +110,12 @@ type enum4linuxArgs struct {
 func enum4linuxHandler(ctx context.Context, _ *mcp.CallToolRequest, args enum4linuxArgs) (*mcp.CallToolResult, any, error) {
 	target := strings.TrimSpace(args.Target)
 	if target == "" {
-		return errResult("target is required")
+		return refuse("target is required")
 	}
 	// "-a" is a standalone boolean flag here — it does not claim target as
 	// its own value, so target still reaches enum4linux as a bare positional.
 	if err := rejectIfFlagLike("target", target); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	return runCaptured(ctx, "enum4linux", "-a", target)
 }
@@ -127,10 +127,10 @@ type onesixtyoneArgs struct {
 func onesixtyoneHandler(ctx context.Context, _ *mcp.CallToolRequest, args onesixtyoneArgs) (*mcp.CallToolResult, any, error) {
 	target := strings.TrimSpace(args.Target)
 	if target == "" {
-		return errResult("target is required")
+		return refuse("target is required")
 	}
 	if err := rejectIfFlagLike("target", target); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	return runCaptured(ctx, "onesixtyone", target)
 }
@@ -142,10 +142,10 @@ type wafw00fArgs struct {
 func wafw00fHandler(ctx context.Context, _ *mcp.CallToolRequest, args wafw00fArgs) (*mcp.CallToolResult, any, error) {
 	url := strings.TrimSpace(args.URL)
 	if url == "" {
-		return errResult("url is required")
+		return refuse("url is required")
 	}
 	if err := rejectIfFlagLike("url", url); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	return runCaptured(ctx, "wafw00f", url)
 }
@@ -158,7 +158,7 @@ type wpscanArgs struct {
 func wpscanHandler(ctx context.Context, _ *mcp.CallToolRequest, args wpscanArgs) (*mcp.CallToolResult, any, error) {
 	url := strings.TrimSpace(args.URL)
 	if url == "" {
-		return errResult("url is required")
+		return refuse("url is required")
 	}
 	// wpscan writes its vulnerability-database cache under $HOME/.cache before
 	// it does anything else — including just parsing --help — which aborts
@@ -177,7 +177,7 @@ type nucleiArgs struct {
 func nucleiHandler(ctx context.Context, _ *mcp.CallToolRequest, args nucleiArgs) (*mcp.CallToolResult, any, error) {
 	target := strings.TrimSpace(args.Target)
 	if target == "" {
-		return errResult("target is required")
+		return refuse("target is required")
 	}
 	var argv []string
 	if strings.HasPrefix(target, "/") {
@@ -193,19 +193,19 @@ func nucleiHandler(ctx context.Context, _ *mcp.CallToolRequest, args nucleiArgs)
 		argv = append(argv, "-l", target, "-c", "15", "-rate-limit", "50", "-bulk-size", "50", "-timeout", "5", "-retries", "1")
 	} else {
 		if err := rejectIfFlagLike("target", target); err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		argv = append(argv, "-u", target)
 	}
 	if tags := strings.TrimSpace(args.Tags); tags != "" {
 		if err := rejectIfFlagLike("tags", tags); err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		argv = append(argv, "-tags", tags)
 	}
 	if severity := strings.TrimSpace(args.Severity); severity != "" {
 		if err := rejectIfFlagLike("severity", severity); err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		argv = append(argv, "-severity", severity)
 	}
@@ -220,7 +220,7 @@ type sqlmapArgs struct {
 func sqlmapHandler(ctx context.Context, _ *mcp.CallToolRequest, args sqlmapArgs) (*mcp.CallToolResult, any, error) {
 	url := strings.TrimSpace(args.URL)
 	if url == "" {
-		return errResult("url is required")
+		return refuse("url is required")
 	}
 	return runCaptured(ctx, "sqlmap", "-u", url, "--batch")
 }
@@ -237,15 +237,15 @@ func hydraHandler(ctx context.Context, _ *mcp.CallToolRequest, args hydraArgs) (
 	target := strings.TrimSpace(args.Target)
 	service := strings.TrimSpace(args.Service)
 	if target == "" || service == "" {
-		return errResult("target and service are required")
+		return refuse("target and service are required")
 	}
 	// Both reach hydra as bare trailing positionals ("hydra [options] server
 	// service") — neither has a preceding flag of its own to claim it.
 	if err := rejectIfFlagLike("target", target); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	if err := rejectIfFlagLike("service", service); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	var argv []string
 	switch {
@@ -254,15 +254,15 @@ func hydraHandler(ctx context.Context, _ *mcp.CallToolRequest, args hydraArgs) (
 	case args.UserList != "":
 		wl, err := resolveWordlist(args.UserList)
 		if err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		argv = append(argv, "-L", wl)
 	default:
-		return errResult("user or user_list is required")
+		return refuse("user or user_list is required")
 	}
 	passWl, err := resolveWordlist(args.PassList)
 	if err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	argv = append(argv, "-P", passWl, target, service)
 	return runCaptured(ctx, "hydra", argv...)
@@ -280,7 +280,7 @@ func medusaHandler(ctx context.Context, _ *mcp.CallToolRequest, args medusaArgs)
 	target := strings.TrimSpace(args.Target)
 	module := strings.TrimSpace(args.Module)
 	if target == "" || module == "" {
-		return errResult("target and module are required")
+		return refuse("target and module are required")
 	}
 	var argv []string
 	argv = append(argv, "-h", target)
@@ -290,15 +290,15 @@ func medusaHandler(ctx context.Context, _ *mcp.CallToolRequest, args medusaArgs)
 	case args.UserList != "":
 		wl, err := resolveWordlist(args.UserList)
 		if err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		argv = append(argv, "-U", wl)
 	default:
-		return errResult("user or user_list is required")
+		return refuse("user or user_list is required")
 	}
 	passWl, err := resolveWordlist(args.PassList)
 	if err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	argv = append(argv, "-P", passWl, "-M", module)
 	return runCaptured(ctx, "medusa", argv...)
@@ -313,10 +313,10 @@ type snmpwalkArgs struct {
 func snmpwalkHandler(ctx context.Context, _ *mcp.CallToolRequest, args snmpwalkArgs) (*mcp.CallToolResult, any, error) {
 	target := strings.TrimSpace(args.Target)
 	if target == "" {
-		return errResult("target is required")
+		return refuse("target is required")
 	}
 	if err := rejectIfFlagLike("target", target); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	community := args.Community
 	if community == "" {
@@ -325,7 +325,7 @@ func snmpwalkHandler(ctx context.Context, _ *mcp.CallToolRequest, args snmpwalkA
 	argv := []string{"-v2c", "-c", community, target}
 	if oid := strings.TrimSpace(args.OID); oid != "" {
 		if err := rejectIfFlagLike("oid", oid); err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		argv = append(argv, oid)
 	}
@@ -340,16 +340,16 @@ type dirbArgs struct {
 func dirbHandler(ctx context.Context, _ *mcp.CallToolRequest, args dirbArgs) (*mcp.CallToolResult, any, error) {
 	url := strings.TrimSpace(args.URL)
 	if url == "" {
-		return errResult("url is required")
+		return refuse("url is required")
 	}
 	if err := rejectIfFlagLike("url", url); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	argv := []string{url}
 	if args.Wordlist != "" {
 		wl, err := resolveWordlist(args.Wordlist)
 		if err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		argv = append(argv, wl)
 	}
@@ -366,7 +366,7 @@ type httpxArgs struct {
 func httpxHandler(ctx context.Context, _ *mcp.CallToolRequest, args httpxArgs) (*mcp.CallToolResult, any, error) {
 	target := strings.TrimSpace(args.Target)
 	if target == "" {
-		return errResult("target is required")
+		return refuse("target is required")
 	}
 	// -server/-ip/-cl/-location/-fr are all display-only (what the response
 	// looked like), never a scan-scope change, so they're always on — a
@@ -390,10 +390,10 @@ type dnsxArgs struct {
 func dnsxHandler(ctx context.Context, _ *mcp.CallToolRequest, args dnsxArgs) (*mcp.CallToolResult, any, error) {
 	domain := strings.TrimSpace(args.Domain)
 	if domain == "" {
-		return errResult("domain is required")
+		return refuse("domain is required")
 	}
 	if err := rejectIfFlagLike("domain", domain); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	// -l (not -d): dnsx's -d/-domain is brute-force mode and demands a
 	// wordlist ("-FTL- missing wordlist(w) flag required with domain(d)
@@ -416,10 +416,10 @@ type alterxArgs struct {
 func alterxHandler(ctx context.Context, _ *mcp.CallToolRequest, args alterxArgs) (*mcp.CallToolResult, any, error) {
 	domain := strings.TrimSpace(args.Domain)
 	if domain == "" {
-		return errResult("domain is required")
+		return refuse("domain is required")
 	}
 	if err := rejectIfFlagLike("domain", domain); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	// -l (not -target, which doesn't exist): confirmed live —
 	// "flag provided but not defined: -target". -l is the seed
@@ -439,10 +439,10 @@ type dalfoxArgs struct {
 func dalfoxHandler(ctx context.Context, _ *mcp.CallToolRequest, args dalfoxArgs) (*mcp.CallToolResult, any, error) {
 	url := strings.TrimSpace(args.URL)
 	if url == "" {
-		return errResult("url is required")
+		return refuse("url is required")
 	}
 	if err := rejectIfFlagLike("url", url); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	return runCapturedToFile(ctx, args.OutputFile, "dalfox", "url", url, "--silence", "--no-color")
 }
@@ -455,10 +455,10 @@ type gauArgs struct {
 func gauHandler(ctx context.Context, _ *mcp.CallToolRequest, args gauArgs) (*mcp.CallToolResult, any, error) {
 	domain := strings.TrimSpace(args.Domain)
 	if domain == "" {
-		return errResult("domain is required")
+		return refuse("domain is required")
 	}
 	if err := rejectIfFlagLike("domain", domain); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	// gau's own defaults are --threads 1 (its 4 providers run serially) and
 	// --timeout 45 (per HTTP request) — confirmed live: an unflagged run
@@ -479,7 +479,7 @@ type katanaArgs struct {
 func katanaHandler(ctx context.Context, _ *mcp.CallToolRequest, args katanaArgs) (*mcp.CallToolResult, any, error) {
 	url := strings.TrimSpace(args.URL)
 	if url == "" {
-		return errResult("url is required")
+		return refuse("url is required")
 	}
 	depth := args.Depth
 	if depth <= 0 {
@@ -495,7 +495,7 @@ type checksecArgs struct {
 func checksecHandler(ctx context.Context, _ *mcp.CallToolRequest, args checksecArgs) (*mcp.CallToolResult, any, error) {
 	file := strings.TrimSpace(args.File)
 	if file == "" {
-		return errResult("file is required")
+		return refuse("file is required")
 	}
 	return runCaptured(ctx, "checksec", "--file="+file)
 }
@@ -508,10 +508,10 @@ type radare2Args struct {
 func radare2Handler(ctx context.Context, _ *mcp.CallToolRequest, args radare2Args) (*mcp.CallToolResult, any, error) {
 	file := strings.TrimSpace(args.File)
 	if file == "" {
-		return errResult("file is required")
+		return refuse("file is required")
 	}
 	if err := rejectIfFlagLike("file", file); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	cmd := strings.TrimSpace(args.Command)
 	if cmd == "" {
@@ -530,19 +530,19 @@ type arjunArgs struct {
 func arjunHandler(ctx context.Context, _ *mcp.CallToolRequest, args arjunArgs) (*mcp.CallToolResult, any, error) {
 	url := strings.TrimSpace(args.URL)
 	if url == "" {
-		return errResult("url is required")
+		return refuse("url is required")
 	}
 	argv := []string{"-u", url}
 	if m := strings.TrimSpace(args.Method); m != "" {
 		if err := rejectIfFlagLike("method", m); err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		argv = append(argv, "-m", m)
 	}
 	if args.Wordlist != "" {
 		wl, err := resolveWordlist(args.Wordlist)
 		if err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		argv = append(argv, "-w", wl)
 	}
@@ -558,12 +558,12 @@ type naabuArgs struct {
 func naabuHandler(ctx context.Context, _ *mcp.CallToolRequest, args naabuArgs) (*mcp.CallToolResult, any, error) {
 	target := strings.TrimSpace(args.Target)
 	if target == "" {
-		return errResult("target is required")
+		return refuse("target is required")
 	}
 	argv := []string{"-host", target, "-silent"}
 	if p := strings.TrimSpace(args.Ports); p != "" {
 		if err := rejectIfFlagLike("ports", p); err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		argv = append(argv, "-p", p)
 	}
@@ -580,7 +580,7 @@ type tlsxArgs struct {
 func tlsxHandler(ctx context.Context, _ *mcp.CallToolRequest, args tlsxArgs) (*mcp.CallToolResult, any, error) {
 	target := strings.TrimSpace(args.Target)
 	if target == "" {
-		return errResult("target is required")
+		return refuse("target is required")
 	}
 	argv := []string{"-u", target, "-silent"}
 	if args.SAN {
@@ -601,10 +601,10 @@ type cloudEnumArgs struct {
 func cloudEnumHandler(ctx context.Context, _ *mcp.CallToolRequest, args cloudEnumArgs) (*mcp.CallToolResult, any, error) {
 	kw := strings.TrimSpace(args.Keyword)
 	if kw == "" {
-		return errResult("keyword is required")
+		return refuse("keyword is required")
 	}
 	if err := rejectIfFlagLike("keyword", kw); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	argv := []string{"-k", kw}
 	if args.QuickScan {
@@ -622,15 +622,15 @@ type jwtToolArgs struct {
 func jwtToolHandler(ctx context.Context, _ *mcp.CallToolRequest, args jwtToolArgs) (*mcp.CallToolResult, any, error) {
 	tok := strings.TrimSpace(args.Token)
 	if tok == "" {
-		return errResult("token is required")
+		return refuse("token is required")
 	}
 	if err := rejectIfFlagLike("token", tok); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	argv := []string{tok}
 	if m := strings.TrimSpace(args.Mode); m != "" {
 		if err := rejectIfFlagLike("mode", m); err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		argv = append(argv, "-M", m)
 	}
@@ -645,7 +645,7 @@ type subzyArgs struct {
 func subzyHandler(ctx context.Context, _ *mcp.CallToolRequest, args subzyArgs) (*mcp.CallToolResult, any, error) {
 	target := strings.TrimSpace(args.Target)
 	if target == "" {
-		return errResult("target is required")
+		return refuse("target is required")
 	}
 	argv := []string{"run", "--target", target}
 	return runCapturedToFile(ctx, args.OutputFile, "subzy", argv...)
@@ -660,10 +660,10 @@ type jsluiceArgs struct {
 func jsluiceHandler(ctx context.Context, _ *mcp.CallToolRequest, args jsluiceArgs) (*mcp.CallToolResult, any, error) {
 	url := strings.TrimSpace(args.URL)
 	if url == "" {
-		return errResult("url is required")
+		return refuse("url is required")
 	}
 	if err := rejectIfFlagLike("url", url); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	mode := strings.TrimSpace(args.Mode)
 	if mode != "secrets" {
@@ -680,10 +680,10 @@ type graphqlCopArgs struct {
 func graphqlCopHandler(ctx context.Context, _ *mcp.CallToolRequest, args graphqlCopArgs) (*mcp.CallToolResult, any, error) {
 	url := strings.TrimSpace(args.URL)
 	if url == "" {
-		return errResult("url is required")
+		return refuse("url is required")
 	}
 	if err := rejectIfFlagLike("url", url); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	return runCapturedToFile(ctx, args.OutputFile, "graphql-cop", "-t", url)
 }
@@ -696,7 +696,7 @@ type corsyArgs struct {
 func corsyHandler(ctx context.Context, _ *mcp.CallToolRequest, args corsyArgs) (*mcp.CallToolResult, any, error) {
 	url := strings.TrimSpace(args.URL)
 	if url == "" {
-		return errResult("url is required")
+		return refuse("url is required")
 	}
 	argv := []string{"-u", url}
 	return runCapturedToFile(ctx, args.OutputFile, "corsy", argv...)

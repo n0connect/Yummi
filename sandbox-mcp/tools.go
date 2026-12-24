@@ -24,7 +24,7 @@ import (
 // no matter what it looks like.
 func rejectIfFlagLike(field, value string) error {
 	if strings.HasPrefix(value, "-") {
-		return fmt.Errorf("%s %q looks like a command-line flag, not a value — refusing to pass it through", field, value)
+		return newFailure(codeArgument, "%s %q looks like a command-line flag, not a value — refusing to pass it through", field, value)
 	}
 	return nil
 }
@@ -64,10 +64,10 @@ type nmapArgs struct {
 func nmapHandler(ctx context.Context, _ *mcp.CallToolRequest, args nmapArgs) (*mcp.CallToolResult, any, error) {
 	target := strings.TrimSpace(args.Target)
 	if target == "" {
-		return errResult("target is required")
+		return refuse("target is required")
 	}
 	if err := rejectIfFlagLike("target", target); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	var argv []string
 	if args.ServiceDetection {
@@ -126,16 +126,16 @@ var commonWordlistFallback = "/usr/share/dirb/wordlists/common.txt"
 func resolveWordlist(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return "", fmt.Errorf("wordlist is required")
+		return "", newFailure(codeArgument, "wordlist is required")
 	}
 	dir := wordlistDir()
 	clean := filepath.Clean(name)
 	if clean == "." || strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
-		return "", fmt.Errorf("invalid wordlist path %q", name)
+		return "", newFailure(codeArgument, "invalid wordlist path %q", name)
 	}
 	full := filepath.Join(dir, clean)
 	if !strings.HasPrefix(full, dir+string(filepath.Separator)) {
-		return "", fmt.Errorf("invalid wordlist path %q", name)
+		return "", newFailure(codeArgument, "invalid wordlist path %q", name)
 	}
 	if _, err := os.Stat(full); err != nil {
 		if clean == "common.txt" {
@@ -143,7 +143,7 @@ func resolveWordlist(name string) (string, error) {
 				return commonWordlistFallback, nil
 			}
 		}
-		return "", fmt.Errorf("wordlist %q not found under %s", name, dir)
+		return "", newFailure(codeArgument, "wordlist %q not found under %s", name, dir)
 	}
 	return full, nil
 }
@@ -157,10 +157,10 @@ type whatwebArgs struct {
 func whatwebHandler(ctx context.Context, _ *mcp.CallToolRequest, args whatwebArgs) (*mcp.CallToolResult, any, error) {
 	url := strings.TrimSpace(args.URL)
 	if url == "" {
-		return errResult("url is required")
+		return refuse("url is required")
 	}
 	if err := rejectIfFlagLike("url", url); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	var argv []string
 	if args.Aggression > 0 {
@@ -183,10 +183,10 @@ type curlArgs struct {
 func curlHandler(ctx context.Context, _ *mcp.CallToolRequest, args curlArgs) (*mcp.CallToolResult, any, error) {
 	url := strings.TrimSpace(args.URL)
 	if url == "" {
-		return errResult("url is required")
+		return refuse("url is required")
 	}
 	if err := rejectIfFlagLike("url", url); err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	argv := []string{"-s"}
 	if args.HeadersOnly {
@@ -199,13 +199,13 @@ func curlHandler(ctx context.Context, _ *mcp.CallToolRequest, args curlArgs) (*m
 	}
 	if method := strings.TrimSpace(args.Method); method != "" {
 		if err := rejectIfFlagLike("method", method); err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		argv = append(argv, "-X", method)
 	}
 	hdrArgv, err := headerFlags(args.Headers)
 	if err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	argv = append(argv, hdrArgv...)
 	if args.Data != "" {
@@ -225,11 +225,11 @@ type gobusterArgs struct {
 func gobusterHandler(ctx context.Context, _ *mcp.CallToolRequest, args gobusterArgs) (*mcp.CallToolResult, any, error) {
 	url := strings.TrimSpace(args.URL)
 	if url == "" {
-		return errResult("url is required")
+		return refuse("url is required")
 	}
 	wl, err := resolveWordlist(args.Wordlist)
 	if err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	argv := []string{"dir", "-u", url, "-w", wl}
 	if args.Extensions != "" {
@@ -251,11 +251,11 @@ type ffufArgs struct {
 func ffufHandler(ctx context.Context, _ *mcp.CallToolRequest, args ffufArgs) (*mcp.CallToolResult, any, error) {
 	url := strings.TrimSpace(args.URL)
 	if url == "" {
-		return errResult("url is required")
+		return refuse("url is required")
 	}
 	wl, err := resolveWordlist(args.Wordlist)
 	if err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	// Only append /FUZZ to the URL when neither the URL nor a POST body
 	// already carries the FUZZ keyword — a body-based fuzz job (data
@@ -267,19 +267,19 @@ func ffufHandler(ctx context.Context, _ *mcp.CallToolRequest, args ffufArgs) (*m
 	argv := []string{"-u", url, "-w", wl, "-s"}
 	if args.MatchCodes != "" {
 		if err := rejectIfFlagLike("match_codes", args.MatchCodes); err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		argv = append(argv, "-mc", args.MatchCodes)
 	}
 	if method := strings.TrimSpace(args.Method); method != "" {
 		if err := rejectIfFlagLike("method", method); err != nil {
-			return errResult(err.Error())
+			return failResult(err)
 		}
 		argv = append(argv, "-X", method)
 	}
 	hdrArgv, err := headerFlags(args.Headers)
 	if err != nil {
-		return errResult(err.Error())
+		return failResult(err)
 	}
 	argv = append(argv, hdrArgv...)
 	if args.Data != "" {
@@ -296,7 +296,7 @@ type niktoArgs struct {
 func niktoHandler(ctx context.Context, _ *mcp.CallToolRequest, args niktoArgs) (*mcp.CallToolResult, any, error) {
 	host := strings.TrimSpace(args.Host)
 	if host == "" {
-		return errResult("host is required")
+		return refuse("host is required")
 	}
 	return runCapturedToFile(ctx, args.OutputFile, "nikto", "-h", host)
 }

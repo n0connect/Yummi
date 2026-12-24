@@ -209,7 +209,7 @@ func dialAddresses(ctx context.Context, addresses []string, port string) (net.Co
 	if err != nil {
 		return nil, err
 	}
-	return nil, fmt.Errorf("no address available")
+	return nil, newFailure(codeBrowserNavigate, "no address available")
 }
 
 func (p *browserProxy) Close() error {
