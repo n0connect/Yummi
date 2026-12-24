@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import sys
 from typing import Any, Awaitable, Callable, Literal, TypedDict, TypeVar
 
@@ -29,11 +28,12 @@ from langgraph.graph import END, StateGraph
 from langgraph.prebuilt import create_react_agent
 from langgraph.types import Command
 
-from . import config
+from . import config, log
 from . import persona as persona_mod
+from .errors import BrainError, Code
 from .persona import Persona, SubAgentPersona
 
-logger = logging.getLogger(__name__)
+logger = log.get(__name__)
 _T = TypeVar("_T")
 
 
@@ -49,21 +49,17 @@ async def _with_retry(call: Callable[[], Awaitable[_T]], *, attempts: int = 3, b
     which surfaces from langchain_openai as a bare ValueError, not an
     HTTP-level error the OpenAI SDK's own retry logic would ever see.
     """
-    last_exc: Exception | None = None
-    for attempt in range(1, attempts + 1):
+    attempt = 1
+    while True:
         try:
             return await call()
         except Exception as e:  # noqa: BLE001 - intentionally broad, see docstring
-            last_exc = e
-            if attempt < attempts:
-                delay = base_delay * attempt
-                logger.warning(
-                    "transient LLM call failure (attempt %d/%d): %s — retrying in %.0fs",
-                    attempt, attempts, e, delay,
-                )
-                await asyncio.sleep(delay)
-    assert last_exc is not None
-    raise last_exc
+            log.failure(logger, Code.MODEL_CALL_FAILED, f"attempt {attempt}/{attempts}: {e}")
+            if attempt >= attempts:
+                raise
+        await asyncio.sleep(base_delay * attempt)
+        attempt += 1
+
 
 # Used only if persona/v0.1/subagents fails to load at all (missing
 # directory, bad checkout) — keeps the graph functional in degraded mode
@@ -215,7 +211,7 @@ def _parse_plan(raw: str, *, fallback_goal: str, valid_roles: set[str]) -> list[
     try:
         items = json.loads(text)
         if not isinstance(items, list) or not items:
-            raise ValueError("planner reply is not a non-empty JSON array")
+            raise BrainError(Code.PLAN_UNREADABLE, "planner reply is not a non-empty JSON array")
         plan: list[PlanStep] = []
         for i, item in enumerate(items):
             if not isinstance(item, dict):
@@ -227,9 +223,9 @@ def _parse_plan(raw: str, *, fallback_goal: str, valid_roles: set[str]) -> list[
             plan.append({"id": f"s{i + 1}", "role": str(role), "description": str(description), "status": "pending"})
         if plan:
             return plan
-        raise ValueError("no valid steps survived validation")
+        raise BrainError(Code.PLAN_UNREADABLE, "no valid steps survived validation")
     except Exception as e:  # noqa: BLE001 - any parse/shape failure degrades the same way
-        logger.warning("planner: could not parse a structured plan (%s) — falling back to a single step", e)
+        log.failure(logger, Code.PLAN_UNREADABLE, e)
         return [{"id": "s1", "role": "", "description": fallback_goal, "status": "pending"}]
 
 
@@ -262,7 +258,7 @@ async def _fetch_tool_text(tools_by_name: dict[str, Any], name: str, args: dict[
     try:
         result = await tool.ainvoke(args)
     except Exception as e:  # noqa: BLE001
-        logger.warning("planner: %s fetch failed: %s", name, e)
+        log.failure(logger, Code.TOOL_FAILED, f"planner, {name}: {e}")
         return ""
     return str(result)
 
@@ -508,7 +504,7 @@ async def _propose_skill_from_run(tools_by_name: dict[str, Any], state: BrainSta
             }
         )
     except Exception as e:  # noqa: BLE001
-        logger.warning("summarize: yummi_propose_skill failed: %s", e)
+        log.failure(logger, Code.TOOL_FAILED, f"summarize, yummi_propose_skill: {e}")
 
 
 async def build_graph(cfg: config.Config | None = None):

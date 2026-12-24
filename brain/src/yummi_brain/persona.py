@@ -16,14 +16,16 @@ this module follows the same shape, see load()'s error handling below).
 
 from __future__ import annotations
 
-import logging
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
 
-logger = logging.getLogger(__name__)
+from . import log
+from .errors import Code
+
+logger = log.get(__name__)
 
 
 def _persona_dir() -> Path:
@@ -53,14 +55,14 @@ def _load_yaml_dict(path: Path) -> dict | None:
         with path.open("r", encoding="utf-8") as f:
             data = yaml.safe_load(f)
     except (OSError, yaml.YAMLError) as e:
-        logger.warning("skipping unreadable persona file %s: %s", path, e)
+        log.failure(logger, Code.PERSONA_SKIPPED, f"{path}: {e}")
         return None
     if data is None:
         return {}
     if not isinstance(data, dict):
-        logger.warning(
-            "skipping %s: expected a YAML mapping at the document root, got %s",
-            path, type(data).__name__,
+        log.failure(
+            logger, Code.PERSONA_SKIPPED,
+            f"{path}: expected a YAML mapping at the document root, got {type(data).__name__}",
         )
         return None
     return data

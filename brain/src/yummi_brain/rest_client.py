@@ -15,8 +15,10 @@ from typing import Any
 
 import httpx
 
+from .errors import BrainError, Code
 
-class YummiAPIError(RuntimeError):
+
+class YummiAPIError(BrainError):
     """Raised for EVERY way a request to the orchestrator can fail — an HTTP
     4xx/5xx (e.g. HandleSandboxExec returning 403 because RunScopedCommand
     found the target out of scope), a transport-level failure (orchestrator
@@ -28,10 +30,32 @@ class YummiAPIError(RuntimeError):
     which every tool's `except YummiAPIError` doesn't match, so the model
     would see a raw Python traceback instead of a normal "REJECTED: ..."
     it can reason about and retry or report. The message is deliberately
-    the server's own detail text where one exists: the model needs to know
-    WHY (out of scope vs. gateway unavailable vs. validation error), not
-    just that something failed.
+    the server's own explanation: the model needs to know WHY (out of scope
+    vs. gateway unavailable vs. validation error), not just that something
+    failed.
     """
+
+
+def _explain(resp: httpx.Response) -> str:
+    """What the orchestrator's problem response says (internal/api/respond.go):
+    title and code, the part of the request it is about, and the failure behind
+    it. Anything else, e.g. an answer of the proxy in front, is quoted as it is.
+    """
+    try:
+        body = resp.json()
+    except ValueError:
+        return resp.text
+    if not isinstance(body, dict):
+        return resp.text
+    parts = [_labelled(body), body.get("detail")]
+    if isinstance(body.get("cause"), dict):
+        parts.append("cause: " + _labelled(body["cause"]))
+    return " — ".join(str(part) for part in parts if part) or resp.text
+
+
+def _labelled(problem: dict[str, Any]) -> str:
+    title, code = problem.get("title") or "", problem.get("code")
+    return f"{title} ({code})" if code else title
 
 
 @dataclass
@@ -59,21 +83,16 @@ class YummiClient:
             # other transport-level failure httpx can raise — none of them
             # are YummiAPIError by default, so without this they'd bypass
             # every tool's error handling entirely (see class doc above).
-            raise YummiAPIError(f"{method} {path} -> could not reach orchestrator: {e}") from e
+            raise YummiAPIError(Code.API_UNREACHABLE, f"{method} {path} -> could not reach orchestrator: {e}") from e
         if resp.status_code >= 400:
-            detail = resp.text
-            try:
-                body = resp.json()
-                detail = body.get("detail") or body.get("title") or detail
-            except Exception:
-                pass
-            raise YummiAPIError(f"{method} {path} -> {resp.status_code}: {detail}")
+            raise YummiAPIError(Code.API_REJECTED, f"{method} {path} -> {resp.status_code}: {_explain(resp)}")
         if not resp.content:
             return {}
         try:
             return resp.json()
         except jsonlib.JSONDecodeError as e:
             raise YummiAPIError(
+                Code.API_REPLY_INVALID,
                 f"{method} {path} -> 200 OK but response body isn't valid JSON: {e}"
             ) from e
 

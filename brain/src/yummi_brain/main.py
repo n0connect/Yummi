@@ -8,12 +8,19 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import sys
 
 from langgraph.errors import GraphRecursionError
 
-from . import config
+from . import config, log
+from .errors import BrainError, Code, code_of
 from .graph import _render_plan, build_graph
+
+logger = log.get(__name__)
+
+# Each supervisor<->specialist handoff is one step.
+MAX_HANDOFFS = 60
 
 
 async def run(goal: str) -> bool:
@@ -22,9 +29,9 @@ async def run(goal: str) -> bool:
     (outer step budget exhausted). cli() turns this into an exit code.
     """
     cfg = config.load()
-    print(f"Target orchestrator: {cfg.orchestrator_url}")
-    print(f"Model: {cfg.model_name} @ {cfg.model_base_url}")
-    print(f"Session: {cfg.session_id}\n")
+    log.emit(f"Target orchestrator: {cfg.orchestrator_url}")
+    log.emit(f"Model: {cfg.model_name} @ {cfg.model_base_url}")
+    log.emit(f"Session: {cfg.session_id}\n")
 
     graph, mcp_client, saver_cm = await build_graph(cfg)
     try:
@@ -39,7 +46,7 @@ async def run(goal: str) -> bool:
         # one step here, however many internal ReAct turns it takes
         # inside) — see graph.py's own recursion_limit=10 on the
         # specialist's own agent.ainvoke for the inner bound.
-        thread = {"configurable": {"thread_id": cfg.session_id}, "recursion_limit": 60}
+        thread = {"configurable": {"thread_id": cfg.session_id}, "recursion_limit": MAX_HANDOFFS}
         final_state = None
         completed = True
         try:
@@ -51,47 +58,45 @@ async def run(goal: str) -> bool:
             ):
                 final_state = event
                 if not plan_shown and event.get("plan"):
-                    print(f"--> plan:\n{_render_plan(event['plan'])}\n")
+                    log.emit(f"--> plan:\n{_render_plan(event['plan'])}\n")
                     plan_shown = True
                 nxt = event.get("next")
                 if nxt:
-                    print(f"--> routed to: {nxt}")
+                    log.emit(f"--> routed to: {nxt}")
                 for msg in event.get("messages", [])[-1:]:
                     content = getattr(msg, "content", None)
                     if content:
                         role = getattr(msg, "type", getattr(msg, "role", "?"))
-                        print(f"[{role}] {str(content)[:2000]}")
+                        log.emit(f"[{role}] {str(content)[:2000]}")
         except GraphRecursionError:
             # The outer supervisor<->specialist graph — unlike the inner
             # per-specialist ReAct loop, which degrades gracefully on its
             # own recursion_limit — raises here instead of returning
             # (live-verified: see tests/test_graph_recursion.py). A goal
-            # with enough distinct parts to need more than 60 handoffs is a
+            # with enough distinct parts to need more handoffs than that is a
             # real, expected outcome, not a crash — report whatever partial
             # progress final_state already holds instead of a raw
             # traceback, and let the caller see this as incomplete (not
             # equivalent to reaching FINISH) via the return value.
             completed = False
-            print(
-                "\n[step budget exhausted: reached the 60-handoff limit before "
-                "the goal was judged complete — see partial progress below]"
-            )
+            log.failure(logger, Code.STEP_BUDGET, f"reached the limit of {MAX_HANDOFFS} handoffs")
+            log.emit("\n[step budget exhausted before the goal was judged complete — see partial progress below]")
 
         report = (final_state or {}).get("report", "")
         if report:
-            print("\n=== FINAL REPORT ===")
-            print(report)
+            log.emit("\n=== FINAL REPORT ===")
+            log.emit(report)
         else:
             # No synthesized report — either the run never reached FINISH
             # (step budget exhausted) or summarize's own LLM call failed.
             # Fall back to the raw message trail so the operator still sees
             # what happened instead of nothing at all.
-            print("\n=== FINAL STATE (no synthesized report) ===")
+            log.emit("\n=== FINAL STATE (no synthesized report) ===")
             if final_state:
                 for msg in final_state.get("messages", []):
                     content = getattr(msg, "content", None)
                     if content:
-                        print(f"- {str(content)[:500]}")
+                        log.emit(f"- {str(content)[:500]}")
         return completed
     finally:
         # MultiServerMCPClient is NOT a context manager as of
@@ -105,13 +110,24 @@ async def run(goal: str) -> bool:
 
 
 def cli() -> None:
+    log.setup()
     parser = argparse.ArgumentParser(description="Run Yummi's LangGraph brain against a goal.")
     parser.add_argument("goal", nargs="?", help="The operator's goal, in natural language.")
     args = parser.parse_args()
     goal = args.goal or sys.stdin.read().strip()
     if not goal:
         parser.error("no goal provided (pass as an argument or pipe via stdin)")
-    completed = asyncio.run(run(goal))
+    try:
+        completed = asyncio.run(run(goal))
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except Exception as err:  # noqa: BLE001 - the boundary: a code for the operator, the traceback for the log
+        log.failure(logger, Code.UNEXPECTED, err, level=logging.ERROR)
+        if not isinstance(err, BrainError):
+            logger.debug("traceback", exc_info=err)
+        code = code_of(err)
+        log.emit(f"{code.message} ({code.id})")
+        sys.exit(2)
     sys.exit(0 if completed else 1)
 
 

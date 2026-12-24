@@ -10,6 +10,8 @@ from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
+from .errors import BrainError, Code
+
 load_dotenv()
 
 
@@ -59,7 +61,8 @@ def load() -> Config:
     checkpoint_db_path = os.getenv("YUMMI_BRAIN_CHECKPOINT_DB") or "yummi_brain_checkpoints.sqlite"
 
     if not model_api_key:
-        raise RuntimeError(
+        raise BrainError(
+            Code.CONFIG_MISSING,
             "YUMMI_BRAIN_MODEL_API_KEY is not set. This is your OpenRouter (or other "
             "OpenAI-compatible provider) API key — the brain has no local-model fallback, "
             "unlike the Go orchestrator's eino backend. See brain/.env.example."

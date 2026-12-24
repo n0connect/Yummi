@@ -16,13 +16,18 @@ way an MCP client like Claude Desktop spawns a server).
 
 from __future__ import annotations
 
+import functools
 import json
 import os
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
+from . import log
 from .rest_client import YummiAPIError, YummiClient
 
+logger = log.get(__name__)
 mcp = FastMCP("yummi")
 # Deliberately NOT config.load(): this server only ever needs the
 # orchestrator's URL, never a model API key — config.load() validates
@@ -33,24 +38,34 @@ mcp = FastMCP("yummi")
 _client = YummiClient(base_url=(os.getenv("YUMMI_ORCHESTRATOR_URL") or "http://127.0.0.1:9080").rstrip("/"))
 
 
+def _tool(call: Callable[..., Awaitable[str]]) -> Callable[..., Awaitable[str]]:
+    """Register a tool whose failed requests are an answer, not an exception: the
+    model reads why it was refused and can react."""
+
+    @functools.wraps(call)
+    async def guarded(*args: Any, **kwargs: Any) -> str:
+        try:
+            return await call(*args, **kwargs)
+        except YummiAPIError as e:
+            log.failure(logger, e.code, e)
+            return f"REJECTED: {e}"
+
+    return mcp.tool()(guarded)
+
+
 def _fmt(obj: object) -> str:
     return json.dumps(obj, indent=2, default=str)
 
 
-@mcp.tool()
+@_tool
 async def yummi_exec(command: str, session_id: str, rationale: str) -> str:
     """Run a shell command inside Yummi's Kali sandbox. The gateway enforces
     scope fail-closed: a command whose target isn't allowed is rejected, not
     silently dropped or worked around. rationale is recorded for the audit
     trail — explain what this command is for, not just what it does.
     """
-    try:
-        result = await _client.exec_command(command=command, session_id=session_id)
-    except YummiAPIError as e:
-        return f"REJECTED: {e}"
+    result = await _client.exec_command(command=command, session_id=session_id)
     lines = [f"exit_code={result.get('exit_code')}"]
-    if result.get("warning"):
-        lines.append(f"WARNING: {result['warning']}")
     if result.get("stdout"):
         lines.append("--- stdout ---\n" + result["stdout"])
     if result.get("stderr"):
@@ -58,7 +73,7 @@ async def yummi_exec(command: str, session_id: str, rationale: str) -> str:
     return "\n".join(lines)
 
 
-@mcp.tool()
+@_tool
 async def yummi_get_scope(session_id: str) -> str:
     """Read the operator-set boundary: gateway egress mode (block/allow/ask),
     active temporary rules, and connection status. Call this before assuming
@@ -66,16 +81,13 @@ async def yummi_get_scope(session_id: str) -> str:
     currently allowed, the gateway enforces it independent of anything this
     tool reports.
     """
-    try:
-        status = await _client.get_gateway_status()
-        rules = await _client.list_gateway_rules()
-        egress = await _client.get_egress_mode()
-    except YummiAPIError as e:
-        return f"REJECTED: {e}"
+    status = await _client.get_gateway_status()
+    rules = await _client.list_gateway_rules()
+    egress = await _client.get_egress_mode()
     return _fmt({"gateway_status": status, "egress_mode": egress, "active_rules": rules})
 
 
-@mcp.tool()
+@_tool
 async def yummi_request_egress(target: str, reason: str, ttl_secs: int = 300) -> str:
     """Ask the gateway to temporarily allow reaching `target`. target MUST be
     a literal IP or CIDR (e.g. "203.0.113.10/32") — a hostname is rejected;
@@ -89,14 +101,11 @@ async def yummi_request_egress(target: str, reason: str, ttl_secs: int = 300) ->
     boundary this can never widen. ttl_secs is capped at 86400 (24h)
     server-side.
     """
-    try:
-        result = await _client.add_temporary_rule(network=target, reason=reason, ttl_secs=ttl_secs)
-    except YummiAPIError as e:
-        return f"REJECTED: {e}"
+    result = await _client.add_temporary_rule(network=target, reason=reason, ttl_secs=ttl_secs)
     return _fmt(result)
 
 
-@mcp.tool()
+@_tool
 async def yummi_record_finding(
     session_id: str, title: str, severity: str, description: str = "", evidence: str = ""
 ) -> str:
@@ -110,28 +119,22 @@ async def yummi_record_finding(
     it in your own summary text, it needs to exist as a durable, queryable
     record.
     """
-    try:
-        result = await _client.record_finding(
-            session_id=session_id, title=title, severity=severity, description=description, evidence=evidence
-        )
-    except YummiAPIError as e:
-        return f"REJECTED: {e}"
+    result = await _client.record_finding(
+        session_id=session_id, title=title, severity=severity, description=description, evidence=evidence
+    )
     return _fmt(result)
 
 
-@mcp.tool()
+@_tool
 async def yummi_list_findings(session_id: str) -> str:
     """List every finding recorded so far in this session — use this to
     check what's already been documented before declaring the task done.
     """
-    try:
-        result = await _client.list_findings(session_id)
-    except YummiAPIError as e:
-        return f"REJECTED: {e}"
+    result = await _client.list_findings(session_id)
     return _fmt(result)
 
 
-@mcp.tool()
+@_tool
 async def yummi_list_skills() -> str:
     """List Yummi's loaded skill playbooks (persona/v0.1/skills/*.yaml) —
     declarative, human-reviewed knowledge on how to approach a given kind of
@@ -142,14 +145,11 @@ async def yummi_list_skills() -> str:
     authority by itself, you still need yummi_exec/yummi_request_egress for
     anything it recommends.
     """
-    try:
-        result = await _client.list_skills()
-    except YummiAPIError as e:
-        return f"REJECTED: {e}"
+    result = await _client.list_skills()
     return _fmt(result)
 
 
-@mcp.tool()
+@_tool
 async def yummi_propose_skill(
     task_id: str, session_id: str, goal: str, summary: str, observations: list[str] | None = None
 ) -> str:
@@ -164,16 +164,13 @@ async def yummi_propose_skill(
     draft costs nothing beyond one skipped review. Skip this for a failed
     or trivial task — nothing worth learning from an empty trajectory.
     """
-    try:
-        result = await _client.propose_skill(
-            task_id=task_id, session_id=session_id, goal=goal, summary=summary, observations=observations
-        )
-    except YummiAPIError as e:
-        return f"REJECTED: {e}"
+    result = await _client.propose_skill(
+        task_id=task_id, session_id=session_id, goal=goal, summary=summary, observations=observations
+    )
     return _fmt(result)
 
 
-@mcp.tool()
+@_tool
 async def yummi_list_tactics(tool: str = "", limit: int = 50) -> str:
     """List learned procedural tactics: past command patterns (target
     redacted to <TARGET>) with their outcome (worked/failed/inconclusive),
@@ -184,14 +181,11 @@ async def yummi_list_tactics(tool: str = "", limit: int = 50) -> str:
     tool you're unsure how to invoke effectively, or after a command fails,
     to see if a known-working variant already exists.
     """
-    try:
-        result = await _client.list_tactics(tool=tool, limit=limit)
-    except YummiAPIError as e:
-        return f"REJECTED: {e}"
+    result = await _client.list_tactics(tool=tool, limit=limit)
     return _fmt(result)
 
 
-@mcp.tool()
+@_tool
 async def yummi_get_context(session_id: str) -> str:
     """Read this session's persistent memory: long-lived notes (code maps,
     documentation mappings, module/target relationships) written by an agent
@@ -202,27 +196,22 @@ async def yummi_get_context(session_id: str) -> str:
     yummi_record_finding for anything you discover that should be durably
     recorded.
     """
-    try:
-        result = await _client.get_context(session_id)
-    except YummiAPIError as e:
-        return f"REJECTED: {e}"
+    result = await _client.get_context(session_id)
     return _fmt(result)
 
 
-@mcp.tool()
+@_tool
 async def yummi_read_gateway_audit(limit: int = 20) -> str:
     """Read the gateway's tamper-evident (SHA-256 hash-chained) audit log —
     every scope decision, rule change, and egress-mode change. Use this to
     understand WHY a command was rejected, not just that it was.
     """
-    try:
-        result = await _client.read_gateway_audit(limit=limit)
-    except YummiAPIError as e:
-        return f"REJECTED: {e}"
+    result = await _client.read_gateway_audit(limit=limit)
     return _fmt(result)
 
 
 def run() -> None:
+    log.setup()
     mcp.run(transport="stdio")
 
 
