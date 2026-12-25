@@ -58,7 +58,7 @@ type Config struct {
 	EinoModelBaseURL string
 	EinoModelName    string
 	EinoModelAPIKey  string
-	EinoProvider     string // "ollama" | "openrouter" | "openai" (auto-detected if blank)
+	EinoProvider     string // name for the log; blank: llm.DetectProvider
 	EinoModelNumCtx  int
 	// EinoModelMaxTokens caps a single ReAct turn's completion size against a
 	// metered cloud target (OpenRouter/OpenAI) — see
@@ -275,22 +275,4 @@ func (c *Config) ChatTimeout() time.Duration {
 		return 90 * time.Second
 	}
 	return 240 * time.Second
-}
-
-// ResolvedEinoProvider returns the effective provider for Eino ("ollama", "openrouter", "openai").
-// Auto-detects based on BaseURL or APIKey if not explicitly set.
-func (c *Config) ResolvedEinoProvider() string {
-	if c.EinoProvider != "" {
-		return c.EinoProvider
-	}
-	if strings.Contains(c.EinoModelBaseURL, "openrouter.ai") {
-		return "openrouter"
-	}
-	if strings.Contains(c.EinoModelBaseURL, "api.openai.com") {
-		return "openai"
-	}
-	if c.EinoModelAPIKey != "" && c.EinoModelAPIKey != "ollama" {
-		return "openai"
-	}
-	return "ollama"
 }

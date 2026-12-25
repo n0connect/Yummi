@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/n0connect/yummi/orchestrator/internal/agent"
-	"github.com/n0connect/yummi/orchestrator/internal/apperr"
-	"github.com/n0connect/yummi/orchestrator/internal/llm"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/llm"
 )
 
 // OpenAIChatClient is a minimal agent.LLM adapter over an OpenAI-compatible
@@ -79,8 +80,8 @@ func (c *OpenAIChatClient) Chat(ctx context.Context, system, user string) (strin
 	for k, v := range agent.OpenRouterCompressionOff(c.baseURL) {
 		payload[k] = v
 	}
-	isOllama := (c.apiKey == "" || c.apiKey == "ollama") && !strings.Contains(c.baseURL, "openrouter.ai") && !strings.Contains(c.baseURL, "api.openai.com")
-	if c.numCtx > 0 && isOllama {
+	provider := llm.DetectProvider(c.baseURL, c.apiKey)
+	if c.numCtx > 0 && provider == llm.ProviderOllama {
 		payload["options"] = map[string]any{"num_ctx": c.numCtx}
 	}
 	if mt := resolveMaxTokens(c.baseURL, c.maxTokens); mt != nil {
@@ -98,9 +99,8 @@ func (c *OpenAIChatClient) Chat(ctx context.Context, system, user string) (strin
 	if c.apiKey != "" && c.apiKey != "ollama" {
 		req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	}
-	if strings.Contains(c.baseURL, "openrouter.ai") {
-		req.Header.Set("HTTP-Referer", "https://github.com/n0connect/yummi")
-		req.Header.Set("X-Title", "Yummi Pentest Conductor")
+	for name, value := range provider.Headers() {
+		req.Header.Set(name, value)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

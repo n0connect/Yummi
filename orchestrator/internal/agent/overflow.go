@@ -1,6 +1,10 @@
 package agent
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/n0connect/yummi/orchestrator/internal/llm"
+)
 
 // overflowMarkers are the substrings that identify a model-context-window
 // overflow in a provider error. OpenRouter documents the machine-readable form
@@ -45,7 +49,7 @@ func IsContextOverflow(err error) bool {
 // both backends), so the provider must not rewrite the prompt underneath it.
 // Returns nil for every non-OpenRouter base URL.
 func OpenRouterCompressionOff(baseURL string) map[string]any {
-	if !strings.Contains(baseURL, "openrouter.ai") {
+	if llm.DetectProvider(baseURL, "") != llm.ProviderOpenRouter {
 		return nil
 	}
 	return map[string]any{

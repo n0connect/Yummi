@@ -9,13 +9,14 @@ package eino
 
 import (
 	"context"
-	"github.com/n0connect/yummi/orchestrator/internal/agent"
-	"github.com/n0connect/yummi/orchestrator/internal/apperr"
-	"strings"
 	"time"
 
 	"github.com/cloudwego/eino-ext/components/model/openai"
 	"github.com/cloudwego/eino/components/model"
+
+	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/llm"
 )
 
 // defaultCloudMaxTokens caps a single ReAct turn's completion size against a
@@ -44,7 +45,7 @@ func resolveMaxTokens(baseURL string, explicit int) *int {
 		v := explicit
 		return &v
 	}
-	if strings.Contains(baseURL, "openrouter.ai") || strings.Contains(baseURL, "api.openai.com") {
+	if llm.DetectProvider(baseURL, "").Metered() {
 		v := defaultCloudMaxTokens
 		return &v
 	}
@@ -76,19 +77,15 @@ func NewOllamaChatModel(ctx context.Context, baseURL, modelName, apiKey string, 
 		MaxTokens:   resolveMaxTokens(baseURL, maxTokens),
 	}
 	extra := map[string]any{}
-	// Only inject Ollama-specific options when talking to Ollama
-	isOllama := apiKey == "ollama" && !strings.Contains(baseURL, "openrouter.ai") && !strings.Contains(baseURL, "api.openai.com")
-	if numCtx > 0 && isOllama {
+	provider := llm.DetectProvider(baseURL, apiKey)
+	if numCtx > 0 && provider == llm.ProviderOllama {
 		extra["options"] = map[string]any{"num_ctx": numCtx}
 	}
 	if reasoning {
 		extra["reasoning_effort"] = "high"
 	}
-	if strings.Contains(baseURL, "openrouter.ai") {
-		extra["headers"] = map[string]string{
-			"HTTP-Referer": "https://github.com/n0connect/yummi",
-			"X-Title":      "Yummi Pentest Conductor",
-		}
+	if headers := provider.Headers(); headers != nil {
+		extra["headers"] = headers
 	}
 	// Yummi owns context management on this backend; OpenRouter must not
 	// silently rewrite the prompt (see agent.OpenRouterCompressionOff).

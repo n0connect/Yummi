@@ -46,7 +46,7 @@ Those model names are configuration defaults and dated project choices, not comp
 | `YUMMI_EINO_MODEL_BASE_URL` | Empty: Eino derives Ollama URL plus `/v1`. An explicit URL must contain the required path prefix. |
 | `YUMMI_EINO_MODEL_NAME` | Empty: inherits configured model name. |
 | `YUMMI_EINO_MODEL_API_KEY` | Empty: no supplied provider key. |
-| `YUMMI_EINO_PROVIDER` | Empty: infer `ollama`, `openrouter` or `openai` from endpoint/key; setting provider alone does not choose an endpoint. |
+| `YUMMI_EINO_PROVIDER` | Name shown in logs and `make doctor`. Empty: `ollama`, `openrouter`, `openai` or `openai-compatible`, inferred from endpoint and key. Requests always follow the inferred provider; this setting does not change them. |
 | `YUMMI_EINO_MODEL_NUM_CTX` | `0`: inherit resolved profile. |
 | `YUMMI_EINO_MODEL_MAX_TOKENS` | `0`: use client policy (8192 for recognized OpenRouter/OpenAI cloud URLs, no explicit cap for local URLs). Native loader setting; not forwarded by checked-in Compose. |
 

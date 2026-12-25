@@ -290,7 +290,7 @@ YUMMI_OLLAMA_URL=http://localhost:11434  # empty + no endpoint override = no mod
 YUMMI_OLLAMA_MODEL=gpt-oss:20b           # explicit model wins; tier selects model only when model is unset
 YUMMI_OLLAMA_TIER=standard               # standard | expert
 YUMMI_AGENT_BACKEND=graph                # graph (graph state machine) | eino (ReAct loop)
-YUMMI_EINO_PROVIDER=ollama               # ollama | openrouter | openai
+YUMMI_EINO_PROVIDER=ollama               # name shown in logs; requests follow llm.DetectProvider (endpoint + key)
 YUMMI_EINO_MODEL_BASE_URL=               # custom OpenAI-compatible / OpenRouter base URL
 YUMMI_EINO_MODEL_NAME=                   # custom model tag (e.g., anthropic/claude-3.5-sonnet, gpt-4o)
 YUMMI_EINO_MODEL_API_KEY=                # API key for OpenRouter / OpenAI

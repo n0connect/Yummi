@@ -59,11 +59,7 @@ func (c *OpenAIClient) Model() string {
 	return c.model
 }
 
-func (c *OpenAIClient) isOllamaCompat() bool {
-	return (c.apiKey == "" || c.apiKey == "ollama") &&
-		!strings.Contains(c.baseURL, "openrouter.ai") &&
-		!strings.Contains(c.baseURL, "api.openai.com")
-}
+func (c *OpenAIClient) provider() Provider { return DetectProvider(c.baseURL, c.apiKey) }
 
 func (c *OpenAIClient) newRequest(ctx context.Context, payload map[string]any) (*http.Request, error) {
 	body, err := json.Marshal(payload)
@@ -78,9 +74,8 @@ func (c *OpenAIClient) newRequest(ctx context.Context, payload map[string]any) (
 	if c.apiKey != "" && c.apiKey != "ollama" {
 		req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	}
-	if strings.Contains(c.baseURL, "openrouter.ai") {
-		req.Header.Set("HTTP-Referer", "https://github.com/n0connect/yummi")
-		req.Header.Set("X-Title", "Yummi Pentest Conductor")
+	for name, value := range c.provider().Headers() {
+		req.Header.Set(name, value)
 	}
 	return req, nil
 }
@@ -108,7 +103,7 @@ func (c *OpenAIClient) chatHistory(ctx context.Context, system string, history [
 		"messages": toOpenAIMessages(system, history),
 		"stream":   false,
 	}
-	if c.numCtx > 0 && c.isOllamaCompat() {
+	if c.numCtx > 0 && c.provider() == ProviderOllama {
 		payload["options"] = map[string]any{"num_ctx": c.numCtx}
 	}
 	req, err := c.newRequest(ctx, payload)
@@ -169,7 +164,7 @@ func (c *OpenAIClient) chatHistoryStream(ctx context.Context, system string, his
 		"messages": toOpenAIMessages(system, history),
 		"stream":   true,
 	}
-	if c.numCtx > 0 && c.isOllamaCompat() {
+	if c.numCtx > 0 && c.provider() == ProviderOllama {
 		payload["options"] = map[string]any{"num_ctx": c.numCtx}
 	}
 	req, err := c.newRequest(ctx, payload)

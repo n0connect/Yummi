@@ -265,8 +265,9 @@ func (p *agentParts) einoRunner() agent.TaskRunner {
 	top.SubAgents = specialists
 	top.SubAgentHints = p.hints
 	top.SubAgentTimeout = subAgentTimeout
+	provider := firstNonEmpty(p.cfg.EinoProvider, string(llm.DetectProvider(m.baseURL, m.apiKey)))
 	slog.Info("agent backend ready", "backend", backendEino, "specialists", len(specialists),
-		"model", m.name, "base_url", m.baseURL, "provider", p.cfg.ResolvedEinoProvider())
+		"model", m.name, "base_url", m.baseURL, "provider", provider)
 	return p.newEinoRunner(top)
 }
 
