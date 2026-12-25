@@ -111,13 +111,16 @@ func TestStopEndsTheApprovalWait(t *testing.T) {
 	runs := agent.NewActiveRuns()
 	ctx, end := runs.Begin(context.Background(), g.tasks, g.task.ID)
 	defer end()
+	stopped := make(chan struct{})
 	time.AfterFunc(100*time.Millisecond, func() {
+		defer close(stopped)
 		if err := runs.Stop(g.tasks, g.gate, g.task.ID); err != nil {
 			t.Error(err)
 		}
 	})
 
 	err := g.invoke(ctx, t)
+	<-stopped // the wait ends first, the task is marked right after it
 
 	if err == nil {
 		t.Fatal("the tool call of a stopped task succeeded")
