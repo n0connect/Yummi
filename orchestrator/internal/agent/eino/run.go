@@ -101,7 +101,8 @@ type run struct {
 	parts  []string // empty for a goal that asks for one thing
 	budget int
 	brief  string // stands in front of every opening message
-	agent  *adk.Runner
+	// newAgent builds the agent for one attempt that may take steps steps.
+	newAgent func(ctx context.Context, steps int) (*adk.Runner, error)
 
 	trace    *runTrace
 	finish   capture[report]
@@ -117,7 +118,11 @@ func (r *Runner) prepare(ctx context.Context, c claim) (*run, string, error) {
 		cfg:     &r.cfg, goal: task.Goal, trace: &runTrace{},
 		parts: goalParts(ctx, r.cfg.PlanLLM, task.Goal),
 	}
-	x.budget = max(task.StepBudget, scaledStepBudget(r.cfg.StepBudget, len(x.parts)))
+	x.budget = task.StepBudget
+	if !c.resumed || x.budget <= 0 {
+		// Once: counting the parts again must not give a paused task new steps.
+		x.budget = max(x.budget, scaledStepBudget(r.cfg.StepBudget, len(x.parts)))
+	}
 	if c.granted > 0 {
 		x.budget = grantBudget(task.StepBudget, c.granted)
 	}
@@ -132,6 +137,12 @@ func (r *Runner) prepare(ctx context.Context, c claim) (*run, string, error) {
 		x.trace.seed(calls)
 		x.brief += "\n" + resumeBrief(task.Question, answer, calls)
 		opening = resumeMessage(x.goal, task.Question, answer)
+		if c.answer != "" && c.granted == 0 && x.remaining() <= 0 {
+			// The run pauses for its budget first; the answer waits for the next one.
+			if err := r.store.AppendGuidance(task.ID, fmt.Sprintf("Answer to %q: %s", task.Question, c.answer)); err != nil {
+				return nil, "", err
+			}
+		}
 	}
 
 	chatModel, err := NewOllamaChatModel(ctx, r.cfg.ModelBaseURL, r.cfg.ModelName, r.cfg.ModelAPIKey,
@@ -139,12 +150,11 @@ func (r *Runner) prepare(ctx context.Context, c claim) (*run, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	loop, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
-		Name:          "yummi",
-		Description:   "an autonomous penetration-testing operator assistant",
-		Instruction:   r.instruction(x.goal),
-		Model:         chatModel,
-		MaxIterations: x.budget,
+	config := adk.ChatModelAgentConfig{
+		Name:        "yummi",
+		Description: "an autonomous penetration-testing operator assistant",
+		Instruction: r.instruction(x.goal),
+		Model:       chatModel,
 		ToolsConfig: adk.ToolsConfig{
 			ToolsNodeConfig: compose.ToolsNodeConfig{
 				Tools: r.tools(x),
@@ -154,12 +164,23 @@ func (r *Runner) prepare(ctx context.Context, c claim) (*run, string, error) {
 			},
 			ReturnDirectly: map[string]bool{finishInfo.Name: true, askOperatorInfo.Name: true},
 		},
-	})
-	if err != nil {
-		return nil, "", apperr.Wrap(apperr.ModelRequestInvalid, err, "eino: construct agent")
 	}
-	x.agent = adk.NewRunner(ctx, adk.RunnerConfig{Agent: loop})
+	x.newAgent = func(ctx context.Context, steps int) (*adk.Runner, error) {
+		limited := config
+		limited.MaxIterations = steps
+		loop, err := adk.NewChatModelAgent(ctx, &limited)
+		if err != nil {
+			return nil, apperr.Wrap(apperr.ModelRequestInvalid, err, "eino: construct agent")
+		}
+		return adk.NewRunner(ctx, adk.RunnerConfig{Agent: loop}), nil
+	}
 	return x, opening, nil
+}
+
+// remaining is how many steps the task has left, over all of its attempts and runs.
+func (x *run) remaining() int {
+	task, _ := x.state()
+	return x.budget - task.StepsUsed
 }
 
 // tools lists what the model can call in this run.
@@ -235,11 +256,20 @@ func (x *run) loop(ctx context.Context, message string) error {
 	}
 }
 
-// attempt is one conversation with the model. It returns its last message.
+// attempt is one conversation with the model, on the steps the task has left. It
+// returns its last message.
 func (x *run) attempt(ctx context.Context, message string) (last *schema.Message, err error) {
 	x.finish.reset()
 	x.question.reset()
-	events := x.agent.Run(ctx, []*schema.Message{schema.UserMessage(prefixBrief(x.brief, message))})
+	steps := x.remaining()
+	if steps <= 0 {
+		return nil, adk.ErrExceedMaxIterations
+	}
+	runner, err := x.newAgent(ctx, steps)
+	if err != nil {
+		return nil, err
+	}
+	events := runner.Run(ctx, []*schema.Message{schema.UserMessage(prefixBrief(x.brief, message))})
 	for {
 		event, ok := events.Next()
 		if !ok {
@@ -255,7 +285,7 @@ func (x *run) attempt(ctx context.Context, message string) (last *schema.Message
 		// One answer of the model is one step, whatever tool it calls. Answers of
 		// tools arrive here too and do not count.
 		if event.Output.MessageOutput.Role == schema.Assistant {
-			x.store.Amend(x.taskID, func(t *agent.Task) { t.StepsUsed = min(t.StepsUsed+1, max(t.StepBudget, 1)) })
+			x.store.Amend(x.taskID, func(t *agent.Task) { t.StepsUsed++ })
 		}
 	}
 }

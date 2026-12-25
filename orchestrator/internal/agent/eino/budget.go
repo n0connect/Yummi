@@ -48,6 +48,10 @@ func budgetNotice(remaining, budget int) string {
 // purpose: the operator already sees every command and result in the activity
 // feed, plus any report_progress notes the agent chose to write.
 func budgetPauseQuestion(budget int) string {
+	if budget >= budgetMaxTotal {
+		return fmt.Sprintf("%s (%d steps), and a task gets no more than that. Reply \"stop\" to end it here; "+
+			"what is left needs a new task.", budgetPausePrefix, budget)
+	}
 	return fmt.Sprintf("%s (%d steps). Reply with a number to grant that many more steps "+
 		"(max %d per decision), or \"stop\" to end the task here.", budgetPausePrefix, budget, budgetMaxGrant)
 }
@@ -81,11 +85,7 @@ func clampGrant(n int) int {
 }
 
 // grantBudget returns the new step budget after an operator grant, capped at
-// budgetMaxTotal.
+// budgetMaxTotal. A budget that was configured higher stays as it is.
 func grantBudget(current, extra int) int {
-	next := current + extra
-	if next > budgetMaxTotal {
-		return budgetMaxTotal
-	}
-	return next
+	return max(current, min(current+extra, budgetMaxTotal))
 }

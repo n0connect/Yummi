@@ -21,7 +21,7 @@ An agentic task is a loop of model turns and tool calls. `orchestrator/internal/
 validate -> repetition check -> approval -> execution.Store -> threat scan -> verdict -> observation
 ```
 
-- **Approval.** `ask_permission` gates every command, except that a task with the per-task override skips the gate below high severity. `auto` gates only commands with a `ForceApprovalReason`, the structural destructive floor. The approved arguments are the ones that run. Gateway egress approval is separate and belongs to the execution store.
+- **Approval.** The operator reads every text argument of a tool call, with hidden characters written out, because the arguments run as they are. `ask_permission` gates every command, except that a task with the per-task override skips the gate below high severity. `auto` gates only commands with a `ForceApprovalReason`, the structural destructive floor. The approved arguments are the ones that run. Gateway egress approval is separate and belongs to the execution store.
 - **Threat hold.** Output that trips the threat patterns waits for the operator in every mode. They can accept it, replace it with redacted text, or discard it.
 - **A command that takes too long** is canceled and costs one step. Canceling ends the `docker exec` client; a process in the sandbox that ignores its closed output can outlive it.
 
@@ -51,7 +51,7 @@ A verified finding also gets a label such as `tool_evidence`, `dom_execution` or
 
 | Situation | What happens |
 |---|---|
-| Step budget used up | The task pauses. The operator grants up to 30 steps per answer, 120 in all, or stops it. |
+| Step budget used up | The budget counts for the whole task, over retries and resumes. The task pauses. The operator grants up to 30 steps per answer, 120 in all, or stops it. |
 | Context window full | The work so far is compacted and the run goes on, at most twice. Then it fails with `OR-AGT-019`. |
 | Garbled tool call from the model server | One new attempt with the recorded work. |
 | Call of a tool that does not exist | The model is told how to find the right one. |
