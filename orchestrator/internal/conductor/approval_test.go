@@ -1,6 +1,8 @@
 package conductor
 
 import (
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -164,16 +166,16 @@ func TestApprovalStorePurgeMixed(t *testing.T) {
 	// Live entry via the normal path.
 	store.Put("s1", Proposal{ID: "live"})
 
-	// Inject an expired entry directly into the underlying map so we don't
+	// Inject an expired entry directly into the underlying cache so we don't
 	// need to sleep in tests.
-	store.mu.Lock()
-	store.items["s1:expired"] = PendingProposal{
+	expired := PendingProposal{
 		SessionID: "s1",
 		Proposal:  Proposal{ID: "expired"},
 		CreatedAt: time.Now().UTC().Add(-30 * time.Minute),
 		ExpiresAt: time.Now().UTC().Add(-1 * time.Minute),
 	}
-	store.mu.Unlock()
+	store.cache.Set("s1:expired", expired, 1*time.Nanosecond)
+	time.Sleep(2 * time.Millisecond)
 
 	purged := store.Purge()
 	if purged != 1 {
@@ -183,5 +185,26 @@ func TestApprovalStorePurgeMixed(t *testing.T) {
 	// Live entry must still be approvable.
 	if _, err := store.Approve("s1", "live"); err != nil {
 		t.Errorf("live entry should remain approvable after purge, got %v", err)
+	}
+}
+
+func TestApprovalStoreConcurrentSingleWinner(t *testing.T) {
+	store := NewApprovalStore(20 * time.Minute)
+	store.Put("s1", Proposal{ID: "race-1", Command: "whoami"})
+
+	var wins atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := store.Approve("s1", "race-1"); err == nil {
+				wins.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := wins.Load(); got != 1 {
+		t.Fatalf("expected exactly 1 concurrent approval winner, got %d", got)
 	}
 }

@@ -82,27 +82,38 @@ func TestDesktopHandlerRelaysBytesBothWays(t *testing.T) {
 }
 
 // TestDesktopHandlerUnreachableUpstream confirms a dial failure (upstream
-// container down/not started) surfaces as a clean text message on the
-// client connection instead of a hang or a panic.
+// container down/not started) surfaces as HTTP 502/503 instead of a hang or panic.
 func TestDesktopHandlerUnreachableUpstream(t *testing.T) {
-	// A port nothing listens on.
 	handler := HandleDesktopWSBridge("127.0.0.1:1")
 	srv := httptest.NewServer(handler)
 	defer srv.Close()
 	wsURL := "ws://" + strings.TrimPrefix(srv.URL, "http://")
 
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
-	if err != nil {
-		t.Fatalf("client dial (should upgrade fine even if upstream is down): %v", err)
+	_, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err == nil {
+		t.Fatal("expected dial failure when upstream is unreachable")
 	}
-	defer conn.Close()
+	if resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 for unreachable upstream, got resp=%v err=%v", resp, err)
+	}
+}
 
-	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
-	mt, msg, err := conn.ReadMessage()
+func TestDesktopHandlerRejectsDisallowedOrigin(t *testing.T) {
+	handler := HandleDesktopWSBridge("127.0.0.1:6080")
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	req, err := http.NewRequest(http.MethodGet, srv.URL, nil)
 	if err != nil {
-		t.Fatalf("expected an error message frame, got read error: %v", err)
+		t.Fatalf("new request: %v", err)
 	}
-	if mt != websocket.TextMessage || !strings.Contains(string(msg), "unreachable") {
-		t.Fatalf("expected an 'unreachable' text message, got type=%d msg=%q", mt, msg)
+	req.Header.Set("Origin", "https://evil.example.com")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("do request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for disallowed origin, got %d", resp.StatusCode)
 	}
 }

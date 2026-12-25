@@ -13,7 +13,7 @@ path = "src/main.rs"
 tokio = { version = "1.37.0", features = ["rt-multi-thread", "macros", "signal", "net", "fs", "sync", "io-util", "time"] }
 serde = { version = "1.0.203", features = ["derive"] }
 serde_json = "1.0.157"
-serde_yaml = "0.9.34"
+serde-saphyr = "3.1.0"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 tracing = "0.1.40"
 tracing-subscriber = { version = "0.3.18", features = ["json", "env-filter"] }
@@ -22,6 +22,9 @@ ipnet = { version = "2.9.0", features = ["serde"] }
 uuid = { version = "1.8.0", features = ["v4"] }
 sha2 = "0.10"
 libc = "0.2"
+getrandom = "0.4.2"
+tokio-util = { version = "0.7.15", features = ["codec"] }
+futures-util = { version = "0.3", features = ["sink"] }
 
 [dev-dependencies]
 tokio-test = "0.4.4"

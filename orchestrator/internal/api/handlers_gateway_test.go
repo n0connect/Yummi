@@ -7,10 +7,11 @@ import (
 	"testing"
 
 	"github.com/n0connect/yummi/orchestrator/internal/gateway"
+	"github.com/n0connect/yummi/orchestrator/internal/gateway/gatewaytest"
 )
 
 func TestHandleGatewayRulesList(t *testing.T) {
-	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type != "list_rules" {
 			return gateway.Response{Type: "error", Message: "unexpected request type"}
 		}
@@ -37,7 +38,7 @@ func TestHandleGatewayRulesList(t *testing.T) {
 }
 
 func TestHandleGatewayAddRuleRequiresReason(t *testing.T) {
-	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		return gateway.Response{Type: "rule_added", RuleID: "manual-1", ExpiresAt: 1700}
 	})
 	c := gateway.NewClient(socket)
@@ -53,7 +54,7 @@ func TestHandleGatewayAddRuleRequiresReason(t *testing.T) {
 }
 
 func TestHandleGatewayAddRuleSucceeds(t *testing.T) {
-	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type != "add_manual_rule" || req.Reason == "" {
 			return gateway.Response{Type: "error", Message: "unexpected request or missing reason"}
 		}
@@ -75,7 +76,7 @@ func TestHandleGatewayAddRuleSucceeds(t *testing.T) {
 }
 
 func TestHandleGatewayEgressModeGet(t *testing.T) {
-	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type != "get_egress_mode" {
 			return gateway.Response{Type: "error", Message: "unexpected request type"}
 		}
@@ -96,7 +97,7 @@ func TestHandleGatewayEgressModeGet(t *testing.T) {
 }
 
 func TestHandleGatewaySetEgressModeSucceeds(t *testing.T) {
-	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type != "set_egress_mode" || req.Mode != "allow" {
 			return gateway.Response{Type: "error", Message: "unexpected request"}
 		}

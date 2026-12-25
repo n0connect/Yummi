@@ -1,9 +1,11 @@
 package report
 
 import (
+	"bytes"
 	"encoding/json"
-	"fmt"
+	"strconv"
 	"strings"
+	"text/template"
 	"time"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
@@ -31,149 +33,217 @@ type ReportData struct {
 	ScopeRules  []knowledge.ScopeRule         `json:"scope_rules,omitempty"`
 }
 
+type severityCounts struct {
+	Total, Critical, High, Medium, Low, Info int
+}
+
+type findingView struct {
+	Index       int
+	Title       string
+	Severity    string
+	CVSS        string
+	CWE         string
+	Priority    int
+	Source      string
+	Description string
+	Evidence    string
+	Mitigation  string
+}
+
+type assetView struct {
+	Type       string
+	Value      string
+	Discovered string
+}
+
+type reportView struct {
+	SessionID    string
+	Date         string
+	DateTime     string
+	Targets      []knowledge.Target
+	Assets       []assetView
+	ScopeSection string
+	Counts       severityCounts
+	Findings     []findingView
+}
+
+var (
+	hackerOneTmpl = template.Must(template.New("hackerone").Parse(`# Vulnerability Assessment & Bug Bounty Report
+
+**Report Date:** {{.DateTime}}  
+**Session Reference:** ` + "`{{.SessionID}}`" + `  
+
+## 1. Scope & Target Assets
+
+{{if not .Targets}}No explicit root targets declared.
+
+{{else}}{{range .Targets}}- ` + "`{{.Value}}`" + ` (In Scope: {{.InScope}})
+{{end}}
+{{end}}{{.ScopeSection}}## 2. Executive Summary
+
+During the security assessment, a total of **{{.Counts.Total}} findings** were identified across the target scope:
+- **Critical:** {{.Counts.Critical}}
+- **High:** {{.Counts.High}}
+- **Medium:** {{.Counts.Medium}}
+- **Low:** {{.Counts.Low}}
+- **Informational:** {{.Counts.Info}}
+
+## 3. Detailed Findings & Steps to Reproduce
+
+{{if not .Findings}}No vulnerability findings recorded during this session.
+
+{{else}}{{range .Findings}}### 3.{{.Index}}. {{.Title}}
+
+- **Severity:** ` + "`{{.Severity}}`" + ` (CVSS v3.1: {{.CVSS}})
+- **Weakness Classification:** {{.CWE}}
+- **Discovery Source:** {{.Source}}
+
+#### Description & Impact
+{{if .Description}}{{.Description}}{{else}}Vulnerability identified during automated security workflow.{{end}}
+
+#### Proof of Concept / Evidence
+{{if .Evidence}}` + "```\n{{.Evidence}}\n```" + `{{else}}_Referenced in session execution traces._{{end}}
+
+#### Remediation Recommendation
+{{.Mitigation}}
+
+---
+
+{{end}}{{end}}`))
+
+	bugcrowdTmpl = template.Must(template.New("bugcrowd").Parse(`# Bugcrowd VRT Security Submission Report
+
+**Date:** {{.Date}} | **Session:** ` + "`{{.SessionID}}`" + `
+
+## Targets Tested
+{{range .Targets}}- ` + "`{{.Value}}`" + `
+{{end}}
+## Submissions
+
+{{if not .Findings}}No vulnerability submissions recorded during this session.
+
+{{else}}{{range .Findings}}### Finding #{{.Index}}: {{.Title}}
+**VRT Category:** {{.CWE}}  
+**Priority:** P{{.Priority}} ({{.Severity}})  
+
+**Description:**
+{{.Description}}
+
+{{if .Evidence}}**Evidence / Validation:**
+` + "```\n{{.Evidence}}\n```" + `
+
+{{end}}{{end}}{{end}}`))
+
+	executiveTmpl = template.Must(template.New("executive").Parse(`# Yummi Pentest & Attack Surface Executive Report
+
+> **Generated:** {{.DateTime}} | **Session ID:** ` + "`{{.SessionID}}`" + `
+
+## 1. Scope and Attack Surface
+
+- **Declared Targets:** {{len .Targets}}
+- **Discovered Asset Nodes:** {{len .Assets}}
+
+{{if .Assets}}### Discovered Asset Inventory
+
+| Type | Asset Value | Discovered |
+|---|---|---|
+{{range .Assets}}| ` + "`{{.Type}}`" + ` | ` + "`{{.Value}}`" + ` | {{.Discovered}} |
+{{end}}
+{{end}}## 2. Findings Summary
+
+| Severity | Count |
+|---|---|
+| Critical | {{.Counts.Critical}} |
+| High | {{.Counts.High}} |
+| Medium | {{.Counts.Medium}} |
+| Low | {{.Counts.Low}} |
+| Info | {{.Counts.Info}} |
+
+## 3. Detailed Findings Matrix
+
+{{if not .Findings}}No vulnerability findings recorded during this session.
+
+{{else}}{{range .Findings}}### [{{.Severity}}] {{.Title}}
+
+{{if .Description}}{{.Description}}
+
+{{end}}{{if .Evidence}}**Authoritative Evidence Digest:**
+` + "```\n{{.Evidence}}\n```" + `
+
+{{end}}{{end}}{{end}}`))
+)
+
 // Generate formats the collected session intelligence into the desired report string.
 func Generate(data ReportData, format ReportFormat) (string, string, error) {
-	switch format {
-	case FormatHackerOne:
-		return generateHackerOne(data), "text/markdown", nil
-	case FormatBugcrowd:
-		return generateBugcrowd(data), "text/markdown", nil
-	case FormatExecutive:
-		return generateExecutive(data), "text/markdown", nil
-	case FormatJSON:
+	if format == FormatJSON {
 		b, err := json.MarshalIndent(data, "", "  ")
 		if err != nil {
 			return "", "", apperr.Wrap(apperr.ReportFailed, err, "marshal json report")
 		}
 		return string(b), "application/json", nil
+	}
+	view := buildView(data)
+	var tmpl *template.Template
+	switch format {
+	case FormatHackerOne:
+		tmpl = hackerOneTmpl
+	case FormatBugcrowd:
+		tmpl = bugcrowdTmpl
+	case FormatExecutive:
+		tmpl = executiveTmpl
 	default:
-		return generateExecutive(data), "text/markdown", nil
+		tmpl = executiveTmpl
 	}
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, view); err != nil {
+		return "", "", apperr.Wrap(apperr.ReportFailed, err, "render %s report", format)
+	}
+	return buf.String(), "text/markdown", nil
 }
 
-func generateHackerOne(d ReportData) string {
-	var sb strings.Builder
-	sb.WriteString("# Vulnerability Assessment & Bug Bounty Report\n\n")
-	fmt.Fprintf(&sb, "**Report Date:** %s  \n", d.GeneratedAt.UTC().Format("2006-01-02 15:04:05 UTC"))
-	fmt.Fprintf(&sb, "**Session Reference:** `%s`  \n\n", d.SessionID)
-
-	sb.WriteString("## 1. Scope & Target Assets\n\n")
-	if len(d.Targets) == 0 {
-		sb.WriteString("No explicit root targets declared.\n\n")
-	} else {
-		for _, t := range d.Targets {
-			fmt.Fprintf(&sb, "- `%s` (In Scope: %v)\n", t.Value, t.InScope)
-		}
-		sb.WriteString("\n")
+func buildView(d ReportData) reportView {
+	crit, high, med, low, info := countSeverities(d.Findings)
+	assets := make([]assetView, 0, len(d.Assets))
+	for _, a := range d.Assets {
+		assets = append(assets, assetView{
+			Type:       string(a.Type),
+			Value:      a.Value,
+			Discovered: time.Unix(a.CreatedAt, 0).UTC().Format("15:04:05"),
+		})
 	}
-	sb.WriteString(scopeClassificationSection(d))
-
-	sb.WriteString("## 2. Executive Summary\n\n")
-	critCount, highCount, medCount, lowCount, infoCount := countSeverities(d.Findings)
-	fmt.Fprintf(&sb, "During the security assessment, a total of **%d findings** were identified across the target scope:\n", len(d.Findings))
-	fmt.Fprintf(&sb, "- **Critical:** %d\n- **High:** %d\n- **Medium:** %d\n- **Low:** %d\n- **Informational:** %d\n\n", critCount, highCount, medCount, lowCount, infoCount)
-
-	sb.WriteString("## 3. Detailed Findings & Steps to Reproduce\n\n")
-	if len(d.Findings) == 0 {
-		sb.WriteString("No vulnerability findings recorded during this session.\n\n")
-	} else {
-		for idx, f := range d.Findings {
-			cvss, cwe := estimateCVSSAndCWE(f.Severity, f.Title)
-			fmt.Fprintf(&sb, "### 3.%d. %s\n\n", idx+1, f.Title)
-			fmt.Fprintf(&sb, "- **Severity:** `%s` (CVSS v3.1: %s)\n", strings.ToUpper(f.Severity), cvss)
-			fmt.Fprintf(&sb, "- **Weakness Classification:** %s\n", cwe)
-			fmt.Fprintf(&sb, "- **Discovery Source:** %s\n\n", f.Source)
-
-			sb.WriteString("#### Description & Impact\n")
-			if f.Description != "" {
-				sb.WriteString(f.Description + "\n\n")
-			} else {
-				sb.WriteString("Vulnerability identified during automated security workflow.\n\n")
-			}
-
-			sb.WriteString("#### Proof of Concept / Evidence\n")
-			if f.Evidence != "" {
-				sb.WriteString("```\n" + f.Evidence + "\n```\n\n")
-			} else {
-				sb.WriteString("_Referenced in session execution traces._\n\n")
-			}
-
-			sb.WriteString("#### Remediation Recommendation\n")
-			sb.WriteString(recommendMitigation(f.Title) + "\n\n")
-			sb.WriteString("---\n\n")
-		}
+	findings := make([]findingView, 0, len(d.Findings))
+	for i, f := range d.Findings {
+		cvss, cwe := estimateCVSSAndCWE(f.Severity, f.Title)
+		findings = append(findings, findingView{
+			Index:       i + 1,
+			Title:       f.Title,
+			Severity:    strings.ToUpper(f.Severity),
+			CVSS:        cvss,
+			CWE:         cwe,
+			Priority:    severityToPriority(f.Severity),
+			Source:      f.Source,
+			Description: f.Description,
+			Evidence:    f.Evidence,
+			Mitigation:  recommendMitigation(f.Title),
+		})
 	}
-
-	return sb.String()
-}
-
-func generateBugcrowd(d ReportData) string {
-	var sb strings.Builder
-	sb.WriteString("# Bugcrowd VRT Security Submission Report\n\n")
-	fmt.Fprintf(&sb, "**Date:** %s | **Session:** `%s`\n\n", d.GeneratedAt.UTC().Format("2006-01-02"), d.SessionID)
-
-	sb.WriteString("## Targets Tested\n")
-	for _, t := range d.Targets {
-		fmt.Fprintf(&sb, "- `%s`\n", t.Value)
+	return reportView{
+		SessionID:    d.SessionID,
+		Date:         d.GeneratedAt.UTC().Format("2006-01-02"),
+		DateTime:     d.GeneratedAt.UTC().Format("2006-01-02 15:04:05 UTC"),
+		Targets:      d.Targets,
+		Assets:       assets,
+		ScopeSection: scopeClassificationSection(d),
+		Counts: severityCounts{
+			Total:    len(d.Findings),
+			Critical: crit,
+			High:     high,
+			Medium:   med,
+			Low:      low,
+			Info:     info,
+		},
+		Findings: findings,
 	}
-	sb.WriteString("\n## Submissions\n\n")
-	if len(d.Findings) == 0 {
-		sb.WriteString("No vulnerability submissions recorded during this session.\n\n")
-	} else {
-		for i, f := range d.Findings {
-			_, cwe := estimateCVSSAndCWE(f.Severity, f.Title)
-			fmt.Fprintf(&sb, "### Finding #%d: %s\n", i+1, f.Title)
-			fmt.Fprintf(&sb, "**VRT Category:** %s  \n", cwe)
-			fmt.Fprintf(&sb, "**Priority:** P%d (%s)  \n\n", severityToPriority(f.Severity), strings.ToUpper(f.Severity))
-			fmt.Fprintf(&sb, "**Description:**\n%s\n\n", f.Description)
-			if f.Evidence != "" {
-				sb.WriteString("**Evidence / Validation:**\n```\n" + f.Evidence + "\n```\n\n")
-			}
-		}
-	}
-	return sb.String()
-}
-
-func generateExecutive(d ReportData) string {
-	var sb strings.Builder
-	sb.WriteString("# Yummi Pentest & Attack Surface Executive Report\n\n")
-	fmt.Fprintf(&sb, "> **Generated:** %s | **Session ID:** `%s`\n\n", d.GeneratedAt.UTC().Format("2006-01-02 15:04:05 UTC"), d.SessionID)
-
-	sb.WriteString("## 1. Scope and Attack Surface\n\n")
-	fmt.Fprintf(&sb, "- **Declared Targets:** %d\n", len(d.Targets))
-	fmt.Fprintf(&sb, "- **Discovered Asset Nodes:** %d\n\n", len(d.Assets))
-
-	if len(d.Assets) > 0 {
-		sb.WriteString("### Discovered Asset Inventory\n\n")
-		sb.WriteString("| Type | Asset Value | Discovered |\n")
-		sb.WriteString("|---|---|---|\n")
-		for _, a := range d.Assets {
-			fmt.Fprintf(&sb, "| `%s` | `%s` | %s |\n", a.Type, a.Value, time.Unix(a.CreatedAt, 0).UTC().Format("15:04:05"))
-		}
-		sb.WriteString("\n")
-	}
-
-	sb.WriteString("## 2. Findings Summary\n\n")
-	critCount, highCount, medCount, lowCount, infoCount := countSeverities(d.Findings)
-	sb.WriteString("| Severity | Count |\n|---|---|\n")
-	fmt.Fprintf(&sb, "| Critical | %d |\n| High | %d |\n| Medium | %d |\n| Low | %d |\n| Info | %d |\n\n", critCount, highCount, medCount, lowCount, infoCount)
-
-	sb.WriteString("## 3. Detailed Findings Matrix\n\n")
-	if len(d.Findings) == 0 {
-		sb.WriteString("No vulnerability findings recorded during this session.\n\n")
-	} else {
-		for _, f := range d.Findings {
-			fmt.Fprintf(&sb, "### [%s] %s\n\n", strings.ToUpper(f.Severity), f.Title)
-			if f.Description != "" {
-				sb.WriteString(f.Description + "\n\n")
-			}
-			if f.Evidence != "" {
-				sb.WriteString("**Authoritative Evidence Digest:**\n```\n" + f.Evidence + "\n```\n\n")
-			}
-		}
-	}
-
-	return sb.String()
 }
 
 func countSeverities(findings []knowledge.Finding) (crit, high, med, low, info int) {
@@ -209,14 +279,6 @@ func severityToPriority(sev string) int {
 	}
 }
 
-// scopeClassificationSection renders a per-asset program-scope check for
-// every discovered domain/subdomain asset, so a submitter can catch an
-// out-of-scope host before filing — reporting a finding outside a program's
-// declared scope is a policy violation, not just noise, so this check
-// belongs in the submission-critical report, not buried in the UI. Returns
-// "" when there's nothing to show (no scope rules AND no domain/subdomain
-// assets), so a session that never used program scope gets an unchanged
-// report.
 func scopeClassificationSection(d ReportData) string {
 	var hosts []knowledge.AssetNode
 	for _, a := range d.Assets {
@@ -227,7 +289,6 @@ func scopeClassificationSection(d ReportData) string {
 	if len(d.ScopeRules) == 0 && len(hosts) == 0 {
 		return ""
 	}
-
 	var sb strings.Builder
 	sb.WriteString("### Program Scope Classification\n\n")
 	if len(d.ScopeRules) == 0 {
@@ -237,7 +298,6 @@ func scopeClassificationSection(d ReportData) string {
 		sb.WriteString("_No domain/subdomain assets recorded for this session yet._\n\n")
 		return sb.String()
 	}
-
 	sb.WriteString("| Host | In Scope | Reason |\n|---|---|---|\n")
 	outOfScope := 0
 	for _, h := range hosts {
@@ -245,11 +305,19 @@ func scopeClassificationSection(d ReportData) string {
 		if !v.InScope {
 			outOfScope++
 		}
-		fmt.Fprintf(&sb, "| `%s` | %v | %s |\n", h.Value, v.InScope, v.Reason)
+		sb.WriteString("| `" + h.Value + "` | ")
+		if v.InScope {
+			sb.WriteString("true")
+		} else {
+			sb.WriteString("false")
+		}
+		sb.WriteString(" | " + v.Reason + " |\n")
 	}
 	sb.WriteString("\n")
 	if outOfScope > 0 {
-		fmt.Fprintf(&sb, "**WARNING: %d discovered host(s) classify as OUT OF SCOPE. Verify any finding tied to them is excluded before submission.**\n\n", outOfScope)
+		sb.WriteString("**WARNING: ")
+		sb.WriteString(strconv.Itoa(outOfScope))
+		sb.WriteString(" discovered host(s) classify as OUT OF SCOPE. Verify any finding tied to them is excluded before submission.**\n\n")
 	}
 	return sb.String()
 }
@@ -257,20 +325,20 @@ func scopeClassificationSection(d ReportData) string {
 func estimateCVSSAndCWE(severity, title string) (string, string) {
 	lower := strings.ToLower(title)
 	cwe := "CWE-200: Exposure of Sensitive Information"
-	if strings.Contains(lower, "sqli") || strings.Contains(lower, "sql") {
+	switch {
+	case strings.Contains(lower, "sqli") || strings.Contains(lower, "sql"):
 		cwe = "CWE-89: SQL Injection"
-	} else if strings.Contains(lower, "xss") || strings.Contains(lower, "script") {
+	case strings.Contains(lower, "xss") || strings.Contains(lower, "script"):
 		cwe = "CWE-79: Cross-Site Scripting"
-	} else if strings.Contains(lower, "rce") || strings.Contains(lower, "command injection") {
+	case strings.Contains(lower, "rce") || strings.Contains(lower, "command injection"):
 		cwe = "CWE-78: OS Command Injection"
-	} else if strings.Contains(lower, "ssrf") {
+	case strings.Contains(lower, "ssrf"):
 		cwe = "CWE-918: Server-Side Request Forgery"
-	} else if strings.Contains(lower, "cors") {
+	case strings.Contains(lower, "cors"):
 		cwe = "CWE-942: Permissive CORS Policy"
-	} else if strings.Contains(lower, "jwt") || strings.Contains(lower, "token") {
+	case strings.Contains(lower, "jwt") || strings.Contains(lower, "token"):
 		cwe = "CWE-287: Improper Authentication"
 	}
-
 	switch strings.ToLower(severity) {
 	case "critical":
 		return "9.8 (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H)", cwe
@@ -287,16 +355,18 @@ func estimateCVSSAndCWE(severity, title string) (string, string) {
 
 func recommendMitigation(title string) string {
 	lower := strings.ToLower(title)
-	if strings.Contains(lower, "sqli") || strings.Contains(lower, "sql") {
+	switch {
+	case strings.Contains(lower, "sqli") || strings.Contains(lower, "sql"):
 		return "Use parameterized prepared statements and ORM abstractions. Avoid direct string concatenation in queries."
-	} else if strings.Contains(lower, "xss") {
+	case strings.Contains(lower, "xss"):
 		return "Apply contextual output encoding and implement a strict Content Security Policy (CSP)."
-	} else if strings.Contains(lower, "ssrf") {
+	case strings.Contains(lower, "ssrf"):
 		return "Enforce strict allowlists for outbound network requests, restrict internal loopback access, and block AWS/cloud metadata IP ranges (169.254.169.254)."
-	} else if strings.Contains(lower, "cors") {
+	case strings.Contains(lower, "cors"):
 		return "Avoid reflecting the Origin header dynamically with credentials enabled. Maintain a strict whitelist of trusted partner origins."
-	} else if strings.Contains(lower, "jwt") {
+	case strings.Contains(lower, "jwt"):
 		return "Enforce strict algorithm verification on the server, reject 'none' algorithm tokens, and store signing keys in a secure secret manager."
+	default:
+		return "Review application logic and apply defense-in-depth access controls and input validation."
 	}
-	return "Review application logic and apply defense-in-depth access controls and input validation."
 }

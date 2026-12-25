@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"database/sql"
 	"log/slog"
 	"time"
@@ -23,7 +21,6 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/sandboxmcp"
 	"github.com/n0connect/yummi/orchestrator/internal/session"
 	"github.com/n0connect/yummi/orchestrator/internal/skillcurator"
-	"github.com/n0connect/yummi/orchestrator/internal/tlsutil"
 )
 
 const (
@@ -118,30 +115,7 @@ func (s *services) close() {
 	}
 }
 
-// newGatewayClient connects over the plain Unix socket unless the operator asked
-// for mTLS. The certificates are prepared either way, so switching it on later
-// needs no extra step.
+// newGatewayClient connects to the gateway daemon over its Unix domain socket.
 func newGatewayClient(cfg *config.Config) *gateway.Client {
-	client := gateway.NewClient(cfg.GatewaySocket)
-	bundle, err := tlsutil.LoadOrGenerate(cfg.TLSDir)
-	if err != nil {
-		logging.Failure("mTLS bundle unavailable; gateway channel stays plain", err, "tls_dir", cfg.TLSDir)
-		return client
-	}
-	slog.Info("mTLS bundle loaded",
-		"tls_dir", cfg.TLSDir,
-		"ca_subject", bundle.CACert.Subject.CommonName,
-		"leaf_subject", bundle.LeafCert.Subject.CommonName,
-		"leaf_expires", bundle.LeafCert.NotAfter)
-	if !cfg.GatewayTLS {
-		return client
-	}
-	pool := x509.NewCertPool()
-	pool.AddCert(bundle.CACert)
-	return client.WithTLS(&tls.Config{
-		Certificates: []tls.Certificate{bundle.LeafPair},
-		RootCAs:      pool,
-		ServerName:   "orchestrator.yummi.local",
-		MinVersion:   tls.VersionTLS13,
-	})
+	return gateway.NewClient(cfg.GatewaySocket)
 }

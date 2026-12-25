@@ -161,10 +161,10 @@ fn default_heartbeat_interval() -> u64 {
     5
 }
 fn default_max_memory_mb() -> u64 {
-    256
+    512
 }
 fn default_heartbeat_path() -> String {
-    "/var/run/yummi/gateway.heartbeat".to_string()
+    "/run/yummi/gateway.heartbeat".to_string()
 }
 fn default_table_name() -> String {
     "yummi_gateway".to_string()
@@ -189,7 +189,7 @@ impl GatewayConfig {
     /// Returns defaults for missing fields.
     pub fn load(path: &str) -> Result<Self> {
         let contents = std::fs::read_to_string(path).coded(ErrorCode::ConfigRead)?;
-        serde_yaml::from_str(&contents).coded(ErrorCode::ConfigParse)
+        serde_saphyr::from_str(&contents).coded(ErrorCode::ConfigParse)
     }
 
     /// Create a config suitable for testing.
@@ -259,10 +259,24 @@ network:
             audit_db = tmp.join("test.db").to_string_lossy(),
             socket_path = tmp.join("test.sock").to_string_lossy(),
         );
-        let cfg: GatewayConfig = serde_yaml::from_str(&yaml).unwrap();
+        let cfg: GatewayConfig = serde_saphyr::from_str(&yaml).unwrap();
         assert_eq!(cfg.scope.allow.len(), 2);
         assert_eq!(cfg.scope.block.len(), 1);
         assert_eq!(cfg.ipc.socket_mode, 384);
+        assert_eq!(cfg.network.sandbox_ip, "172.20.0.10");
+    }
+
+    #[test]
+    fn test_load_default_yaml_matches_code_defaults() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/config/default.yaml");
+        let cfg = GatewayConfig::load(path).expect("load default.yaml");
+        let wd = WatchdogConfig::default();
+        assert_eq!(cfg.watchdog.max_memory_mb, wd.max_memory_mb);
+        assert_eq!(cfg.watchdog.heartbeat_path, wd.heartbeat_path);
+        assert_eq!(
+            cfg.watchdog.heartbeat_interval_secs,
+            wd.heartbeat_interval_secs
+        );
         assert_eq!(cfg.network.sandbox_ip, "172.20.0.10");
     }
 
@@ -284,7 +298,7 @@ sandbox_ip: "172.20.0.10"
 ttl_normalize: 64
 mac_randomization: true
 "#;
-        let cfg: NetworkConfig = serde_yaml::from_str(yaml).unwrap();
+        let cfg: NetworkConfig = serde_saphyr::from_str(yaml).unwrap();
         assert_eq!(cfg.ttl_normalize, Some(64));
         assert!(cfg.mac_randomization);
     }

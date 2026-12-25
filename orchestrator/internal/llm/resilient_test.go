@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -140,4 +141,58 @@ func TestResilientHalfOpenRecovers(t *testing.T) {
 	if r.Status().CircuitOpen {
 		t.Fatal("a healthy probe should close the breaker")
 	}
+}
+
+func TestResilientHalfOpenAllowsSingleProbe(t *testing.T) {
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var hits atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n := hits.Add(1)
+		if n == 1 {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"message":{"role":"assistant","content":"ok"},"done":true}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	primary := NewClient(srv.URL, "primary")
+	r := NewResilient(primary.Chat, nil, "primary", "", 1, 15*time.Millisecond)
+	if _, err := r.Chat(context.Background(), "s", "u"); err == nil {
+		t.Fatal("expected initial failure")
+	}
+	time.Sleep(25 * time.Millisecond)
+
+	const callers = 8
+	var wg sync.WaitGroup
+	errs := make(chan error, callers)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_, err := r.Chat(context.Background(), "s", "u")
+		errs <- err
+	}()
+	<-started
+	for i := 1; i < callers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := r.Chat(context.Background(), "s", "u")
+			errs <- err
+		}()
+	}
+	time.Sleep(20 * time.Millisecond)
+	if got := hits.Load(); got != 2 {
+		t.Fatalf("expected only 1 half-open probe (total 2 hits), got %d", got)
+	}
+	close(release)
+	wg.Wait()
+	close(errs)
 }

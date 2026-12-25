@@ -155,20 +155,10 @@ pub enum IpcResponse {
         rule_id: String,
         /// Unix timestamp when rule will expire
         expires_at: i64,
-        /// Legacy compatibility field. Current gateways apply nftables first
-        /// and commit policy only on success, so mutation failures are Error
-        /// responses and this is always None.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        kernel_warning: Option<String>,
     },
     /// Success response for rule removal.
     RuleRemoved {
         rule_id: String,
-        /// Legacy compatibility field. Current gateways revoke nftables first
-        /// and commit policy removal only on success, so mutation failures are
-        /// Error responses and this is always None.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        kernel_warning: Option<String>,
     },
     /// Result of ListRules.
     RuleList { rules: Vec<RuleView> },
@@ -214,20 +204,6 @@ pub struct AuditRowView {
     pub timestamp: i64,
     pub src_ip: String,
     pub dst_ip: String,
-    pub decision: String,
-    pub reason: String,
-}
-
-/// Decision event streamed to subscribers.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DecisionEvent {
-    pub timestamp_ns: i64,
-    pub session_id: Option<String>,
-    pub src_ip: String,
-    pub dst_ip: String,
-    pub src_port: Option<u16>,
-    pub dst_port: Option<u16>,
-    pub protocol: String,
     pub decision: String,
     pub reason: String,
 }

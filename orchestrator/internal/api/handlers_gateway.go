@@ -155,16 +155,12 @@ func HandleGatewayAddRule(c *gateway.Client) http.HandlerFunc {
 			writeError(w, apperr.GatewayUnavailable, nil)
 			return
 		}
-		ruleID, expiresAt, kernelWarning, err := c.AddManualRule(req.Network, req.TTLSecs, req.Reason)
+		ruleID, expiresAt, err := c.AddManualRule(req.Network, req.TTLSecs, req.Reason)
 		if err != nil {
 			writeError(w, apperr.RuleNotAdded, err)
 			return
 		}
-		resp := map[string]any{"rule_id": ruleID, "expires_at": expiresAt}
-		if kernelWarning != "" {
-			resp["kernel_warning"] = kernelWarning
-		}
-		writeJSON(w, http.StatusOK, resp)
+		writeJSON(w, http.StatusOK, map[string]any{"rule_id": ruleID, "expires_at": expiresAt})
 	}
 }
 
@@ -184,16 +180,11 @@ func HandleGatewayRemoveRule(c *gateway.Client) http.HandlerFunc {
 			writeError(w, apperr.GatewayUnavailable, nil)
 			return
 		}
-		kernelWarning, err := c.RemoveRule(ruleID)
-		if err != nil {
+		if err := c.RemoveRule(ruleID); err != nil {
 			writeError(w, apperr.RuleNotRemoved, err)
 			return
 		}
-		resp := map[string]any{"removed": ruleID}
-		if kernelWarning != "" {
-			resp["kernel_warning"] = kernelWarning
-		}
-		writeJSON(w, http.StatusOK, resp)
+		writeJSON(w, http.StatusOK, map[string]any{"removed": ruleID})
 	}
 }
 

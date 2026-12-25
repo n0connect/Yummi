@@ -1,4 +1,5 @@
-package gateway
+// Package gatewaytest provides a real Unix-socket gateway IPC listener for tests.
+package gatewaytest
 
 import (
 	"encoding/binary"
@@ -8,19 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/n0connect/yummi/orchestrator/internal/gateway"
 )
 
 // StartTestServer starts a real Unix-socket listener that speaks the gateway
-// wire protocol (length-prefixed JSON), driven by the provided handler. It is
-// exported so other packages' tests can exercise code that talks to a
-// *gateway.Client without faking gateway's own decision logic — the listener
-// genuinely implements the wire framing; only the per-request response is
-// supplied by the test.
-//
-// It lives in a non-_test.go file (rather than client_test.go) so that
-// importing packages' test binaries — e.g. internal/api — can link against it;
-// test-only symbols are not visible across package boundaries.
-func StartTestServer(t *testing.T, chunked bool, responder func(Request) Response) string {
+// wire protocol (length-prefixed JSON), driven by the provided handler.
+func StartTestServer(t *testing.T, chunked bool, responder func(gateway.Request) gateway.Response) string {
 	t.Helper()
 
 	// Short temp dir + short socket name: the unix socket path must stay under
@@ -51,7 +46,7 @@ func StartTestServer(t *testing.T, chunked bool, responder func(Request) Respons
 	return socketPath
 }
 
-func handleConnection(conn net.Conn, chunked bool, responder func(Request) Response) {
+func handleConnection(conn net.Conn, chunked bool, responder func(gateway.Request) gateway.Response) {
 	defer func() { _ = conn.Close() }()
 
 	lenBuf := make([]byte, 4)
@@ -68,7 +63,7 @@ func handleConnection(conn net.Conn, chunked bool, responder func(Request) Respo
 		return
 	}
 
-	var req Request
+	var req gateway.Request
 	if err := json.Unmarshal(payload, &req); err != nil {
 		return
 	}

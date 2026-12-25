@@ -1,126 +1,21 @@
 package eino
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"net/http"
-	"strings"
 	"time"
 
-	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/llm"
 )
 
-// OpenAIChatClient is a minimal agent.LLM adapter over an OpenAI-compatible
-// /v1/chat/completions endpoint — LM Studio, vLLM, llama.cpp server, or
-// Ollama's own OpenAI-compat surface — for plain, non-tool-calling chat
-// calls. internal/llm.Client can't be reused here: it speaks Ollama's native
-// /api/chat protocol specifically, not this one.
-//
-// This is deliberately narrower than the ReAct loop's own model (cm, built
-// via NewOllamaChatModel/eino-ext's openai component, which needs full
-// tool-calling support): it backs only the single-purpose calls this
-// backend makes outside the ReAct loop — currently just AuditGoalParts'
-// natural-language goal-part audit (see Config.PlanLLM). main.go builds one
-// of these from the same EinoModelBaseURL/EinoModelName/EinoModelNumCtx the
-// ReAct loop itself uses, so an operator who points Eino at a different
-// server (e.g. LM Studio instead of Ollama) gets a self-consistent backend —
-// the audit call runs on the same model as everything else Eino does, not
-// silently left on whatever the conductor happens to be configured with.
-type OpenAIChatClient struct {
-	baseURL   string
-	model     string
-	apiKey    string
-	numCtx    int
-	maxTokens int
-	http      *http.Client
-}
-
-// NewOpenAIChatClient builds a client against baseURL, which must include
-// any path prefix the target server needs (e.g. "http://localhost:1234/v1"
-// or "https://openrouter.ai/api/v1"). maxTokens is passed straight to
-// resolveMaxTokens (model.go) — <=0 uses its own default for a metered cloud
-// target, uncapped for a local one.
-func NewOpenAIChatClient(baseURL, model, apiKey string, numCtx, maxTokens int, timeout time.Duration) *OpenAIChatClient {
+// NewOpenAIChatClient delegates to the shared llm.OpenAIClient so both the
+// conductor and Eino's plain chat calls share one implementation, one timeout
+// contract, and one provider-header/body path.
+func NewOpenAIChatClient(baseURL, model, apiKey string, numCtx, maxTokens int, timeout time.Duration) *llm.OpenAIClient {
 	if timeout <= 0 {
-		// 60s is the right unspecified-default: this client is shared by
-		// BOTH a local Ollama OpenAI-compat target and a real OpenRouter/
-		// cloud override (see main.go's einoModelBaseURL derivation), and a
-		// cloud call normally returns in a few seconds regardless of prompt
-		// size — 60s is already generous there. A LOCAL target needs far
-		// more slack (local inference genuinely takes minutes on a large
-		// prompt); main.go passes that explicitly per call site
-		// (einoTargetsSameOllama) rather than raising this shared default,
-		// so a local-model fix never silently loosens the cloud path's own
-		// failure-detection latency.
 		timeout = 60 * time.Second
 	}
-	return &OpenAIChatClient{
-		baseURL:   strings.TrimSuffix(baseURL, "/"),
-		model:     model,
-		apiKey:    apiKey,
-		numCtx:    numCtx,
-		maxTokens: maxTokens,
-		http:      &http.Client{Timeout: timeout},
+	client := llm.NewOpenAIClient(baseURL, model, apiKey, numCtx, timeout)
+	if mt := resolveMaxTokens(baseURL, maxTokens); mt != nil {
+		client = client.WithMaxTokens(*mt)
 	}
-}
-
-// Chat implements agent.LLM.
-func (c *OpenAIChatClient) Chat(ctx context.Context, system, user string) (string, error) {
-	payload := map[string]any{
-		"model": c.model,
-		"messages": []map[string]string{
-			{"role": "system", "content": system},
-			{"role": "user", "content": user},
-		},
-		"stream": false,
-	}
-	provider := llm.DetectProvider(c.baseURL, c.apiKey)
-	for k, v := range provider.BodyFields() {
-		payload[k] = v
-	}
-	if c.numCtx > 0 && provider == llm.ProviderOllama {
-		payload["options"] = map[string]any{"num_ctx": c.numCtx}
-	}
-	if mt := resolveMaxTokens(c.baseURL, c.maxTokens); mt != nil {
-		payload["max_tokens"] = *mt
-	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return "", apperr.Wrap(apperr.ModelRequestInvalid, err, "openai chat: encode request")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return "", apperr.Wrap(apperr.ModelRequestInvalid, err, "openai chat: build request")
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if c.apiKey != "" && c.apiKey != "ollama" {
-		req.Header.Set("Authorization", "Bearer "+c.apiKey)
-	}
-	for name, value := range provider.Headers() {
-		req.Header.Set(name, value)
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return "", apperr.Wrap(apperr.ModelUnreachable, err, "openai chat: request")
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return "", llm.Rejection("openai chat:", resp)
-	}
-	var out struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return "", apperr.Wrap(apperr.ModelReplyInvalid, err, "openai chat: decode response")
-	}
-	if len(out.Choices) == 0 {
-		return "", apperr.New(apperr.ModelReplyInvalid, "openai chat: empty choices")
-	}
-	return out.Choices[0].Message.Content, nil
+	return client
 }

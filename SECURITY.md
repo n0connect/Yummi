@@ -43,7 +43,7 @@ The conductor's risk-level classification (`low`/`medium`/`high`/`critical`) lab
 - **The pentest itself.** Yummi finding a real vulnerability in a target you've authorized it against is the tool working, not a security bug in Yummi.
 - **Misuse against unauthorized targets.** Yummi has no way to verify you have authorization to test a given target — that's on the operator, always. Nothing in this codebase substitutes for a signed engagement scope.
 - **The Kali sandbox's own tool binaries** (nmap, sqlmap, hydra, etc.) — vulnerabilities in third-party pentest tools themselves are out of scope here; report those upstream.
-- **Dormant code and third-party issues:** `orchestrator/internal/mcp` is a host-spawning client currently unimported by production code. A demonstrable route making it reachable from untrusted input is relevant to report; a hypothetical future integration is not an active execution path.
+- **No host-spawning MCP client:** Yummi uses only the sandbox-resident MCP server reached over `docker exec -i` via `orchestrator/internal/sandboxmcp`; the old dormant host-spawning `orchestrator/internal/mcp` package has been removed.
 
 If you're evaluating Yummi for use and want more detail before relying on any of this, [docs/security-model.md](docs/security-model.md) and [docs/architecture.md](docs/architecture.md) go deeper than this document does.
 

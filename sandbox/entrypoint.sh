@@ -184,4 +184,4 @@ echo "[sandbox] ready — $(nmap --version 2>&1 | head -1)"
 # container dies. Agent/operator commands reach this same container via a
 # separate docker exec (sandbox.Bridge / the tmux-backed terminal bridge),
 # which doesn't depend on this process at all — only the Desktop tab does.
-exec websockify --web=/usr/share/novnc "${WS_PORT}" "localhost:${VNC_PORT}"
+exec websockify --heartbeat=20 --web=/usr/share/novnc "${WS_PORT}" "localhost:${VNC_PORT}"

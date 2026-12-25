@@ -79,7 +79,7 @@ internal/
   session/ health/       SQLite session CRUD, ring-buffer health metrics
   api/                   REST routes, domain handlers (assets, scope rules, report, proxy), WS events/terminal
   mcp/                   JSON-RPC MCP client — DORMANT (host-exec; unimported by production)
-  tlsutil/ config/       TLS scaffolding and environment config (UI is a separate deployable)
+  config/                Environment config (UI is a separate deployable)
 ```
 
 ---

@@ -284,5 +284,5 @@ Parent Agent Task (Top-Level)
 ## Non-Goals and Out-of-Scope Boundaries <a id="not-in-scope"></a>
 
 - **Model Weight Bundling**: Yummi ships zero model weights. Local inference is provided by an external Ollama daemon; cloud inference uses external API endpoints.
-- **Dormant Host MCP Client**: `internal/mcp` contains a standalone stdio MCP client that is currently dormant and not integrated into the production agent loop.
+- **Sandbox-Only MCP Client**: `internal/sandboxmcp` connects to the MCP server running inside the Kali sandbox container over `docker exec -i`. The legacy dormant host-spawning `internal/mcp` package has been removed.
 - **Cross-Platform Host Network Control**: Gateway network enforcement is strictly Linux `nftables`-based. On macOS and Windows, gateway runs within a Linux VM provided by the container runtime.

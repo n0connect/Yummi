@@ -290,12 +290,12 @@ type ollamaResponse struct {
 	Error   string  `json:"error,omitempty"`
 }
 
-func (c *Client) do(ctx context.Context, messages []Message) (string, error) {
+func (c *Client) postChat(ctx context.Context, messages []Message, stream bool) (*http.Response, error) {
 	o := c.opts
 	payload := ollamaRequest{
 		Model:     c.model,
 		Messages:  messages,
-		Stream:    false,
+		Stream:    stream,
 		KeepAlive: c.keepAlive,
 		Think:     o.Think, // top-level: Ollama gates Qwen3 <think> tokens here
 		Options: ollamaOptions{
@@ -314,24 +314,33 @@ func (c *Client) do(ctx context.Context, messages []Message) (string, error) {
 
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return "", apperr.Wrap(apperr.ModelRequestInvalid, err, "marshal request")
+		return nil, apperr.Wrap(apperr.ModelRequestInvalid, err, "marshal request")
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/chat", bytes.NewReader(body))
 	if err != nil {
-		return "", apperr.Wrap(apperr.ModelRequestInvalid, err, "build request")
+		return nil, apperr.Wrap(apperr.ModelRequestInvalid, err, "build request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return "", apperr.Wrap(apperr.ModelUnreachable, err, "ollama request")
+		return nil, apperr.Wrap(apperr.ModelUnreachable, err, "ollama request")
+	}
+	if resp.StatusCode != http.StatusOK {
+		err := Rejection("ollama", resp)
+		_ = resp.Body.Close()
+		return nil, err
+	}
+	return resp, nil
+}
+
+func (c *Client) do(ctx context.Context, messages []Message) (string, error) {
+	resp, err := c.postChat(ctx, messages, false)
+	if err != nil {
+		return "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return "", Rejection("ollama", resp)
-	}
 
 	var result ollamaResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
@@ -340,121 +349,58 @@ func (c *Client) do(ctx context.Context, messages []Message) (string, error) {
 	if result.Error != "" {
 		return "", apperr.Wrap(apperr.ModelReplyInvalid, errors.New(result.Error), "ollama")
 	}
-	content := result.Message.Content
-	// Live-observed against gpt-oss served via Ollama's native /api/chat: the
-	// model's actual answer sometimes lands entirely in the "thinking"
-	// channel with content left empty — the same class of channel-routing
-	// inconsistency found (and worked around) in the Eino backend's own
-	// handling of this model family, just via a different serving protocol.
-	// Falling back to Thinking recovers a usable reply instead of hard-
-	// failing a call that, from the model's own perspective, actually
-	// succeeded — it just wrote its answer to the field this client wasn't
-	// reading.
-	if strings.TrimSpace(content) == "" {
-		content = result.Message.Thinking
+	return pickOllamaContent(result.Message.Content, result.Message.Thinking)
+}
+
+func (c *Client) doStream(ctx context.Context, messages []Message, onChunk func(chunk string)) (string, error) {
+	resp, err := c.postChat(ctx, messages, true)
+	if err != nil {
+		return "", err
 	}
-	// An empty/whitespace-only message (in EITHER field) is a model or
-	// transport hiccup, not a usable reply. Surface it as an error so callers
-	// retry (with backoff) rather than feeding an empty string into a
-	// downstream parser.
+	defer func() { _ = resp.Body.Close() }()
+
+	var full, thinking strings.Builder
+	reader := bufio.NewReader(resp.Body)
+	for {
+		raw, readErr := reader.ReadBytes('\n')
+		line := strings.TrimSpace(string(raw))
+		if line != "" {
+			var chunk ollamaResponse
+			if err := json.Unmarshal([]byte(line), &chunk); err == nil {
+				if chunk.Error != "" {
+					return "", apperr.Wrap(apperr.ModelReplyInvalid, errors.New(chunk.Error), "ollama")
+				}
+				if chunk.Message.Content != "" {
+					full.WriteString(chunk.Message.Content)
+					if onChunk != nil {
+						onChunk(chunk.Message.Content)
+					}
+				}
+				thinking.WriteString(chunk.Message.Thinking)
+				if chunk.Done {
+					break
+				}
+			}
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				break
+			}
+			return "", apperr.Wrap(apperr.ModelUnreachable, readErr, "read stream")
+		}
+	}
+	return pickOllamaContent(full.String(), thinking.String())
+}
+
+// pickOllamaContent falls back to the thinking channel when content is empty
+// (observed with gpt-oss models on Ollama's native /api/chat) and rejects
+// fully empty responses so callers retry.
+func pickOllamaContent(content, thinking string) (string, error) {
+	if strings.TrimSpace(content) == "" {
+		content = thinking
+	}
 	if strings.TrimSpace(content) == "" {
 		return "", apperr.New(apperr.ModelReplyInvalid, "ollama returned an empty message")
 	}
 	return content, nil
-}
-
-// doStream is do's streaming counterpart. Ollama's streamed /api/chat
-// responses are newline-delimited JSON objects, each carrying the next
-// incremental fragment of message.content, until a final object with
-// done:true. onChunk (nilable) is invoked once per fragment as it is
-// decoded; the full accumulated content is returned once the stream ends,
-// under the same empty-message error policy as do().
-func (c *Client) doStream(ctx context.Context, messages []Message, onChunk func(chunk string)) (string, error) {
-	o := c.opts
-	payload := ollamaRequest{
-		Model:     c.model,
-		Messages:  messages,
-		Stream:    true,
-		KeepAlive: c.keepAlive,
-		Think:     o.Think, // top-level: Ollama gates Qwen3 <think> tokens here
-		Options: ollamaOptions{
-			Temperature:   o.Temperature,
-			TopP:          o.TopP,
-			TopK:          o.TopK,
-			RepeatPenalty: o.RepeatPenalty,
-			NumCtx:        o.NumCtx,
-			NumGPU:        o.NumGPU,
-			NumThread:     o.NumThread,
-			MMap:          o.MMap,
-			MLock:         o.MLock,
-			F16KV:         o.F16KV,
-		},
-	}
-
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return "", apperr.Wrap(apperr.ModelRequestInvalid, err, "marshal request")
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/chat", bytes.NewReader(body))
-	if err != nil {
-		return "", apperr.Wrap(apperr.ModelRequestInvalid, err, "build request")
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return "", apperr.Wrap(apperr.ModelUnreachable, err, "ollama request")
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return "", Rejection("ollama", resp)
-	}
-
-	var full, thinking strings.Builder
-	scanner := bufio.NewScanner(resp.Body)
-	// Each NDJSON line carries only one chunk's worth of content, but grow the
-	// buffer well past bufio's 64KB default in case a single line is unusually
-	// large (e.g. a large tool-call payload some model templates might emit).
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		var chunk ollamaResponse
-		if err := json.Unmarshal([]byte(line), &chunk); err != nil {
-			// A malformed line is a transport hiccup, not fatal to the overall
-			// stream — skip it and keep accumulating what follows.
-			continue
-		}
-		if chunk.Error != "" {
-			return "", apperr.Wrap(apperr.ModelReplyInvalid, errors.New(chunk.Error), "ollama")
-		}
-		if chunk.Message.Content != "" {
-			full.WriteString(chunk.Message.Content)
-			if onChunk != nil {
-				onChunk(chunk.Message.Content)
-			}
-		}
-		thinking.WriteString(chunk.Message.Thinking)
-		if chunk.Done {
-			break
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return "", apperr.Wrap(apperr.ModelUnreachable, err, "read stream")
-	}
-
-	result := full.String()
-	// See do()'s identical fallback: some models (gpt-oss observed live) can
-	// stream their real answer entirely on the thinking channel.
-	if strings.TrimSpace(result) == "" {
-		result = thinking.String()
-	}
-	if strings.TrimSpace(result) == "" {
-		return "", apperr.New(apperr.ModelReplyInvalid, "ollama returned an empty message")
-	}
-	return result, nil
 }

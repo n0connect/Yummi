@@ -3,8 +3,6 @@
 //! Reads /proc/net/tcp and /proc/net/udp to observe active connections
 //! without modifying traffic. Logs out-of-scope connections to the audit trail.
 
-pub mod capture;
-
 use std::collections::HashSet;
 use std::net::IpAddr;
 use std::str::FromStr;
@@ -90,7 +88,7 @@ fn extract_ip_str(addr: &str) -> Option<&str> {
     }
 }
 
-/// Parse /proc/net/tcp and /proc/net/udp, return (src, dst, proto) tuples.
+/// Parse /proc/net/{tcp,udp,tcp6,udp6}, return (src, dst, proto) tuples.
 /// Only returns entries in ESTABLISHED state (01) for TCP; all for UDP.
 fn read_proc_net_connections() -> Vec<(String, String, String)> {
     let mut out = Vec::new();
@@ -98,25 +96,32 @@ fn read_proc_net_connections() -> Vec<(String, String, String)> {
         ("/proc/net/tcp", "tcp"),
         ("/proc/net/udp", "udp"),
         ("/proc/net/tcp6", "tcp6"),
+        ("/proc/net/udp6", "udp6"),
     ] {
         if let Ok(content) = std::fs::read_to_string(path) {
-            for line in content.lines().skip(1) {
-                let fields: Vec<&str> = line.split_whitespace().collect();
-                if fields.len() < 4 {
-                    continue;
-                }
-                // For TCP only include ESTABLISHED (state=01).
-                if *proto != "udp" && fields[3] != "01" {
-                    continue;
-                }
-                let src = parse_proc_addr(fields[1]);
-                let dst = parse_proc_addr(fields[2]);
-                if src.is_empty() || dst.is_empty() {
-                    continue;
-                }
-                out.push((src, dst, proto.to_string()));
-            }
+            out.extend(parse_proc_net_lines(&content, proto));
         }
+    }
+    out
+}
+
+fn parse_proc_net_lines(content: &str, proto: &str) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for line in content.lines().skip(1) {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 4 {
+            continue;
+        }
+        // For TCP only include ESTABLISHED (state=01); keep all UDP/UDP6 sockets.
+        if proto != "udp" && proto != "udp6" && fields[3] != "01" {
+            continue;
+        }
+        let src = parse_proc_addr(fields[1]);
+        let dst = parse_proc_addr(fields[2]);
+        if src.is_empty() || dst.is_empty() {
+            continue;
+        }
+        out.push((src, dst, proto.to_string()));
     }
     out
 }
@@ -204,5 +209,26 @@ mod tests {
         assert_eq!(parse_proc_addr("not-a-valid-entry"), "");
         assert_eq!(parse_proc_addr(""), "");
         assert_eq!(parse_proc_addr("ZZZZZZZZ:0050"), "0.0.0.0:80"); // bad hex falls back to 0, never panics
+    }
+
+    #[test]
+    fn test_parse_proc_net_lines_keeps_udp6_and_filters_non_established_tcp() {
+        let tcp = "\
+  sl  local_address rem_address   st
+   0: 0100007F:1234 0100007F:0050 01
+   1: 0100007F:1235 0100007F:0050 0A
+";
+        let got_tcp = parse_proc_net_lines(tcp, "tcp");
+        assert_eq!(got_tcp.len(), 1);
+        assert_eq!(got_tcp[0].2, "tcp");
+
+        let udp6 = "\
+  sl  local_address                         remote_address                        st
+   0: 00000000000000000000000001000000:14E9 00000000000000000000000000000000:0000 07
+";
+        let got_udp6 = parse_proc_net_lines(udp6, "udp6");
+        assert_eq!(got_udp6.len(), 1);
+        assert_eq!(got_udp6[0].0, "[::1]:5353");
+        assert_eq!(got_udp6[0].2, "udp6");
     }
 }

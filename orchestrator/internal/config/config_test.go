@@ -9,8 +9,8 @@ import (
 func TestConfigDefaults(t *testing.T) {
 	unset(t, "YUMMI_ORCHESTRATOR_HOST", "YUMMI_ORCHESTRATOR_PORT", "YUMMI_DB_PATH",
 		"YUMMI_GATEWAY_SOCKET", "YUMMI_SANDBOX_CONTAINER", "YUMMI_PERSONA_DIR",
-		"YUMMI_OLLAMA_URL", "YUMMI_OLLAMA_MODEL", "YUMMI_OLLAMA_TIER", "YUMMI_TLS_DIR",
-		"YUMMI_GATEWAY_TLS", "YUMMI_OLLAMA_EMBED_MODEL")
+		"YUMMI_OLLAMA_URL", "YUMMI_OLLAMA_MODEL", "YUMMI_OLLAMA_TIER",
+		"YUMMI_OLLAMA_EMBED_MODEL")
 
 	cfg := Load()
 
@@ -25,12 +25,6 @@ func TestConfigDefaults(t *testing.T) {
 	}
 	if cfg.OllamaModel != "gpt-oss:20b" {
 		t.Errorf("expected default OllamaModel gpt-oss:20b, got %q", cfg.OllamaModel)
-	}
-	if cfg.TLSDir == "" {
-		t.Error("expected a default TLSDir")
-	}
-	if cfg.GatewayTLS {
-		t.Error("expected GatewayTLS disabled by default")
 	}
 	if cfg.OllamaEmbedModel != "nomic-embed-text" {
 		t.Errorf("expected default OllamaEmbedModel nomic-embed-text, got %q", cfg.OllamaEmbedModel)
@@ -120,16 +114,6 @@ func TestConfigSandboxExecTimeoutInvalidFallsBackToZero(t *testing.T) {
 
 	if cfg.SandboxExecTimeout != 0 {
 		t.Errorf("expected invalid YUMMI_SANDBOX_EXEC_TIMEOUT to fall back to 0, got %v", cfg.SandboxExecTimeout)
-	}
-}
-
-func TestConfigGatewayTLSOptIn(t *testing.T) {
-	t.Setenv("YUMMI_GATEWAY_TLS", "true")
-
-	cfg := Load()
-
-	if !cfg.GatewayTLS {
-		t.Error("expected GatewayTLS to be enabled")
 	}
 }
 

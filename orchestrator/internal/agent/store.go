@@ -14,6 +14,7 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/logging"
 	"github.com/n0connect/yummi/orchestrator/internal/migrate"
+	"github.com/n0connect/yummi/orchestrator/internal/pubsub"
 )
 
 var (
@@ -36,10 +37,8 @@ type Store struct {
 	mu           sync.RWMutex
 	items        map[string]Task
 	db           *sql.DB // nil = in-memory only
-	subscribers  map[int]chan Event
-	nextSubID    int
-	activitySubs map[int]chan ActivityEnvelope
-	nextActSubID int
+	subs         pubsub.Broker[Event]
+	activitySubs pubsub.Broker[ActivityEnvelope]
 }
 
 const schema = `
@@ -77,10 +76,8 @@ CREATE INDEX IF NOT EXISTS idx_activity_session ON agent_activity(session_id);`
 // the interrupted handoff without double-running side effects.
 func NewStore(db *sql.DB) (*Store, error) {
 	s := &Store{
-		items:        make(map[string]Task),
-		db:           db,
-		subscribers:  make(map[int]chan Event),
-		activitySubs: make(map[int]chan ActivityEnvelope),
+		items: make(map[string]Task),
+		db:    db,
 	}
 	if db != nil {
 		if _, err := db.Exec(schema); err != nil {
@@ -356,42 +353,23 @@ func (s *Store) DrainGuidance(id string) []string {
 	return drained
 }
 
-// Subscribe registers a listener for task events (same pattern as execution.Store).
+// Subscribe registers a listener for task events.
 func (s *Store) Subscribe(buffer int) (int, <-chan Event, error) {
 	if buffer <= 0 {
 		buffer = 32
 	}
-	ch := make(chan Event, buffer)
-	s.mu.Lock()
-	id := s.nextSubID
-	s.nextSubID++
-	s.subscribers[id] = ch
-	s.mu.Unlock()
+	id, ch := s.subs.Subscribe(buffer)
 	return id, ch, nil
 }
 
-// Unsubscribe removes a listener. The channel is intentionally not closed
-// (publish snapshots sinks outside the lock; see execution.Store).
+// Unsubscribe removes a listener and closes its channel.
 func (s *Store) Unsubscribe(id int) {
-	s.mu.Lock()
-	delete(s.subscribers, id)
-	s.mu.Unlock()
+	s.subs.Unsubscribe(id)
 }
 
 func (s *Store) publish(t Task) {
 	evt := Event{Type: "task." + string(t.Status), Timestamp: t.UpdatedAt, Task: t}
-	s.mu.RLock()
-	sinks := make([]chan Event, 0, len(s.subscribers))
-	for _, ch := range s.subscribers {
-		sinks = append(sinks, ch)
-	}
-	s.mu.RUnlock()
-	for _, ch := range sinks {
-		select {
-		case ch <- evt:
-		default: // drop on slow consumer; state is queryable via REST
-		}
-	}
+	s.subs.Publish(evt)
 }
 
 func (s *Store) recoverInterrupted() error {
@@ -482,18 +460,7 @@ func (s *Store) RecordActivity(ev ActivityEvent) {
 		}
 	}
 	env := ActivityEnvelope{Type: "agent.activity", Event: ev}
-	s.mu.RLock()
-	sinks := make([]chan ActivityEnvelope, 0, len(s.activitySubs))
-	for _, ch := range s.activitySubs {
-		sinks = append(sinks, ch)
-	}
-	s.mu.RUnlock()
-	for _, ch := range sinks {
-		select {
-		case ch <- env:
-		default: // drop on slow consumer; history is queryable via ListActivity
-		}
-	}
+	s.activitySubs.Publish(env)
 }
 
 // ListActivity returns a session's activity oldest-first (chronological trace).
@@ -619,25 +586,18 @@ func (s *Store) SkillUsageStats() []SkillUsage {
 	return out
 }
 
-// SubscribeActivity registers a listener for activity events (mirrors Subscribe).
+// SubscribeActivity registers a listener for activity events.
 func (s *Store) SubscribeActivity(buffer int) (int, <-chan ActivityEnvelope, error) {
 	if buffer <= 0 {
 		buffer = 64
 	}
-	ch := make(chan ActivityEnvelope, buffer)
-	s.mu.Lock()
-	id := s.nextActSubID
-	s.nextActSubID++
-	s.activitySubs[id] = ch
-	s.mu.Unlock()
+	id, ch := s.activitySubs.Subscribe(buffer)
 	return id, ch, nil
 }
 
-// UnsubscribeActivity removes an activity listener.
+// UnsubscribeActivity removes an activity listener and closes its channel.
 func (s *Store) UnsubscribeActivity(id int) {
-	s.mu.Lock()
-	delete(s.activitySubs, id)
-	s.mu.Unlock()
+	s.activitySubs.Unsubscribe(id)
 }
 
 func nullActStr(v string) any {

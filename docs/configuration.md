@@ -69,7 +69,6 @@ These are native-loader defaults. Compose supplies fixed overrides where shown; 
 | `YUMMI_SANDBOX_DESKTOP_ADDR` | `sandbox:6080` | Default; not host-published. |
 | `YUMMI_SANDBOX_EXEC_TIMEOUT` | Unset/invalid: 10 minutes | Forwarded. Limit of one command in the sandbox; the agent loop waits 30 seconds longer for its result. |
 | `YUMMI_GATEWAY_SOCKET` | `/run/yummi/gateway.sock` | Read-only IPC volume mounted in orchestrator. |
-| `YUMMI_GATEWAY_TLS` / `YUMMI_TLS_DIR` | `false` / `$YUMMI_HOME/tls` | TLS scaffolding is not an operational Rust IPC TLS contract; leave disabled for current Unix IPC. Not forwarded by Compose. |
 | `YUMMI_DATA_RETENTION_DAYS` | `0`: disabled | Forwarded; positive values enable pruning of supported log/history tables, not blanket deletion of knowledge or gateway audit. |
 
 The host publishes `127.0.0.1:3000` and `127.0.0.1:9080` through UI nginx. This is a local single-operator access model without login/RBAC. The sandbox cannot access operator mutation routes through its policy listener.

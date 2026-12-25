@@ -137,7 +137,7 @@ func TestResearchApprovalRealSandboxIntegration(t *testing.T) {
 		}
 		for _, rule := range rules {
 			if rule.Network == "1.1.1.1/32" {
-				if _, err := pc.RemoveRule(rule.ID); err != nil {
+				if err := pc.RemoveRule(rule.ID); err != nil {
 					t.Fatal(err)
 				}
 			}

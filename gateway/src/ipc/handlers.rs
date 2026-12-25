@@ -248,7 +248,6 @@ impl Handler<'_> {
         Ok(IpcResponse::RuleAdded {
             rule_id,
             expires_at,
-            kernel_warning: None,
         })
     }
 
@@ -264,10 +263,7 @@ impl Handler<'_> {
         }
         self.audit
             .note_rule_event(&rule_id, "rule_removed", "[removed]");
-        Ok(IpcResponse::RuleRemoved {
-            rule_id,
-            kernel_warning: None,
-        })
+        Ok(IpcResponse::RuleRemoved { rule_id })
     }
 
     fn set_egress_mode(&self, requested: &str) -> Result<IpcResponse> {
@@ -728,13 +724,8 @@ mod tests {
         match remove_resp {
             IpcResponse::RuleRemoved {
                 rule_id: removed_id,
-                kernel_warning,
             } => {
                 assert_eq!(removed_id, rule_id);
-                assert!(
-                    kernel_warning.is_none(),
-                    "no controller attached — no kernel warning expected"
-                );
             }
             other => panic!("expected RuleRemoved, got {other:?}"),
         }

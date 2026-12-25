@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/llm"
+	"github.com/n0connect/yummi/orchestrator/internal/pubsub"
 )
 
 // ChatBackend is everything Engine needs from its LLM client — satisfied by
@@ -43,7 +45,7 @@ type Engine struct {
 
 	// stream fans out raw display-token deltas (see stream.go) while a chat
 	// call is in flight. Zero-value-usable — no constructor wiring needed.
-	stream streamBroker
+	stream pubsub.Broker[StreamEvent]
 }
 
 var ErrTurnInProgress = apperr.New(apperr.TurnInProgress, "turn already in progress for session")
@@ -709,20 +711,32 @@ func resolvePersonaDir(input string) string {
 }
 
 func localize(input, tr, en string) string {
-	if likelyTurkish(input) {
+	if LikelyTurkish(input) {
 		return tr
 	}
 	return en
 }
 
-func likelyTurkish(s string) bool {
+var turkishWords = map[string]struct{}{
+	"lütfen": {}, "lutfen": {}, "hedef": {}, "tarama": {}, "tara": {},
+	"için": {}, "icin": {}, "ve": {}, "nasıl": {}, "nasil": {},
+	"nedir": {}, "bul": {}, "göster": {}, "goster": {}, "yap": {},
+	"başlat": {}, "baslat": {}, "merhaba": {}, "selam": {}, "zafiyet": {},
+	"açık": {}, "acik": {}, "rapor": {}, "sonuç": {}, "sonuc": {},
+	"kontrol": {}, "ile": {}, "bir": {}, "bu": {}, "ne": {},
+	"var": {}, "yok": {}, "mi": {}, "mı": {}, "mu": {}, "mü": {},
+}
+
+// LikelyTurkish reports whether s appears to be written in Turkish, using
+// Turkish diacritics or whole-word matching (so English words containing "ve"
+// such as "server", "have", or "give" are never misclassified).
+func LikelyTurkish(s string) bool {
 	lower := strings.ToLower(s)
 	if strings.ContainsAny(lower, "çğıöşü") {
 		return true
 	}
-	keys := []string{"lütfen", "hedef", "tarama", "tara", "için", "ve", "nasıl"}
-	for _, k := range keys {
-		if strings.Contains(lower, k) {
+	for _, word := range strings.FieldsFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) }) {
+		if _, ok := turkishWords[word]; ok {
 			return true
 		}
 	}

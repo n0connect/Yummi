@@ -2,8 +2,7 @@
 // runs inside the Kali sandbox container. It holds one persistent
 // *mcp.ClientSession reached via a long-lived `docker exec -i` — the same
 // invocation shape internal/sandbox.Bridge.Exec already uses, just held open
-// instead of one-shot-buffered. This package never touches the dormant
-// internal/mcp client (host-spawning, unrelated) and never execs anything
+// instead of one-shot-buffered. This package never execs anything
 // other than a fixed `docker` argv — see the invariant test in
 // internal/security/invariants.
 package sandboxmcp

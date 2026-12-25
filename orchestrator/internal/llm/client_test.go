@@ -492,3 +492,17 @@ func TestClientChatStreamNilClientSafe(t *testing.T) {
 		t.Error("nil client ChatHistoryStream() should return error")
 	}
 }
+
+func TestClientChatStreamHandlesLineOverOneMiB(t *testing.T) {
+	big := strings.Repeat("a", 1200*1024)
+	srv, _ := newNDJSONOllamaServer(t, big)
+	client := NewClient(srv.URL, "test-model")
+
+	full, err := client.ChatStream(context.Background(), "sys", "user", nil)
+	if err != nil {
+		t.Fatalf("ChatStream failed on >1 MiB NDJSON line: %v", err)
+	}
+	if len(full) != len(big) {
+		t.Fatalf("got length %d, want %d", len(full), len(big))
+	}
+}

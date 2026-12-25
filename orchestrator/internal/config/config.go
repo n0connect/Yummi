@@ -67,8 +67,6 @@ type Config struct {
 	// OpenRouter). 0 = eino.resolveMaxTokens's own built-in default for a
 	// cloud target, uncapped for a local one.
 	EinoModelMaxTokens int
-	TLSDir             string // directory holding mTLS certificates for orchestrator ↔ gateway
-	GatewayTLS         bool   // opt-in until the Rust gateway IPC server supports TLS framing
 	// DataRetentionDays enables internal/retention's background pruning of
 	// old chat_messages/agent_activity/executions rows when > 0. 0 (the
 	// default) disables it entirely — see internal/retention's package doc
@@ -118,8 +116,6 @@ func Load() *Config {
 		EinoProvider:         strings.ToLower(strings.TrimSpace(os.Getenv("YUMMI_EINO_PROVIDER"))),
 		EinoModelNumCtx:      parseInt(os.Getenv("YUMMI_EINO_MODEL_NUM_CTX")),
 		EinoModelMaxTokens:   parseInt(os.Getenv("YUMMI_EINO_MODEL_MAX_TOKENS")),
-		TLSDir:               envOr("YUMMI_TLS_DIR", filepath.Join(home, "tls")),
-		GatewayTLS:           parseBool(os.Getenv("YUMMI_GATEWAY_TLS")),
 		DataRetentionDays:    parseInt(os.Getenv("YUMMI_DATA_RETENTION_DAYS")),
 	}
 

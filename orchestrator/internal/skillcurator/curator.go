@@ -8,7 +8,7 @@ import (
 
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // Curator drafts a candidate skill from a task trajectory and quarantines it.

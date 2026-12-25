@@ -40,7 +40,7 @@ func UnlockEgressTarget(pc *gateway.Client, target, command string, approvedIPs 
 	}
 	var failures []error
 	for _, network := range networks {
-		if _, _, _, err := pc.AddTemporaryRule(network, approvedEgressTTLSecs, ruleDescription("egress approved: ", command)); err != nil {
+		if _, _, err := pc.AddTemporaryRule(network, approvedEgressTTLSecs, ruleDescription("egress approved: ", command)); err != nil {
 			failures = append(failures, err)
 		}
 	}

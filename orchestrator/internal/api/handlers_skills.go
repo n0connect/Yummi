@@ -8,7 +8,8 @@ import (
 	"regexp"
 
 	"github.com/go-chi/chi/v5"
-	"gopkg.in/yaml.v3"
+	"github.com/google/renameio/v2"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/logging"
@@ -122,35 +123,7 @@ func writeSkillAtomically(dir, name string, body []byte) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".skill-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	committed := false
-	defer func() {
-		_ = tmp.Close()
-		if !committed {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if err := tmp.Chmod(0o644); err != nil {
-		return err
-	}
-	if _, err := tmp.Write(body); err != nil {
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, filepath.Join(dir, name)); err != nil {
-		return err
-	}
-	committed = true
-	return nil
+	return renameio.WriteFile(filepath.Join(dir, name), body, 0o644)
 }
 
 // HandleProposeSkillTrajectory lets a client that runs its own tasks, such as brain/,

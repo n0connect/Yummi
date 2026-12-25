@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import type { ReportFormat } from '../../entities/types'
 import { t, type StringKey } from '../../shared/i18n/strings'
 import { YummiLogo } from '../../shared/components/YummiLogo'
@@ -25,6 +25,22 @@ export function ReportExportModal({ sessionID, onClose }: ReportExportModalProps
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState<boolean>(false)
+  const dialogRef = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) dialog.showModal()
+    } else {
+      dialog.setAttribute('open', '')
+    }
+    return () => {
+      if (typeof dialog.close === 'function' && dialog.open) {
+        dialog.close()
+      }
+    }
+  }, [])
 
   const fetchReport = useCallback(async (fmt: ReportFormat) => {
     setLoading(true)
@@ -71,12 +87,24 @@ export function ReportExportModal({ sessionID, onClose }: ReportExportModalProps
   }
 
   return (
-    <div className="report-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="report-modal" onClick={e => e.stopPropagation()}>
+    <dialog
+      ref={dialogRef}
+      className="report-modal-dialog"
+      aria-modal="true"
+      aria-labelledby="report-modal-title"
+      onCancel={e => {
+        e.preventDefault()
+        onClose()
+      }}
+      onClick={e => {
+        if (e.target === dialogRef.current) onClose()
+      }}
+    >
+      <div className="report-modal">
         <div className="report-modal-head">
           <div className="report-modal-title-wrap">
             <YummiLogo height={16} className="report-modal-logo" />
-            <span className="report-modal-title">{t('trace.reports.modalTitle')}</span>
+            <span id="report-modal-title" className="report-modal-title">{t('trace.reports.modalTitle')}</span>
           </div>
           <button type="button" className="small-button" onClick={onClose} aria-label="Close modal">
             X
@@ -128,6 +156,6 @@ export function ReportExportModal({ sessionID, onClose }: ReportExportModalProps
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   )
 }

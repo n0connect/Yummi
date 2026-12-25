@@ -16,6 +16,7 @@ import (
 
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/gateway"
+	"github.com/n0connect/yummi/orchestrator/internal/gateway/gatewaytest"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/sandbox"
 )
@@ -38,7 +39,7 @@ func TestRecordWorkedTacticLearnsOnlyFromSuccess(t *testing.T) {
 }
 
 func TestRunScopedCommandBlocksOutOfScope(t *testing.T) {
-	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type == "check_scope" {
 			return gateway.Response{Type: "scope_check_result", IP: req.IP, Verdict: "block"}
 		}
@@ -58,7 +59,7 @@ func TestRunScopedCommandBlocksOutOfScope(t *testing.T) {
 
 func TestRunScopedCommandChecksEveryExplicitTarget(t *testing.T) {
 	var checked []string
-	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type == "check_scope" {
 			checked = append(checked, req.IP)
 			verdict := "allow"
@@ -86,7 +87,7 @@ func TestRunScopedCommandChecksEveryExplicitTarget(t *testing.T) {
 // resolution or IP-egress check — a hard, name-level deny.
 func TestRunScopedCommandBlocksByHostnamePolicy(t *testing.T) {
 	var sawScopeCheck bool
-	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		switch req.Type {
 		case "check_hostname":
 			return gateway.Response{Type: "hostname_result", Host: req.Host, Verdict: "block"}
@@ -115,7 +116,7 @@ func TestRunScopedCommandBlocksByHostnamePolicy(t *testing.T) {
 // verdict does not block — it falls through to the IP-egress flow (which here
 // blocks on its own, proving the hostname gate let it pass).
 func TestRunScopedCommandHostnameAllowedProceeds(t *testing.T) {
-	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		switch req.Type {
 		case "check_hostname":
 			return gateway.Response{Type: "hostname_result", Host: req.Host, Verdict: "allow"}
@@ -151,7 +152,7 @@ func TestIsHostnameTarget(t *testing.T) {
 }
 
 func TestRunScopedCommandHoldsOnApprovalRequired(t *testing.T) {
-	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type == "check_scope" {
 			return gateway.Response{Type: "scope_check_result", IP: req.IP, Verdict: "needs_approval"}
 		}
@@ -191,7 +192,7 @@ func TestRunScopedCommandFailsClosedWhenGatewayUnreachable(t *testing.T) {
 func TestRunScopedCommandNeverOpensEgressItself(t *testing.T) {
 	var requests []string
 	var purpose string
-	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		requests = append(requests, req.Type)
 		purpose = req.Purpose
 		return gateway.Response{Type: "scope_check_result", IP: req.IP, Verdict: "allow"}
@@ -374,7 +375,7 @@ func TestProcessBlocksTargetedCommandWhenGatewayUnavailable(t *testing.T) {
 }
 
 func TestProcessFunc_MCPRecord_DispatchesToSandboxMCP(t *testing.T) {
-	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type == "check_scope" {
 			return gateway.Response{Type: "scope_check_result", IP: req.IP, Verdict: "allow"}
 		}
@@ -411,7 +412,7 @@ func TestProcessFunc_MCPRecord_DispatchesToSandboxMCP(t *testing.T) {
 // above it, which does. The model saw an empty failure reason and blindly
 // retried instead of adjusting.
 func TestProcessFunc_MCPRecord_SurfacesStderrOnFailure(t *testing.T) {
-	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type == "check_scope" {
 			return gateway.Response{Type: "scope_check_result", IP: req.IP, Verdict: "allow"}
 		}
@@ -509,7 +510,7 @@ func TestRunScopedCommandStreamForwardsChunks(t *testing.T) {
 	}
 	container := startTestSandboxContainer(t)
 
-	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type == "check_scope" {
 			return gateway.Response{Type: "scope_check_result", IP: req.IP, Verdict: "allow"}
 		}
@@ -570,7 +571,7 @@ func TestProcessFuncThreadsOutputSinkIntoBridge(t *testing.T) {
 	}
 	container := startTestSandboxContainer(t)
 
-	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type == "check_scope" {
 			return gateway.Response{Type: "scope_check_result", IP: req.IP, Verdict: "allow"}
 		}

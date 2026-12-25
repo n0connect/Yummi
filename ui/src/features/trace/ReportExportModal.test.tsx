@@ -21,4 +21,15 @@ describe('ReportExportModal', () => {
       expect(screen.getByText(/Vulnerability Assessment Report/)).toBeTruthy()
     })
   })
+
+  it('calls onClose on native dialog cancel event (Escape)', () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() =>
+      Promise.resolve({ ok: true, text: () => Promise.resolve('# Report') } as Response)
+    )
+    const onClose = vi.fn()
+    render(<ReportExportModal sessionID="s-123" onClose={onClose} />)
+    const dialog = screen.getByRole('dialog')
+    dialog.dispatchEvent(new Event('cancel', { bubbles: false, cancelable: true }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
 })

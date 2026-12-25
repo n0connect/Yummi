@@ -1,16 +1,19 @@
-package gateway
+package gateway_test
 
 import (
 	"strings"
 	"testing"
+
+	"github.com/n0connect/yummi/orchestrator/internal/gateway"
+	"github.com/n0connect/yummi/orchestrator/internal/gateway/gatewaytest"
 )
 
 func TestClientGetStatus(t *testing.T) {
-	socket := StartTestServer(t, false, func(req Request) Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type != "get_status" {
-			return Response{Type: "error", Message: "unexpected request type"}
+			return gateway.Response{Type: "error", Message: "unexpected request type"}
 		}
-		return Response{
+		return gateway.Response{
 			Type:                   "status",
 			Level:                  2,
 			RulesActive:            true,
@@ -20,7 +23,7 @@ func TestClientGetStatus(t *testing.T) {
 		}
 	})
 
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	status, err := c.GetStatus()
 	if err != nil {
 		t.Fatalf("get status: %v", err)
@@ -32,18 +35,18 @@ func TestClientGetStatus(t *testing.T) {
 }
 
 func TestClientCheckScope(t *testing.T) {
-	socket := StartTestServer(t, false, func(req Request) Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type != "check_scope" {
-			return Response{Type: "error", Message: "unexpected request type"}
+			return gateway.Response{Type: "error", Message: "unexpected request type"}
 		}
-		return Response{
+		return gateway.Response{
 			Type:    "scope_check_result",
 			IP:      req.IP,
 			InScope: req.IP == "10.0.0.5",
 		}
 	})
 
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	ok, err := c.CheckScope("10.0.0.5")
 	if err != nil {
 		t.Fatalf("check scope: %v", err)
@@ -54,9 +57,9 @@ func TestClientCheckScope(t *testing.T) {
 }
 
 func TestClientCheckHostname(t *testing.T) {
-	socket := StartTestServer(t, false, func(req Request) Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type != "check_hostname" {
-			return Response{Type: "error", Message: "unexpected request type"}
+			return gateway.Response{Type: "error", Message: "unexpected request type"}
 		}
 		verdict := "neutral"
 		switch req.Host {
@@ -65,9 +68,9 @@ func TestClientCheckHostname(t *testing.T) {
 		case "api.acme.com":
 			verdict = "allow"
 		}
-		return Response{Type: "hostname_result", Host: req.Host, Verdict: verdict}
+		return gateway.Response{Type: "hostname_result", Host: req.Host, Verdict: verdict}
 	})
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 
 	for host, want := range map[string]string{
 		"ads.evil.com": "block",
@@ -87,10 +90,10 @@ func TestClientCheckHostname(t *testing.T) {
 // An older gateway with no check_hostname support returns no verdict; the
 // client must degrade to "neutral" so the IP-egress flow stays the authority.
 func TestClientCheckHostnameDegradesToNeutral(t *testing.T) {
-	socket := StartTestServer(t, false, func(req Request) Response {
-		return Response{Type: "hostname_result", Host: req.Host} // no verdict
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+		return gateway.Response{Type: "hostname_result", Host: req.Host} // no verdict
 	})
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	got, err := c.CheckHostname("anything.com")
 	if err != nil {
 		t.Fatalf("CheckHostname: %v", err)
@@ -101,13 +104,13 @@ func TestClientCheckHostnameDegradesToNeutral(t *testing.T) {
 }
 
 func TestClientGetHostnamePolicy(t *testing.T) {
-	socket := StartTestServer(t, false, func(req Request) Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type != "get_hostname_policy" {
-			return Response{Type: "error", Message: "unexpected request type"}
+			return gateway.Response{Type: "error", Message: "unexpected request type"}
 		}
-		return Response{Type: "hostname_policy", Allow: []string{"*.acme.com"}, Block: []string{"*.evil.com"}}
+		return gateway.Response{Type: "hostname_policy", Allow: []string{"*.acme.com"}, Block: []string{"*.evil.com"}}
 	})
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	hp, err := c.GetHostnamePolicy()
 	if err != nil {
 		t.Fatalf("GetHostnamePolicy: %v", err)
@@ -119,7 +122,7 @@ func TestClientGetHostnamePolicy(t *testing.T) {
 
 func TestClientAddRemoveHostnameRule(t *testing.T) {
 	block := []string{}
-	socket := StartTestServer(t, false, func(req Request) Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		switch req.Type {
 		case "add_hostname_rule":
 			block = append(block, req.Pattern)
@@ -132,11 +135,11 @@ func TestClientAddRemoveHostnameRule(t *testing.T) {
 			}
 			block = out
 		default:
-			return Response{Type: "error", Message: "unexpected"}
+			return gateway.Response{Type: "error", Message: "unexpected"}
 		}
-		return Response{Type: "hostname_policy", Allow: []string{}, Block: append([]string{}, block...)}
+		return gateway.Response{Type: "hostname_policy", Allow: []string{}, Block: append([]string{}, block...)}
 	})
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 
 	hp, err := c.AddHostnameRule("block", "*.tracker.com")
 	if err != nil {
@@ -156,35 +159,35 @@ func TestClientAddRemoveHostnameRule(t *testing.T) {
 
 // A gateway error response (e.g. malformed pattern) surfaces as a Go error.
 func TestClientAddHostnameRuleError(t *testing.T) {
-	socket := StartTestServer(t, false, func(req Request) Response {
-		return Response{Type: "error", Message: "malformed hostname pattern"}
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+		return gateway.Response{Type: "error", Message: "malformed hostname pattern"}
 	})
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	if _, err := c.AddHostnameRule("block", "***"); err == nil {
 		t.Fatal("expected an error for a gateway error response")
 	}
 }
 
 func TestClientPingChunkedResponse(t *testing.T) {
-	socket := StartTestServer(t, true, func(req Request) Response {
+	socket := gatewaytest.StartTestServer(t, true, func(req gateway.Request) gateway.Response {
 		if req.Type != "ping" {
-			return Response{Type: "error", Message: "unexpected request type"}
+			return gateway.Response{Type: "error", Message: "unexpected request type"}
 		}
-		return Response{Type: "pong"}
+		return gateway.Response{Type: "pong"}
 	})
 
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	if err := c.Ping(); err != nil {
 		t.Fatalf("ping: %v", err)
 	}
 }
 
 func TestClientReturnsGatewayError(t *testing.T) {
-	socket := StartTestServer(t, false, func(req Request) Response {
-		return Response{Type: "error", Message: "denied by policy"}
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+		return gateway.Response{Type: "error", Message: "denied by policy"}
 	})
 
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	err := c.Ping()
 	if err == nil {
 		t.Fatal("expected gateway error")
@@ -195,20 +198,20 @@ func TestClientReturnsGatewayError(t *testing.T) {
 }
 
 func TestClientListRules(t *testing.T) {
-	socket := StartTestServer(t, false, func(req Request) Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type != "list_rules" {
-			return Response{Type: "error", Message: "unexpected request type"}
+			return gateway.Response{Type: "error", Message: "unexpected request type"}
 		}
 		expiresAt := int64(9999)
-		return Response{
+		return gateway.Response{
 			Type: "rule_list",
-			Rules: []RuleView{
+			Rules: []gateway.RuleView{
 				{ID: "manual-1", Action: "allow", Network: "10.0.0.5/32", Description: "[manual] test", ExpiresAt: &expiresAt, Source: "manual"},
 			},
 		}
 	})
 
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	rules, err := c.ListRules()
 	if err != nil {
 		t.Fatalf("list rules: %v", err)
@@ -219,18 +222,18 @@ func TestClientListRules(t *testing.T) {
 }
 
 func TestClientGetAuditLog(t *testing.T) {
-	socket := StartTestServer(t, false, func(req Request) Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type != "get_audit_log" || req.Limit != 10 {
-			return Response{Type: "error", Message: "unexpected request"}
+			return gateway.Response{Type: "error", Message: "unexpected request"}
 		}
-		return Response{
+		return gateway.Response{
 			Type:          "audit_log",
-			AuditRows:     []AuditRowView{{ID: 1, Timestamp: 1000, SrcIP: "gateway", DstIP: "10.0.0.5/32", Decision: "rule_added", Reason: "[manual] test"}},
+			AuditRows:     []gateway.AuditRowView{{ID: 1, Timestamp: 1000, SrcIP: "gateway", DstIP: "10.0.0.5/32", Decision: "rule_added", Reason: "[manual] test"}},
 			ChainVerified: true,
 		}
 	})
 
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	rows, verified, err := c.GetAuditLog(10)
 	if err != nil {
 		t.Fatalf("get audit log: %v", err)
@@ -241,15 +244,15 @@ func TestClientGetAuditLog(t *testing.T) {
 }
 
 func TestClientAddManualRule(t *testing.T) {
-	socket := StartTestServer(t, false, func(req Request) Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type != "add_manual_rule" || req.Reason == "" {
-			return Response{Type: "error", Message: "unexpected request or missing reason"}
+			return gateway.Response{Type: "error", Message: "unexpected request or missing reason"}
 		}
-		return Response{Type: "rule_added", RuleID: "manual-1", ExpiresAt: 1700}
+		return gateway.Response{Type: "rule_added", RuleID: "manual-1", ExpiresAt: 1700}
 	})
 
-	c := NewClient(socket)
-	ruleID, expiresAt, _, err := c.AddManualRule("10.0.0.5/32", 600, "emergency access for finding F-12")
+	c := gateway.NewClient(socket)
+	ruleID, expiresAt, err := c.AddManualRule("10.0.0.5/32", 600, "emergency access for finding F-12")
 	if err != nil {
 		t.Fatalf("add manual rule: %v", err)
 	}
@@ -258,102 +261,52 @@ func TestClientAddManualRule(t *testing.T) {
 	}
 }
 
-// TestClientAddTemporaryRulePropagatesKernelWarning preserves compatibility
-// with an older gateway that could return a partial-commit warning. Current
-// gateways return Error before committing policy, but mixed-version upgrades
-// must still surface the legacy warning rather than hide it.
-func TestClientAddTemporaryRulePropagatesKernelWarning(t *testing.T) {
-	const warning = "policy rule added but the nftables kernel unlock for 10.0.0.5/32 failed (no such device) — sandbox traffic to this target is still dropped"
-	socket := StartTestServer(t, false, func(req Request) Response {
+func TestClientAddTemporaryRule(t *testing.T) {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type != "add_temporary_rule" {
-			return Response{Type: "error", Message: "unexpected request"}
+			return gateway.Response{Type: "error", Message: "unexpected request"}
 		}
-		return Response{Type: "rule_added", RuleID: "temp-1", ExpiresAt: 1700, KernelWarning: warning}
+		return gateway.Response{Type: "rule_added", RuleID: "temp-1", ExpiresAt: 1700}
 	})
 
-	c := NewClient(socket)
-	ruleID, expiresAt, kernelWarning, err := c.AddTemporaryRule("10.0.0.5/32", 600, "agent execution")
+	c := gateway.NewClient(socket)
+	ruleID, expiresAt, err := c.AddTemporaryRule("10.0.0.5/32", 600, "agent execution")
 	if err != nil {
 		t.Fatalf("add temporary rule: %v", err)
 	}
 	if ruleID != "temp-1" || expiresAt != 1700 {
 		t.Fatalf("unexpected result: ruleID=%s expiresAt=%d", ruleID, expiresAt)
 	}
-	if kernelWarning != warning {
-		t.Fatalf("expected kernel warning to propagate, got %q", kernelWarning)
-	}
 }
 
-// A clean rule add (no kernel failure) must leave kernelWarning empty.
-func TestClientAddTemporaryRuleNoWarningOnSuccess(t *testing.T) {
-	socket := StartTestServer(t, false, func(req Request) Response {
-		return Response{Type: "rule_added", RuleID: "temp-2", ExpiresAt: 1800}
-	})
-
-	c := NewClient(socket)
-	_, _, kernelWarning, err := c.AddTemporaryRule("10.0.0.6/32", 600, "agent execution")
-	if err != nil {
-		t.Fatalf("add temporary rule: %v", err)
-	}
-	if kernelWarning != "" {
-		t.Fatalf("expected no kernel warning, got %q", kernelWarning)
-	}
-}
-
-// TestClientRemoveRulePropagatesKernelWarning mirrors the Add-side coverage
-// above for the symmetric bug: a rule removal that succeeds at the policy
-// engine but fails to revoke the underlying nftables kernel element (leaving
-// the target reachable until its original TTL expires) must surface that as
-// a kernel warning, not silently report a clean removal.
-func TestClientRemoveRulePropagatesKernelWarning(t *testing.T) {
-	const warning = "policy rule removed but the nftables kernel revoke for 10.0.0.5/32 failed (no such device) — sandbox may still reach this target until its original TTL expires"
-	socket := StartTestServer(t, false, func(req Request) Response {
-		if req.Type != "remove_rule" || req.RuleID != "temp-1" {
-			return Response{Type: "error", Message: "unexpected request"}
+func TestClientRemoveRule(t *testing.T) {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+		if req.Type != "remove_rule" || req.RuleID != "temp-2" {
+			return gateway.Response{Type: "error", Message: "unexpected request"}
 		}
-		return Response{Type: "rule_removed", RuleID: "temp-1", KernelWarning: warning}
+		return gateway.Response{Type: "rule_removed", RuleID: "temp-2"}
 	})
 
-	c := NewClient(socket)
-	kernelWarning, err := c.RemoveRule("temp-1")
-	if err != nil {
+	c := gateway.NewClient(socket)
+	if err := c.RemoveRule("temp-2"); err != nil {
 		t.Fatalf("remove rule: %v", err)
-	}
-	if kernelWarning != warning {
-		t.Fatalf("expected kernel warning to propagate, got %q", kernelWarning)
-	}
-}
-
-// A clean rule removal (no kernel failure) must leave kernelWarning empty.
-func TestClientRemoveRuleNoWarningOnSuccess(t *testing.T) {
-	socket := StartTestServer(t, false, func(req Request) Response {
-		return Response{Type: "rule_removed", RuleID: "temp-2"}
-	})
-
-	c := NewClient(socket)
-	kernelWarning, err := c.RemoveRule("temp-2")
-	if err != nil {
-		t.Fatalf("remove rule: %v", err)
-	}
-	if kernelWarning != "" {
-		t.Fatalf("expected no kernel warning, got %q", kernelWarning)
 	}
 }
 
 func TestClientGetFingerprintConfig(t *testing.T) {
 	ttl := uint8(64)
-	socket := StartTestServer(t, false, func(req Request) Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type != "get_fingerprint_config" {
-			return Response{Type: "error", Message: "unexpected request type"}
+			return gateway.Response{Type: "error", Message: "unexpected request type"}
 		}
-		return Response{
+		return gateway.Response{
 			Type:             "fingerprint_config",
 			TTLNormalize:     &ttl,
 			MACRandomization: true,
 		}
 	})
 
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	cfg, err := c.GetFingerprintConfig()
 	if err != nil {
 		t.Fatalf("get fingerprint config: %v", err)
@@ -364,14 +317,14 @@ func TestClientGetFingerprintConfig(t *testing.T) {
 }
 
 func TestClientGetEgressMode(t *testing.T) {
-	socket := StartTestServer(t, false, func(req Request) Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type != "get_egress_mode" {
-			return Response{Type: "error", Message: "unexpected request type"}
+			return gateway.Response{Type: "error", Message: "unexpected request type"}
 		}
-		return Response{Type: "egress_mode", Mode: "ask"}
+		return gateway.Response{Type: "egress_mode", Mode: "ask"}
 	})
 
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	mode, err := c.GetEgressMode()
 	if err != nil {
 		t.Fatalf("get egress mode: %v", err)
@@ -382,14 +335,14 @@ func TestClientGetEgressMode(t *testing.T) {
 }
 
 func TestClientSetEgressMode(t *testing.T) {
-	socket := StartTestServer(t, false, func(req Request) Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type != "set_egress_mode" || req.Mode != "allow" {
-			return Response{Type: "error", Message: "unexpected request"}
+			return gateway.Response{Type: "error", Message: "unexpected request"}
 		}
-		return Response{Type: "egress_mode", Mode: req.Mode}
+		return gateway.Response{Type: "egress_mode", Mode: req.Mode}
 	})
 
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	mode, err := c.SetEgressMode("allow")
 	if err != nil {
 		t.Fatalf("set egress mode: %v", err)
@@ -400,7 +353,7 @@ func TestClientSetEgressMode(t *testing.T) {
 }
 
 func TestClientSetEgressModeRejectsInvalid(t *testing.T) {
-	c := NewClient("/nonexistent") // never reaches the socket — fails client-side
+	c := gateway.NewClient("/nonexistent") // never reaches the socket — fails client-side
 	_, err := c.SetEgressMode("turbo")
 	if err == nil {
 		t.Fatal("expected client-side rejection of invalid mode")
@@ -416,14 +369,14 @@ func TestClientCheckEgress(t *testing.T) {
 		"8.8.8.8":  "block",
 		"1.1.1.1":  "needs_approval",
 	}
-	socket := StartTestServer(t, false, func(req Request) Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		if req.Type != "check_scope" {
-			return Response{Type: "error", Message: "unexpected request type"}
+			return gateway.Response{Type: "error", Message: "unexpected request type"}
 		}
-		return Response{Type: "scope_check_result", IP: req.IP, Verdict: cases[req.IP]}
+		return gateway.Response{Type: "scope_check_result", IP: req.IP, Verdict: cases[req.IP]}
 	})
 
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	for ip, want := range cases {
 		got, err := c.CheckEgress(ip)
 		if err != nil {
@@ -438,11 +391,11 @@ func TestClientCheckEgress(t *testing.T) {
 func TestClientCheckEgressFallsBackToInScope(t *testing.T) {
 	// An older gateway that returns no verdict — CheckEgress must degrade to
 	// in_scope→allow/block so it never silently proceeds.
-	socket := StartTestServer(t, false, func(req Request) Response {
-		return Response{Type: "scope_check_result", IP: req.IP, InScope: req.IP == "10.0.0.5"}
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+		return gateway.Response{Type: "scope_check_result", IP: req.IP, InScope: req.IP == "10.0.0.5"}
 	})
 
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	if v, _ := c.CheckEgress("10.0.0.5"); v != "allow" {
 		t.Fatalf("expected fallback 'allow', got %q", v)
 	}
@@ -452,8 +405,8 @@ func TestClientCheckEgressFallsBackToInScope(t *testing.T) {
 }
 
 func TestClientAddManualRuleRequiresReason(t *testing.T) {
-	c := NewClient("/nonexistent") // never reaches the socket — fails client-side
-	_, _, _, err := c.AddManualRule("10.0.0.5/32", 600, "")
+	c := gateway.NewClient("/nonexistent") // never reaches the socket — fails client-side
+	_, _, err := c.AddManualRule("10.0.0.5/32", 600, "")
 	if err == nil {
 		t.Fatal("expected error for empty reason")
 	}

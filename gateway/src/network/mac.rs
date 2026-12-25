@@ -5,7 +5,6 @@
 
 use std::process::Command;
 
-use crate::clock;
 use crate::error::{Coded, ErrorCode, GatewayError, Result};
 use crate::logging::info;
 
@@ -17,7 +16,7 @@ pub fn randomize(interface: &str) -> Result<()> {
             "mac_randomization is on but network.interface is empty",
         ));
     }
-    let mac = format_mac(random_locally_administered_mac());
+    let mac = format_mac(random_locally_administered_mac()?);
     let out = Command::new("ip")
         .args(["link", "set", interface, "address", &mac])
         .output()
@@ -34,19 +33,11 @@ pub fn randomize(interface: &str) -> Result<()> {
 
 /// Setting bit 1 of the first octet marks the address locally administered;
 /// clearing bit 0 marks it unicast.
-fn random_locally_administered_mac() -> [u8; 6] {
+fn random_locally_administered_mac() -> Result<[u8; 6]> {
     let mut mac = [0u8; 6];
-    for b in mac.iter_mut() {
-        *b = rand_byte();
-    }
+    getrandom::fill(&mut mac).coded(ErrorCode::MacRandomize)?;
     mac[0] = (mac[0] | 0b0000_0010) & 0b1111_1110;
-    mac
-}
-
-/// Clock jitter is enough here: this is a fingerprint mask, not a secret.
-fn rand_byte() -> u8 {
-    let nanos = clock::unix_nanos();
-    (nanos ^ nanos.rotate_left(13)) as u8
+    Ok(mac)
 }
 
 fn format_mac(mac: [u8; 6]) -> String {
@@ -63,7 +54,7 @@ mod tests {
     #[test]
     fn test_random_mac_is_locally_administered_and_unicast() {
         for _ in 0..20 {
-            let mac = random_locally_administered_mac();
+            let mac = random_locally_administered_mac().expect("getrandom MAC");
             assert_eq!(
                 mac[0] & 0b0000_0010,
                 0b0000_0010,
@@ -71,6 +62,15 @@ mod tests {
             );
             assert_eq!(mac[0] & 0b0000_0001, 0, "unicast bit must be clear");
         }
+    }
+
+    #[test]
+    fn test_random_mac_generates_unique_addresses() {
+        use std::collections::HashSet;
+        let seen: HashSet<[u8; 6]> = (0..100)
+            .map(|_| random_locally_administered_mac().expect("getrandom MAC"))
+            .collect();
+        assert_eq!(seen.len(), 100, "100 OS-RNG MACs should all be unique");
     }
 
     #[test]

@@ -76,6 +76,9 @@ func TestExtractTarget(t *testing.T) {
 		{"quoted ip", `curl "10.0.0.1"`, "10.0.0.1"},
 		{"single-quoted hostname", `nikto -h 'example.org'`, "example.org"},
 		{"quoted equals url flag", `ffuf --url="http://10.0.0.9/FUZZ"`, "10.0.0.9"},
+		{"chained commands", `curl "http://10.0.0.5"; nmap 192.168.1.1`, "10.0.0.5"},
+		{"nested bash -c", `bash -c 'curl http://api.example.com'`, "api.example.com"},
+		{"heredoc target", "cat <<EOF\nhttp://10.0.0.42/admin\nEOF", "10.0.0.42"},
 
 		// Host:port targets without URL scheme.
 		{"ip with port", "nikto -h 192.168.1.10:8080", "192.168.1.10"},

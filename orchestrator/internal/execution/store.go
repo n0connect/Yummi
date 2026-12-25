@@ -17,6 +17,7 @@ import (
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/logging"
+	"github.com/n0connect/yummi/orchestrator/internal/pubsub"
 	"github.com/n0connect/yummi/orchestrator/internal/scope"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 )
@@ -217,8 +218,7 @@ type Store struct {
 	db                *sql.DB // nil = in-memory only
 	processDelay      time.Duration
 	heartbeatInterval time.Duration
-	subscribers       map[int]chan Event
-	nextSubID         int
+	subs              pubsub.Broker[Event]
 	processFn         ProcessFunc
 }
 
@@ -229,7 +229,6 @@ func NewStore() *Store {
 		active:            make(map[string]context.CancelFunc),
 		processDelay:      defaultProcessDelay,
 		heartbeatInterval: defaultHeartbeatInterval,
-		subscribers:       make(map[int]chan Event),
 	}
 }
 
@@ -242,7 +241,6 @@ func NewStoreWithDB(db *sql.DB) *Store {
 		db:                db,
 		processDelay:      defaultProcessDelay,
 		heartbeatInterval: defaultHeartbeatInterval,
-		subscribers:       make(map[int]chan Event),
 	}
 	// Best-effort reload — ignore errors (table may not exist yet on first run)
 	_ = s.loadFromDB()
@@ -906,46 +904,23 @@ func (s *Store) Subscribe(buffer int) (int, <-chan Event, error) {
 	if buffer <= 0 {
 		buffer = 32
 	}
-
-	ch := make(chan Event, buffer)
-	s.mu.Lock()
-	id := s.nextSubID
-	s.nextSubID++
-	s.subscribers[id] = ch
-	s.mu.Unlock()
+	id, ch := s.subs.Subscribe(buffer)
 	return id, ch, nil
 }
 
-// Unsubscribe removes a previously registered listener.
+// Unsubscribe removes a previously registered listener and closes its channel.
 func (s *Store) Unsubscribe(id int) {
 	if s == nil {
 		return
 	}
-	s.mu.Lock()
-	delete(s.subscribers, id)
-	s.mu.Unlock()
-	// Intentionally do not close subscriber channel here.
-	// publish() snapshots sinks outside the lock; closing here can race with send.
+	s.subs.Unsubscribe(id)
 }
 
 func (s *Store) publish(evt Event) {
 	if s == nil {
 		return
 	}
-	s.mu.RLock()
-	sinks := make([]chan Event, 0, len(s.subscribers))
-	for _, ch := range s.subscribers {
-		sinks = append(sinks, ch)
-	}
-	s.mu.RUnlock()
-
-	for _, ch := range sinks {
-		select {
-		case ch <- evt:
-		default:
-			// Drop when consumer is slow; lifecycle can still be queried via REST.
-		}
-	}
+	s.subs.Publish(evt)
 }
 
 // ─── SQLite persistence helpers ───────────────────────────────────────────────

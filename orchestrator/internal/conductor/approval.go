@@ -3,8 +3,10 @@ package conductor
 import (
 	"context"
 	"log/slog"
-	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/jellydator/ttlcache/v3"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
@@ -17,11 +19,10 @@ type PendingProposal struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// ApprovalStore keeps approval-required proposals in memory.
+// ApprovalStore keeps approval-required proposals in memory with fixed TTL.
 type ApprovalStore struct {
-	mu    sync.RWMutex
 	ttl   time.Duration
-	items map[string]PendingProposal
+	cache *ttlcache.Cache[string, PendingProposal]
 }
 
 // DefaultApprovalTTL is how long a proposal waits for the operator.
@@ -33,9 +34,13 @@ func NewApprovalStore(ttl time.Duration) *ApprovalStore {
 	if ttl <= 0 {
 		ttl = DefaultApprovalTTL
 	}
+	cache := ttlcache.New[string, PendingProposal](
+		ttlcache.WithTTL[string, PendingProposal](ttl),
+		ttlcache.WithDisableTouchOnHit[string, PendingProposal](),
+	)
 	return &ApprovalStore{
 		ttl:   ttl,
-		items: make(map[string]PendingProposal),
+		cache: cache,
 	}
 }
 
@@ -51,10 +56,7 @@ func (s *ApprovalStore) Put(sessionID string, proposal Proposal) {
 		CreatedAt: now,
 		ExpiresAt: now.Add(s.ttl),
 	}
-
-	s.mu.Lock()
-	s.items[s.key(sessionID, proposal.ID)] = pending
-	s.mu.Unlock()
+	s.cache.Set(s.key(sessionID, proposal.ID), pending, s.ttl)
 }
 
 // Approve marks a proposal approved and removes it from the pending store.
@@ -62,40 +64,27 @@ func (s *ApprovalStore) Approve(sessionID, proposalID string) (PendingProposal, 
 	if s == nil {
 		return PendingProposal{}, apperr.New(apperr.ProposalsUnavailable, "approval store not configured")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	k := s.key(sessionID, proposalID)
-	item, ok := s.items[k]
-	if !ok {
+	item, ok := s.cache.GetAndDelete(s.key(sessionID, proposalID))
+	if !ok || item == nil || item.IsExpired() {
 		return PendingProposal{}, apperr.New(apperr.ProposalNotFound, "proposal not found")
 	}
-	if time.Now().UTC().After(item.ExpiresAt) {
-		delete(s.items, k)
-		return PendingProposal{}, apperr.New(apperr.ProposalNotFound, "proposal expired")
-	}
-	delete(s.items, k)
-	return item, nil
+	return item.Value(), nil
 }
 
-// PurgeExpired removes expired proposals from memory.
+// PurgeExpired removes expired proposals from memory and returns how many were removed.
 func (s *ApprovalStore) PurgeExpired() int {
 	if s == nil {
 		return 0
 	}
-	now := time.Now().UTC()
-	removed := 0
-
-	s.mu.Lock()
-	for k, v := range s.items {
-		if now.After(v.ExpiresAt) {
-			delete(s.items, k)
-			removed++
+	var removed atomic.Int64
+	unsub := s.cache.OnEviction(func(_ context.Context, reason ttlcache.EvictionReason, _ *ttlcache.Item[string, PendingProposal]) {
+		if reason == ttlcache.EvictionReasonExpired {
+			removed.Add(1)
 		}
-	}
-	s.mu.Unlock()
-
-	return removed
+	})
+	s.cache.DeleteExpired()
+	unsub()
+	return int(removed.Load())
 }
 
 // Purge is an alias for PurgeExpired; kept for API symmetry with List.
@@ -109,20 +98,15 @@ func (s *ApprovalStore) List(sessionID string) []PendingProposal {
 	if s == nil {
 		return nil
 	}
-	now := time.Now().UTC()
-
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	out := make([]PendingProposal, 0)
-	for _, v := range s.items {
-		if v.SessionID != sessionID {
+	for _, item := range s.cache.Items() {
+		if item.IsExpired() {
 			continue
 		}
-		if now.After(v.ExpiresAt) {
-			continue
+		v := item.Value()
+		if v.SessionID == sessionID {
+			out = append(out, v)
 		}
-		out = append(out, v)
 	}
 	return out
 }
@@ -145,8 +129,7 @@ func (s *ApprovalStore) StartPurger(ctx context.Context, interval time.Duration)
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				n := s.PurgeExpired()
-				if n > 0 {
+				if n := s.PurgeExpired(); n > 0 {
 					slog.Info("approval store: purged expired proposals", "count", n)
 				}
 			}

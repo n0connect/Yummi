@@ -1,13 +1,17 @@
-.report-modal-backdrop {
-  position: fixed;
-  inset: 0;
+dialog.report-modal-dialog {
+  padding: 0;
+  border: none;
+  background: transparent;
+  width: min(800px, calc(100vw - 40px));
+  max-width: 800px;
+  max-height: 85vh;
+  overflow: visible;
+  margin: auto;
+}
+
+dialog.report-modal-dialog::backdrop {
   background: rgba(0, 0, 0, 0.7);
   backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 9999;
-  padding: 20px;
 }
 
 .report-modal {

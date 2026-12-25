@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/n0connect/yummi/orchestrator/internal/pubsub"
 )
 
 func TestChatWithHistoryTurnRejectsConcurrentTurnAndCorrelatesStream(t *testing.T) {
@@ -63,11 +65,11 @@ func TestChatWithHistoryTurnRejectsConcurrentTurnAndCorrelatesStream(t *testing.
 // a subscriber receives published events, and stops receiving (channel
 // closed) after Unsubscribe.
 func TestStreamBrokerSubscribePublishUnsubscribe(t *testing.T) {
-	var b streamBroker
-	id, ch := b.subscribe(4)
+	var b pubsub.Broker[StreamEvent]
+	id, ch := b.Subscribe(4)
 
-	b.publish(StreamEvent{SessionID: "s1", Delta: "hel"})
-	b.publish(StreamEvent{SessionID: "s1", Delta: "lo", Done: true})
+	b.Publish(StreamEvent{SessionID: "s1", Delta: "hel"})
+	b.Publish(StreamEvent{SessionID: "s1", Delta: "lo", Done: true})
 
 	first := <-ch
 	if first.Delta != "hel" || first.Done {
@@ -78,7 +80,7 @@ func TestStreamBrokerSubscribePublishUnsubscribe(t *testing.T) {
 		t.Fatalf("unexpected second event: %+v", second)
 	}
 
-	b.unsubscribe(id)
+	b.Unsubscribe(id)
 	if _, ok := <-ch; ok {
 		t.Fatal("expected channel to be closed after unsubscribe")
 	}
@@ -88,15 +90,15 @@ func TestStreamBrokerSubscribePublishUnsubscribe(t *testing.T) {
 // broker never blocks a chat call on a slow subscriber — publish is
 // non-blocking, matching health.Aggregator.diffAndPublishRules's pattern.
 func TestStreamBrokerPublishDropsOnFullChannelInsteadOfBlocking(t *testing.T) {
-	var b streamBroker
-	_, ch := b.subscribe(1) // buffer of exactly 1
+	var b pubsub.Broker[StreamEvent]
+	_, ch := b.Subscribe(1) // buffer of exactly 1
 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		b.publish(StreamEvent{Delta: "one"})
-		b.publish(StreamEvent{Delta: "two"}) // channel already full — must not block
-		b.publish(StreamEvent{Delta: "three"})
+		b.Publish(StreamEvent{Delta: "one"})
+		b.Publish(StreamEvent{Delta: "two"}) // channel already full — must not block
+		b.Publish(StreamEvent{Delta: "three"})
 	}()
 
 	select {

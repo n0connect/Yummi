@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/n0connect/yummi/orchestrator/internal/gateway"
+	"github.com/n0connect/yummi/orchestrator/internal/gateway/gatewaytest"
 	"github.com/n0connect/yummi/orchestrator/internal/sandbox"
 )
 
@@ -14,7 +15,7 @@ import (
 // the direct-exec endpoint asks and changes nothing.
 func TestHandleSandboxExecChecksScopeWithoutChangingRules(t *testing.T) {
 	var requests []string
-	socket := gateway.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		requests = append(requests, req.Type)
 		return gateway.Response{Type: "scope_check_result", IP: req.IP, InScope: true}
 	})

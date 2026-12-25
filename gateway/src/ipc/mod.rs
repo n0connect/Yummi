@@ -13,7 +13,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::time::Instant;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio_util::bytes::Bytes;
+use tokio_util::codec::{Framed, LengthDelimitedCodec};
+use futures_util::{SinkExt, StreamExt};
 use tokio::net::UnixListener;
 use tokio::sync::Semaphore;
 
@@ -158,24 +160,28 @@ struct Connection {
 
 impl Connection {
     /// Protocol: 4-byte big-endian length prefix + JSON payload.
-    async fn serve(self, mut stream: tokio::net::UnixStream) -> Result<()> {
+    async fn serve(self, stream: tokio::net::UnixStream) -> Result<()> {
         // Resolved once per connection (Linux only, via SO_PEERCRED).
         let peer_uid = peer_uid_from_stream(&stream);
-        loop {
-            let mut len_buf = [0u8; 4];
-            if stream.read_exact(&mut len_buf).await.is_err() {
-                return Ok(()); // the client is done
-            }
-            let len = u32::from_be_bytes(len_buf) as usize;
-            if len > MAX_MESSAGE_BYTES {
-                // The rest of the stream cannot be trusted to be framed.
-                return Err(GatewayError::new(ErrorCode::MessageTooLarge, len));
-            }
-            let mut buf = vec![0u8; len];
-            stream
-                .read_exact(&mut buf)
-                .await
-                .coded(ErrorCode::ConnectionFailed)?;
+        let codec = LengthDelimitedCodec::builder()
+            .big_endian()
+            .length_field_length(4)
+            .max_frame_length(MAX_MESSAGE_BYTES)
+            .new_codec();
+        let mut framed = Framed::new(stream, codec);
+        while let Some(frame) = framed.next().await {
+            let buf = match frame {
+                Ok(bytes) => bytes,
+                Err(err) if err.kind() == std::io::ErrorKind::InvalidData => {
+                    return Err(GatewayError::new(ErrorCode::MessageTooLarge, err));
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::UnexpectedEof => {
+                    return Ok(());
+                }
+                Err(err) => {
+                    return Err(GatewayError::new(ErrorCode::ConnectionFailed, err));
+                }
+            };
 
             let request = serde_json::from_slice::<IpcRequest>(&buf);
             let response = match request.coded(ErrorCode::MessageInvalid) {
@@ -195,13 +201,12 @@ impl Connection {
             };
 
             let body = serde_json::to_vec(&response).coded(ErrorCode::ConnectionFailed)?;
-            let mut frame = (body.len() as u32).to_be_bytes().to_vec();
-            frame.extend_from_slice(&body);
-            stream
-                .write_all(&frame)
+            framed
+                .send(Bytes::from(body))
                 .await
                 .coded(ErrorCode::ConnectionFailed)?;
         }
+        Ok(())
     }
 }
 
@@ -288,6 +293,49 @@ mod tests {
             mode, 0o600,
             "socket file mode must match configured socket_mode, got {mode:o}"
         );
+
+        handle.abort();
+        let _ = std::fs::remove_file(&socket_path);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_framed_ping_pong_and_rejects_oversized_frame() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let socket_path = format!("/tmp/yummi-frame-{}.sock", std::process::id());
+        let _ = std::fs::remove_file(&socket_path);
+        let ipc_cfg = crate::config::IpcConfig {
+            socket_path: socket_path.clone(),
+            socket_mode: 0o600,
+        };
+        let server = IpcServer::new(&ipc_cfg, make_policy(), AuditLog::open(":memory:").unwrap());
+        let handle = tokio::spawn(server.run());
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while !std::path::Path::new(&socket_path).exists() {
+            if std::time::Instant::now() > deadline {
+                panic!("socket file never appeared");
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+
+        // Valid Ping -> Pong round-trip using raw 4-byte big-endian framing.
+        let mut client = tokio::net::UnixStream::connect(&socket_path).await.unwrap();
+        let req = br#"{"type":"ping"}"#;
+        client.write_all(&(req.len() as u32).to_be_bytes()).await.unwrap();
+        client.write_all(req).await.unwrap();
+        let mut len_buf = [0u8; 4];
+        client.read_exact(&mut len_buf).await.unwrap();
+        let mut resp = vec![0u8; u32::from_be_bytes(len_buf) as usize];
+        client.read_exact(&mut resp).await.unwrap();
+        assert_eq!(std::str::from_utf8(&resp).unwrap(), r#"{"type":"pong"}"#);
+
+        // Oversized frame must be rejected (server closes connection).
+        let huge = (MAX_MESSAGE_BYTES as u32) + 1;
+        client.write_all(&huge.to_be_bytes()).await.unwrap();
+        let mut probe = [0u8; 1];
+        let n = client.read(&mut probe).await.unwrap_or(0);
+        assert_eq!(n, 0, "server must close connection on oversized frame");
 
         handle.abort();
         let _ = std::fs::remove_file(&socket_path);

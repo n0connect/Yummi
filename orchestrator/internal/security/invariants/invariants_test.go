@@ -1,7 +1,7 @@
 // Package invariants holds executable architectural fitness functions: tests
 // that walk the orchestrator source tree and FAIL when a core security invariant
-// is violated. Yummi's crown-jewel guarantees (single exec path, mcp dormancy,
-// agent purity, no telemetry) were previously enforced only by CLAUDE.md prose
+// is violated. Yummi's crown-jewel guarantees (single exec path, agent purity,
+// no telemetry) were previously enforced only by CLAUDE.md prose
 // and code review; these tests turn them into regression-proof, CI-enforced
 // rules so a future change (or a transitive dependency) can't silently breach
 // them. (Pattern adapted from openclaude's scripts/*.test.ts guards.)
@@ -100,7 +100,6 @@ func TestExecImportAllowlist(t *testing.T) {
 	allow := map[string]bool{
 		"internal/sandbox/bridge.go":    true, // the one production shell path (docker exec)
 		"internal/api/terminal.go":      true, // operator interactive terminal (also docker exec)
-		"internal/mcp/client.go":        true, // dormant; spawns an MCP server on the host (not imported by prod — see TestMCPRemainsDormant)
 		"internal/sandboxmcp/client.go": true, // persistent docker exec -i into the sandbox-resident MCP server — see TestSandboxMCPOnlyExecsDocker below, which locks its exec calls to literal "docker" only
 	}
 	seen := map[string]bool{}
@@ -123,26 +122,6 @@ func TestExecImportAllowlist(t *testing.T) {
 	for rel := range allow {
 		if !seen[rel] {
 			t.Errorf("stale allowlist entry %q no longer imports os/exec — remove it from the allowlist.", rel)
-		}
-	}
-}
-
-// TestMCPRemainsDormant locks in the documented dormancy of internal/mcp: it can
-// spawn a host-side MCP server (an exec path outside the sandbox boundary), so it
-// must not be imported by any production code until that path is made safe.
-func TestMCPRemainsDormant(t *testing.T) {
-	root := moduleRoot(t)
-	const mcpPkg = "github.com/n0connect/yummi/orchestrator/internal/mcp"
-	for _, f := range goFiles(t, root, false) {
-		rel := relSlash(root, f)
-		if strings.HasPrefix(rel, "internal/mcp/") {
-			continue // the package's own files
-		}
-		for _, imp := range importsOf(t, f) {
-			if imp == mcpPkg {
-				t.Errorf("internal/mcp imported by production file %s — it must stay dormant\n"+
-					"  (it can spawn host-side processes, violating the single-exec-path invariant).", rel)
-			}
 		}
 	}
 }

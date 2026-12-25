@@ -1,4 +1,4 @@
-package gateway
+package gateway_test
 
 import (
 	"encoding/binary"
@@ -10,7 +10,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/n0connect/yummi/orchestrator/internal/gateway"
+	"github.com/n0connect/yummi/orchestrator/internal/gateway/gatewaytest"
 )
+
+const maxRetryAttempts = 3
 
 // This file tests send()/roundTrip()'s retry behavior directly, using real
 // Unix-socket listeners under Go's control (rather than StartTestServer,
@@ -32,23 +37,23 @@ func shortSocketPath(t *testing.T) string {
 }
 
 // readFrame reads one length-prefixed JSON request frame off conn.
-func readFrame(conn net.Conn) (Request, error) {
+func readFrame(conn net.Conn) (gateway.Request, error) {
 	lenBuf := make([]byte, 4)
 	if _, err := io.ReadFull(conn, lenBuf); err != nil {
-		return Request{}, err
+		return gateway.Request{}, err
 	}
 	n := binary.BigEndian.Uint32(lenBuf)
 	buf := make([]byte, n)
 	if _, err := io.ReadFull(conn, buf); err != nil {
-		return Request{}, err
+		return gateway.Request{}, err
 	}
-	var req Request
+	var req gateway.Request
 	err := json.Unmarshal(buf, &req)
 	return req, err
 }
 
 // writeFrame writes one length-prefixed JSON response frame to conn.
-func writeFrame(conn net.Conn, resp Response) error {
+func writeFrame(conn net.Conn, resp gateway.Response) error {
 	b, err := json.Marshal(resp)
 	if err != nil {
 		return err
@@ -82,10 +87,10 @@ func TestClientRetriesReadOnlyCallOnInitialDialFailure(t *testing.T) {
 		if _, err := readFrame(conn); err != nil {
 			return
 		}
-		_ = writeFrame(conn, Response{Type: "pong"})
+		_ = writeFrame(conn, gateway.Response{Type: "pong"})
 	}()
 
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	start := time.Now()
 	if err := c.Ping(); err != nil {
 		t.Fatalf("expected the retry to ride out the startup delay, got: %v", err)
@@ -117,11 +122,11 @@ func TestClientRetriesMutatingCallOnInitialDialFailure(t *testing.T) {
 		if _, err := readFrame(conn); err != nil {
 			return
 		}
-		_ = writeFrame(conn, Response{Type: "rule_added", RuleID: "temp-1", ExpiresAt: 1700})
+		_ = writeFrame(conn, gateway.Response{Type: "rule_added", RuleID: "temp-1", ExpiresAt: 1700})
 	}()
 
-	c := NewClient(socket)
-	ruleID, expiresAt, _, err := c.AddTemporaryRule("10.0.0.5/32", 600, "agent execution")
+	c := gateway.NewClient(socket)
+	ruleID, expiresAt, err := c.AddTemporaryRule("10.0.0.5/32", 600, "agent execution")
 	if err != nil {
 		t.Fatalf("expected the retry to ride out the startup delay, got: %v", err)
 	}
@@ -156,8 +161,8 @@ func TestClientDoesNotRetryMutatingCallAfterDispatch(t *testing.T) {
 		}
 	}()
 
-	c := NewClient(socket)
-	_, _, _, err = c.AddTemporaryRule("10.0.0.5/32", 600, "agent execution")
+	c := gateway.NewClient(socket)
+	_, _, err = c.AddTemporaryRule("10.0.0.5/32", 600, "agent execution")
 	if err == nil {
 		t.Fatal("expected an error: gateway dropped the connection after reading the request")
 	}
@@ -191,21 +196,21 @@ func TestClientRetriesReadOnlyCallAfterDispatchFailure(t *testing.T) {
 				_ = conn.Close()
 				continue
 			}
-			if n < maxSendAttempts {
+			if n < maxRetryAttempts {
 				_ = conn.Close() // drop the connection without responding
 				continue
 			}
-			_ = writeFrame(conn, Response{Type: "pong"})
+			_ = writeFrame(conn, gateway.Response{Type: "pong"})
 			_ = conn.Close()
 		}
 	}()
 
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	if err := c.Ping(); err != nil {
 		t.Fatalf("expected the final retry to succeed, got: %v", err)
 	}
-	if got := attempts.Load(); got != maxSendAttempts {
-		t.Fatalf("expected exactly %d attempts, got %d", maxSendAttempts, got)
+	if got := attempts.Load(); got != maxRetryAttempts {
+		t.Fatalf("expected exactly %d attempts, got %d", maxRetryAttempts, got)
 	}
 }
 
@@ -233,12 +238,12 @@ func TestClientExhaustsRetriesOnPersistentFailure(t *testing.T) {
 		}
 	}()
 
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	if err := c.Ping(); err == nil {
 		t.Fatal("expected an error after exhausting all retries")
 	}
-	if got := attempts.Load(); got != maxSendAttempts {
-		t.Fatalf("expected exactly %d attempts, got %d", maxSendAttempts, got)
+	if got := attempts.Load(); got != maxRetryAttempts {
+		t.Fatalf("expected exactly %d attempts, got %d", maxRetryAttempts, got)
 	}
 }
 
@@ -249,12 +254,12 @@ func TestClientExhaustsRetriesOnPersistentFailure(t *testing.T) {
 // for the same result.
 func TestClientDoesNotRetryGatewayErrorResponse(t *testing.T) {
 	var attempts atomic.Int32
-	socket := StartTestServer(t, false, func(req Request) Response {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
 		attempts.Add(1)
-		return Response{Type: "error", Message: "denied by policy"}
+		return gateway.Response{Type: "error", Message: "denied by policy"}
 	})
 
-	c := NewClient(socket)
+	c := gateway.NewClient(socket)
 	if err := c.Ping(); err == nil {
 		t.Fatal("expected gateway error")
 	}

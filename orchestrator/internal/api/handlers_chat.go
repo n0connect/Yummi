@@ -168,7 +168,7 @@ func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore,
 					slog.Warn("failed to resume paused task with operator answer", "task_id", paused.ID, "error", err)
 				} else {
 					reply := "Your answer was passed to the agent, and the task is resuming."
-					if isLikelyTurkish(req.Message) {
+					if conductor.LikelyTurkish(req.Message) {
 						reply = "Yanıtınız agent'a iletildi, görev devam ediyor."
 					}
 					appendAuditSafe(sm, sessionID, "assistant.task_answered", "assistant", map[string]any{
@@ -206,7 +206,7 @@ func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore,
 					slog.Warn("failed to queue operator guidance", "task_id", activeTask.ID, "error", err)
 				}
 				reply := "Guidance sent — the agent will see it on its next step."
-				if isLikelyTurkish(req.Message) {
+				if conductor.LikelyTurkish(req.Message) {
 					reply = "Yönlendirme gönderildi — agent bir sonraki adımda görecek."
 				}
 				appendAuditSafe(sm, sessionID, "assistant.guidance", "assistant", map[string]any{
@@ -293,14 +293,14 @@ func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore,
 			if err := taskRunner.Start(resp.TaskID, ""); err != nil {
 				slog.Warn("agent task start failed from chat", "task_id", resp.TaskID, "error", err)
 				resp.Intent = "decline"
-				if isLikelyTurkish(req.Message) {
+				if conductor.LikelyTurkish(req.Message) {
 					resp.Message = "Görev başlatılamadı: " + apperr.Public(err)
 				} else {
 					resp.Message = "Failed to start task: " + apperr.Public(err)
 				}
 			} else {
 				resp.Intent = "explain"
-				if isLikelyTurkish(req.Message) {
+				if conductor.LikelyTurkish(req.Message) {
 					resp.Message = "Görev başlatıldı. Plan ve adımlar aşağıda canlı olarak görüntüleniyor."
 				} else {
 					resp.Message = "Task started. Plan and progress are streaming live below."
@@ -503,17 +503,4 @@ func HandleChatApprove(approvals *conductor.ApprovalStore, executions *execution
 			},
 		})
 	}
-}
-
-func isLikelyTurkish(s string) bool {
-	lower := strings.ToLower(s)
-	if strings.ContainsAny(lower, "çğıöşü") {
-		return true
-	}
-	for _, k := range []string{"lütfen", "hedef", "tarama", "tara", "için", "ve", "nasıl"} {
-		if strings.Contains(lower, k) {
-			return true
-		}
-	}
-	return false
 }

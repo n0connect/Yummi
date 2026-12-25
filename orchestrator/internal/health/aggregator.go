@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/n0connect/yummi/orchestrator/internal/gateway"
+	"github.com/n0connect/yummi/orchestrator/internal/pubsub"
 )
 
 const (
@@ -43,9 +44,7 @@ type Aggregator struct {
 	gatewayClient *gateway.Client
 	httpClient    *http.Client
 
-	gwSubsMu  sync.RWMutex
-	gwSubs    map[int]chan GatewayEvent
-	gwNextID  int
+	gwSubs    pubsub.Broker[GatewayEvent]
 	lastRules []gateway.RuleView
 	lastMode  string
 }
@@ -74,26 +73,13 @@ func New(ollamaURL string, sandboxPing Pinger, gatewayClient *gateway.Client) *A
 
 // SubscribeGateway registers a new subscriber for gateway rule-change events.
 func (a *Aggregator) SubscribeGateway(bufferSize int) (int, <-chan GatewayEvent, error) {
-	a.gwSubsMu.Lock()
-	defer a.gwSubsMu.Unlock()
-	if a.gwSubs == nil {
-		a.gwSubs = make(map[int]chan GatewayEvent)
-	}
-	a.gwNextID++
-	id := a.gwNextID
-	ch := make(chan GatewayEvent, bufferSize)
-	a.gwSubs[id] = ch
+	id, ch := a.gwSubs.Subscribe(bufferSize)
 	return id, ch, nil
 }
 
 // UnsubscribeGateway removes a subscriber and closes its channel.
 func (a *Aggregator) UnsubscribeGateway(id int) {
-	a.gwSubsMu.Lock()
-	defer a.gwSubsMu.Unlock()
-	if ch, ok := a.gwSubs[id]; ok {
-		close(ch)
-		delete(a.gwSubs, id)
-	}
+	a.gwSubs.Unsubscribe(id)
 }
 
 // diffAndPublishRules compares the new rule snapshot against the last known
@@ -117,14 +103,7 @@ func (a *Aggregator) diffAndPublishRules(rules []gateway.RuleView, mode string) 
 		Mode:      mode,
 	}
 
-	a.gwSubsMu.RLock()
-	defer a.gwSubsMu.RUnlock()
-	for _, ch := range a.gwSubs {
-		select {
-		case ch <- evt:
-		default: // slow subscriber — drop rather than block the poll loop
-		}
-	}
+	a.gwSubs.Publish(evt)
 }
 
 func rulesDiffer(a, b []gateway.RuleView) bool {

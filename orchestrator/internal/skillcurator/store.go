@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/pubsub"
 )
 
 // PendingSkill is one curator-drafted skill awaiting (or past) operator review.
@@ -43,8 +44,7 @@ type Store struct {
 	rows map[string]PendingSkill
 	db   *sql.DB
 
-	subscribers map[int]chan Event
-	nextSubID   int
+	subs pubsub.Broker[Event]
 }
 
 // Event is broadcast to subscribers whenever a pending skill draft is
@@ -66,41 +66,18 @@ func (s *Store) Subscribe(buffer int) (int, <-chan Event, error) {
 	if buffer <= 0 {
 		buffer = 32
 	}
-	ch := make(chan Event, buffer)
-	s.mu.Lock()
-	if s.subscribers == nil {
-		s.subscribers = make(map[int]chan Event)
-	}
-	id := s.nextSubID
-	s.nextSubID++
-	s.subscribers[id] = ch
-	s.mu.Unlock()
+	id, ch := s.subs.Subscribe(buffer)
 	return id, ch, nil
 }
 
-// Unsubscribe removes a listener. The channel is intentionally not closed
-// (publish snapshots sinks outside the lock; see agent.Store for the same
-// pattern) — the caller simply stops reading from it.
+// Unsubscribe removes a listener and closes its channel.
 func (s *Store) Unsubscribe(id int) {
-	s.mu.Lock()
-	delete(s.subscribers, id)
-	s.mu.Unlock()
+	s.subs.Unsubscribe(id)
 }
 
 func (s *Store) publish(ps PendingSkill) {
 	evt := Event{Type: "skill." + ps.Status, Timestamp: time.Now().Unix(), Skill: ps}
-	s.mu.RLock()
-	sinks := make([]chan Event, 0, len(s.subscribers))
-	for _, ch := range s.subscribers {
-		sinks = append(sinks, ch)
-	}
-	s.mu.RUnlock()
-	for _, ch := range sinks {
-		select {
-		case ch <- evt:
-		default: // drop on slow consumer; state is queryable via REST
-		}
-	}
+	s.subs.Publish(evt)
 }
 
 const schema = `
