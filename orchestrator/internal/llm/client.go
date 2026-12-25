@@ -93,31 +93,10 @@ func NewClient(baseURL, model string) *Client {
 	}
 }
 
-// WithHTTPTimeout returns a shallow copy of the client with a replaced
-// per-call timeout — mirrors WithKeepAlive/WithOptions' copy-on-write shape.
-func (c *Client) WithHTTPTimeout(d time.Duration) *Client {
-	if d <= 0 {
-		d = defaultHTTPTimeout
-	}
-	cp := *c
-	cp.httpClient = &http.Client{Timeout: d}
-	return &cp
-}
-
 // WithOptions returns a shallow copy of the client with replaced options.
 func (c *Client) WithOptions(opts Options) *Client {
 	cp := *c
 	cp.opts = opts
-	return &cp
-}
-
-// WithKeepAlive returns a copy with a custom keep_alive value.
-// Pass -1 (integer) to keep the model loaded indefinitely, 0 to unload
-// immediately, or a duration string like "5m". Ollama parses integer -1
-// as "never unload"; duration strings must include a unit suffix ("5m", "1h").
-func (c *Client) WithKeepAlive(v any) *Client {
-	cp := *c
-	cp.keepAlive = v
 	return &cp
 }
 

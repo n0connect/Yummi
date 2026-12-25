@@ -183,16 +183,6 @@ func (a *Aggregator) Samples(n int) []MetricSample {
 	return out
 }
 
-// Latest returns the single most recent sample, or zero value if empty.
-func (a *Aggregator) Latest() MetricSample {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if a.count == 0 {
-		return MetricSample{}
-	}
-	return a.buf[(a.head-1+ringSize)%ringSize]
-}
-
 func (a *Aggregator) collect(ctx context.Context) {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)

@@ -366,13 +366,6 @@ func (e *Engine) chatWithHistoryTurn(ctx context.Context, sessionID, turnID, mes
 	return resp, nil
 }
 
-// ClearHistory removes the conversation history for a session.
-func (e *Engine) ClearHistory(sessionID string) {
-	e.histMu.Lock()
-	delete(e.history, sessionID)
-	e.histMu.Unlock()
-}
-
 // SeedHistory primes a session's in-memory chat history from persisted turns —
 // but ONLY when it is currently empty, so a process restart restores prior
 // context without ever clobbering a live in-memory conversation. The slice is

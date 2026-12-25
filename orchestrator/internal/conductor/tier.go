@@ -121,15 +121,3 @@ func (tr *TierRegistry) Resolve(modelOrTier string) TierConfig {
 	base.Description = "custom model tag — Standard profile settings"
 	return base
 }
-
-// TierNames returns the known tier identifiers.
-func (tr *TierRegistry) TierNames() []Tier {
-	if tr == nil {
-		return nil
-	}
-	out := make([]Tier, 0, len(tr.tiers))
-	for k := range tr.tiers {
-		out = append(out, k)
-	}
-	return out
-}
