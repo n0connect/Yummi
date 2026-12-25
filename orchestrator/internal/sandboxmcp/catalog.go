@@ -141,26 +141,73 @@ func RenderCommand(tool string, args map[string]any) string {
 	if !ok {
 		return renderUnknown(tool, args)
 	}
-	return withOmitted(spec.Render(args), args, spec.Rewritten)
+	return spec.withOmitted(args)
 }
 
-// withOmitted adds every text argument that shown leaves out. The server accepts more
-// names than a renderer knows, and who approves the call has to read all of it.
-func withOmitted(shown string, args map[string]any, rewritten []string) string {
+// withOmitted renders args and adds every one that the text leaves out. The server
+// accepts more names than a renderer knows, and who approves the call has to read all
+// of it.
+func (spec ToolSpec) withOmitted(args map[string]any) string {
+	shown := spec.Render(args)
+	text := shown
 	for _, name := range slices.Sorted(maps.Keys(args)) {
-		if slices.Contains(rewritten, name) {
+		value := args[name]
+		if s, ok := value.(string); value == nil || ok && strings.TrimSpace(s) == "" {
 			continue
 		}
-		for _, text := range Strings(map[string]any{name: args[name]}) {
-			text = strings.TrimSpace(text)
-			quoted := strconv.Quote(text)
-			if text == "" || strings.Contains(shown, text) || strings.Contains(shown, quoted[1:len(quoted)-1]) {
-				continue
-			}
-			shown += " " + name + "=" + quoted
+		if !spec.shows(shown, args, name) {
+			text += " " + name + "=" + compactJSON(value)
 		}
 	}
-	return shown
+	return text
+}
+
+// shows reports whether shown, the rendered args, tells the value of one of them: the
+// text has to change without it, and has to hold the value itself.
+func (spec ToolSpec) shows(shown string, args map[string]any, name string) bool {
+	without := maps.Clone(args)
+	delete(without, name)
+	if spec.Render(without) == shown {
+		return false
+	}
+	if slices.Contains(spec.Rewritten, name) {
+		return true
+	}
+	var value any
+	if json.Unmarshal([]byte(compactJSON(args[name])), &value) != nil {
+		return false
+	}
+	items, isList := value.([]any)
+	if !isList {
+		items = []any{value}
+	}
+	return !slices.ContainsFunc(items, func(item any) bool { return !holds(shown, item) })
+}
+
+// holds reports whether shown contains one value. A flag has no value of its own:
+// that the text changes with it is enough.
+func holds(shown string, value any) bool {
+	switch v := value.(type) {
+	case bool:
+		return true
+	case string:
+		quoted := strconv.Quote(v)
+		return strings.Contains(shown, strings.TrimSpace(v)) || strings.Contains(shown, quoted[1:len(quoted)-1])
+	default:
+		return strings.Contains(shown, compactJSON(v))
+	}
+}
+
+// compactJSON writes a value the way the server receives it, without the escapes that
+// only HTML needs.
+func compactJSON(value any) string {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(value); err != nil {
+		return fmt.Sprintf("%v", value)
+	}
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // renderUnknown shows a tool that the server has and this catalog does not: all of its
@@ -169,11 +216,7 @@ func renderUnknown(tool string, args map[string]any) string {
 	if len(args) == 0 {
 		return tool
 	}
-	data, err := json.Marshal(args)
-	if err != nil {
-		return fmt.Sprintf("%s %v", tool, args)
-	}
-	return tool + " " + string(data)
+	return tool + " " + compactJSON(args)
 }
 
 // Strings returns every text in the arguments of a call, however deep it lies.
