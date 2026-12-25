@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -88,6 +89,10 @@ const (
 	defaultSeverity = "info"
 )
 
+// knownSeverity allows the five severities and drops what the model wrote behind one.
+// The field goes into later prompts, so free text has no place in it.
+var knownSeverity = regexp.MustCompile(`^(info|low|medium|high|critical)\b`)
+
 // CleanClaims makes the claims fit to be shown and stored, and drops the empty
 // ones. The other functions here expect claims that went through it.
 func CleanClaims(claims []FindingClaim) []FindingClaim {
@@ -104,9 +109,7 @@ func CleanClaims(claims []FindingClaim) []FindingClaim {
 		if c.Title == "" {
 			continue
 		}
-		if c.Severity = strings.ToLower(c.Severity); c.Severity == "" {
-			c.Severity = defaultSeverity
-		}
+		c.Severity = cmp.Or(knownSeverity.FindString(strings.ToLower(c.Severity)), defaultSeverity)
 		out = append(out, c)
 	}
 	return out
@@ -207,7 +210,7 @@ func RecordFindings(ctx context.Context, ks *knowledge.Store, sessionID, taskID 
 		return
 	}
 	for _, c := range claims {
-		if msg := threatscan.FirstThreatMessage(c.Title+"\n"+c.Description+"\n"+c.Evidence, threatscan.ScopeContext); msg != "" {
+		if msg := threatscan.FirstThreatMessage(c.Severity+"\n"+c.Title+"\n"+c.Description+"\n"+c.Evidence, threatscan.ScopeContext); msg != "" {
 			slog.Warn("agent: finding blocked by threat scan", "task", taskID, "reason", msg)
 			continue
 		}
