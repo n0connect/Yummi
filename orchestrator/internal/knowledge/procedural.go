@@ -96,7 +96,7 @@ func rankTactics(candidates []Tactic, limit int) []Tactic {
 // pattern so no target-specific data enters the portable procedural layer.
 const targetPlaceholder = "<TARGET>"
 
-// RecordTactic scrubs the command's target, then upserts a procedural-memory
+// RecordTactic scrubs the command's targets, then upserts a procedural-memory
 // row keyed by (tool, command_pattern, outcome): on repeat it bumps hit_count
 // instead of inserting a duplicate. A command whose extracted target cannot be
 // removed from the string is skipped (fail-closed for privacy).
@@ -240,18 +240,38 @@ func hasForeignPlaceholder(pattern string) bool {
 	return false
 }
 
-// scrubTarget replaces the command's target token with the placeholder.
-// Returns ok=false (fail-closed) when a target was extracted but the literal
-// token is not found in the string for replacement.
+// embeddedHost matches a host that is glued to something else, as in
+// "root@web.example.com" or "//10.0.0.5/share". scope.ExtractTargets reads whole
+// arguments and does not see it.
+var embeddedHost = regexp.MustCompile(`(?:@|//)([0-9A-Za-z][0-9A-Za-z.\-]*[0-9A-Za-z])`)
+
+// dottedAddress matches an IPv4 address anywhere in the text, with whatever name
+// continues it ("10.0.0.5.nip.io", "10.0.0.5.txt").
+var dottedAddress = regexp.MustCompile(`\d{1,3}(?:\.\d{1,3}){3}(?:\.[0-9A-Za-z\-]+)*`)
+
+// scrubTarget replaces every host and address in a command with the placeholder.
+// In doubt it removes too much: a bare "words.txt" has the shape of a host name.
+// Returns ok=false (fail-closed) when a target was extracted but its literal text
+// is not in the command, so that it cannot be replaced.
+//
+// Scrubbing twice changes nothing, so stored patterns can be scrubbed again.
 func scrubTarget(command string) (string, bool) {
-	target := scope.ExtractTarget(command)
-	if target == "" {
-		return command, true // no target to remove
+	targets := scope.ExtractTargets(command)
+	for _, m := range embeddedHost.FindAllStringSubmatch(command, -1) {
+		targets = append(targets, scope.ExtractTargets("host "+m[1])...)
 	}
-	if !strings.Contains(command, target) {
-		return "", false // extracted a target we cannot locate to remove — refuse
+	targets = append(targets, dottedAddress.FindAllString(command, -1)...)
+	// Longest first: "a.example.com" must be gone before "example.com" is replaced.
+	sort.SliceStable(targets, func(i, j int) bool { return len(targets[i]) > len(targets[j]) })
+	for _, target := range targets {
+		if !strings.Contains(command, target) {
+			return "", false
+		}
 	}
-	return strings.ReplaceAll(command, target, targetPlaceholder), true
+	for _, target := range targets {
+		command = strings.ReplaceAll(command, target, targetPlaceholder)
+	}
+	return command, true
 }
 
 // firstToken returns the first whitespace-delimited token (the tool name).

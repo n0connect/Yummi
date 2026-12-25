@@ -115,7 +115,7 @@ Target Scrubbing:     nmap -sV -p 443 <TARGET>
 Storage on Disk:      Tactic{CommandPattern: "nmap -sV -p 443 <TARGET>", Outcome: "worked"}
 ```
 
-Before saving procedural memory, `scrubTarget()` replaces occurrences of the target returned by `scope.ExtractTarget` with `<TARGET>`; it skips a command if that extracted token cannot be removed. This is a single extracted-target scrub, not comprehensive anonymization of every address, secret, file path or argument in a compound command. Foreign template placeholders and threat patterns are rejected. Reuse across sessions must not be described as a blanket guarantee against engagement-data leakage. See `knowledge/procedural.go`.
+Before saving procedural memory, `scrubTarget()` replaces every target with `<TARGET>`: all arguments that `scope.ExtractTargets` recognizes, hosts after `@` or `//` (`root@host`, `//host/share`) and every IPv4 address in the text. A command is skipped if an extracted target cannot be removed. In doubt it removes too much: a bare file name such as `words.txt` has the shape of a host name. Stored patterns are scrubbed again when they are read, because older versions removed only the first target; the rows on disk stay as they were written. Secrets, file paths, single-label host names and IPv6 addresses inside a longer word are not recognized. Foreign template placeholders and threat patterns are rejected. Reuse across sessions must not be described as a blanket guarantee against engagement-data leakage. See `knowledge/procedural.go`.
 
 ---
 

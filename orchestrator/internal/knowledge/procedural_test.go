@@ -210,3 +210,62 @@ func TestRecordTacticAllowsOwnTargetPlaceholder(t *testing.T) {
 		t.Fatalf("expected <TARGET> placeholder, got %q", got[0].CommandPattern)
 	}
 }
+
+// leakyCommands hold an address that ExtractTarget alone does not remove: a
+// second target, or one that is glued to something else.
+var leakyCommands = []struct{ command, want string }{
+	{"hydra -l root -P words.txt 10.0.0.5 ssh", "hydra -l root -P <TARGET> <TARGET> ssh"},
+	{"nmap -sV 10.0.0.5 10.0.0.6 db.example.internal", "nmap -sV <TARGET> <TARGET> <TARGET>"},
+	{"nmap -oN scan_10.0.0.5.txt 10.0.0.5", "nmap -oN scan_<TARGET> <TARGET>"},
+	{"nmap 10.0.0.0/24,10.0.1.7", "nmap <TARGET>/24,<TARGET>"},
+	{"ssh root@10.0.0.5 id", "ssh root@<TARGET> id"},
+	{"ssh root@db.example.internal id", "ssh root@<TARGET> id"},
+	{"smbclient //10.0.0.5/share -N", "smbclient //<TARGET>/share -N"},
+	{"smbclient //files.example.internal/share -N", "smbclient //<TARGET>/share -N"},
+	{"dig @10.0.0.53 a.example.com example.com", "dig @<TARGET> <TARGET> <TARGET>"},
+	{"curl http://a.example.com/?next=http://b.example.com/x", "curl http://<TARGET>/?next=http://<TARGET>/x"},
+	{"curl -d host=10.0.0.5.nip.io http://10.0.0.5/", "curl -d host=<TARGET> http://<TARGET>/"},
+	{"curl http://[2001:db8::5]/", "curl http://[<TARGET>]/"},
+	{"nmap -sV -p- --script vuln /tmp/x", "nmap -sV -p- --script vuln /tmp/x"},
+}
+
+func TestRecordTacticRemovesEveryTarget(t *testing.T) {
+	for _, tc := range leakyCommands {
+		t.Run(tc.command, func(t *testing.T) {
+			s := memStore(t)
+			if err := s.RecordTactic(context.Background(), tc.command, OutcomeWorked, nil, ""); err != nil {
+				t.Fatal(err)
+			}
+			got := s.ListAllTactics(10)
+			if len(got) != 1 || got[0].CommandPattern != tc.want {
+				t.Fatalf("remembered %+v, want the pattern %q", got, tc.want)
+			}
+			if again, ok := scrubTarget(tc.want); !ok || again != tc.want {
+				t.Fatalf("scrubbing twice changed %q to %q (ok=%v)", tc.want, again, ok)
+			}
+		})
+	}
+}
+
+// Rows written by an older version hold the other targets of a command. They
+// must not come back out, neither in a prompt nor in the TRACE view.
+func TestStoredTacticsAreScrubbedWhenRead(t *testing.T) {
+	s := dbStore(t)
+	if _, err := s.db.Exec(`INSERT INTO procedural_memory(id,tool,command_pattern,outcome,hit_count,last_used_at,created_at)
+		VALUES('old','hydra','hydra -l root -P <TARGET> 10.0.0.5 ssh','worked',3,1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	const want = "hydra -l root -P <TARGET> <TARGET> ssh"
+	for name, got := range map[string][]Tactic{"by tool": s.ListTactics("hydra", 10), "all": s.ListAllTactics(10)} {
+		if len(got) != 1 || got[0].CommandPattern != want {
+			t.Errorf("%s: %+v, want the pattern %q", name, got, want)
+		}
+	}
+	items, err := NewStructuredRetrieval(s).Retrieve(context.Background(), Query{Tools: []string{"hydra"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || strings.Contains(items[0].Text, "10.0.0.5") {
+		t.Fatalf("the prompt gets %+v", items)
+	}
+}
