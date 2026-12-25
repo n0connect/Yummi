@@ -718,12 +718,7 @@ test-agent-benchmark: _check-deps _container-ensure
 ## lint    Run Go static analysis
 lint: _check-deps
 	@$(call log_section,Lint)
-	@$(call log_info,golangci-lint,Running on root module...)
-	@golangci-lint run || { $(call log_error,lint,Root module lint failed.); exit 1; }
-	@$(call log_info,golangci-lint,Running on orchestrator module...)
-	@cd orchestrator && golangci-lint run || { $(call log_error,lint,Orchestrator lint failed.); exit 1; }
-	@$(call log_info,golangci-lint,Running on sandbox-mcp module...)
-	@cd sandbox-mcp && golangci-lint run || { $(call log_error,lint,sandbox-mcp module lint failed.); exit 1; }
+	@./scripts/lint.sh || { $(call log_error,lint,Lint failed.); exit 1; }
 	@$(call log_pass,lint,No issues found.)
 
 ## vuln    Supply-chain vulnerability scan (govulncheck, all three Go modules)

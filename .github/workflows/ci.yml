@@ -94,23 +94,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # .golangci.new-code.yml compares with an earlier revision
       - uses: actions/setup-go@v5
         with:
           go-version-file: sandbox-mcp/go.mod # highest of the three modules' requirements; satisfies the other two via GOTOOLCHAIN=auto
-      - name: Lint root module
-        uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: latest
-      - name: Lint orchestrator module
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: latest
-          working-directory: orchestrator
-      - name: Lint sandbox-mcp module
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: latest
-          working-directory: sandbox-mcp
+          install-only: true
+      - run: ./scripts/lint.sh
 
   go-vuln:
     name: Go vulnerability scan (govulncheck)

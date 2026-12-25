@@ -100,11 +100,18 @@ The `cmd/test_agent`, `cmd/test_engine`, and `cmd/test_loop` binaries under `orc
 ## Linting and vulnerability scanning <a id="lint-vuln"></a>
 
 ```bash
-make lint    # golangci-lint run — once per Go module: root, orchestrator, sandbox-mcp
+make lint    # scripts/lint.sh — golangci-lint for each Go module: root, orchestrator, sandbox-mcp
 make vuln    # govulncheck — supply-chain scan, all three Go modules
 ```
 
-`make lint` running three times is not a typo — it's the same three-module split as above: `golangci-lint` operates per Go module, so it runs once at the repo root (CLI module), once in `orchestrator/`, and once in `sandbox-mcp/`. There is only **one** `.golangci.yml` in the repository (at the root) — `golangci-lint` discovers it by walking up from the current directory, so every pass reads the same config; you don't need a copy inside `orchestrator/` or `sandbox-mcp/` for shared rules to apply there too.
+`golangci-lint` works on one Go module at a time, so `scripts/lint.sh` runs it at the repo root (CLI module), in `orchestrator/` and in `sandbox-mcp/`. CI runs the same script. Each module is checked twice, against two configurations at the repo root:
+
+| Configuration | Applies to | Rules |
+| --- | --- | --- |
+| `.golangci.yml` | the whole tree | errors, `go vet`, `staticcheck`, unused code, `gofmt` |
+| `.golangci.new-code.yml` | code changed since the revision it names, without tests | short functions (`funlen`, `gocognit`), no copies (`dupl`), no unused parameters or results, rows and response bodies closed, errors compared with `errors.Is` |
+
+The second one needs the git history: in a shallow clone, run `git fetch --unshallow` first.
 
 ---
 

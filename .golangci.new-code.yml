@@ -1,0 +1,41 @@
+# The strict rules for code written after the revision in issues.new-from-rev:
+# short functions, no copies, no loose ends. The rules for the whole tree are in
+# .golangci.yml; scripts/lint.sh runs both.
+#
+# Older code is brought up to these rules step by step. When a run without
+# new-from-rev is clean, move these linters to .golangci.yml and delete this file.
+version: "2"
+run:
+  timeout: 5m
+  tests: false
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - dupl
+    - errorlint
+    - funlen
+    - gocognit
+    - rowserrcheck
+    - sqlclosecheck
+    - unconvert
+    - unparam
+    - wastedassign
+  settings:
+    dupl:
+      threshold: 100
+    funlen:
+      lines: 100
+      statements: 60
+      ignore-comments: true
+    gocognit:
+      min-complexity: 30
+  exclusions:
+    paths:
+      # Manual harnesses, as in .golangci.yml.
+      - orchestrator/cmd/test_
+      - cmd/test_
+issues:
+  new-from-rev: 570cd4ed636c57ec421079828c625b4f5bafeba5
+  max-issues-per-linter: 0
+  max-same-issues: 0

@@ -54,7 +54,7 @@ make app       # alias for `make start` — kept for anyone with the old two-ste
 make stop      # docker compose stop (same set)
 make clean     # remove native outputs, UI node_modules/dist, Brain env/checkpoints and repo-local *.db files (not Docker volumes)
 make test      # CLI + orchestrator + gateway + UI + Docker sandbox-MCP + optional Brain (uv) + QC
-make lint      # golangci-lint run, three times: once at repo root, once `cd orchestrator`, once `cd sandbox-mcp`
+make lint      # scripts/lint.sh: golangci-lint for each Go module, .golangci.yml on the whole tree and the stricter .golangci.new-code.yml on new code
 make vuln      # govulncheck supply-chain scan, all three Go modules
 make doctor    # ./bin/yummi --doctor, falling back to scripts/doctor.sh
 make dev       # scripts/dev.sh hot-reload bootstrap
