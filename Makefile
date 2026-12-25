@@ -17,7 +17,7 @@ CLI_SRCS          := $(shell find cmd/yummi internal -type f -name '*.go' 2>/dev
 ORCHESTRATOR_SRCS := $(shell find orchestrator -type f -name '*.go' 2>/dev/null) orchestrator/go.mod orchestrator/go.sum
 SANDBOX_MCP_SRCS  := $(shell find sandbox-mcp -type f -name '*.go' 2>/dev/null) sandbox-mcp/go.mod sandbox-mcp/go.sum
 GATEWAY_SRCS      := $(shell find $(GATEWAY_DIR)/src $(GATEWAY_DIR)/config -type f 2>/dev/null) $(GATEWAY_DIR)/Cargo.toml $(GATEWAY_DIR)/Cargo.lock
-UI_SRCS           := $(shell find $(UI_DIR)/src $(UI_DIR)/public -type f 2>/dev/null) $(UI_DIR)/index.html $(UI_DIR)/vite.config.ts $(wildcard $(UI_DIR)/tsconfig*.json) $(wildcard .yummi.conf)
+UI_SRCS           := $(shell find $(UI_DIR)/src -type f 2>/dev/null) $(UI_DIR)/index.html $(UI_DIR)/vite.config.ts $(wildcard $(UI_DIR)/tsconfig*.json) $(wildcard .yummi.conf)
 
 
 # ── Local configuration (written by `make conf`; gitignored, per-machine) ────
