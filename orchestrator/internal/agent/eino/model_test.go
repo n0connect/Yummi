@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/cloudwego/eino/schema"
+
+	"github.com/n0connect/yummi/orchestrator/internal/llm"
 )
 
 // TestNewOllamaChatModel_TalksToConfiguredBaseURL proves the constructed
@@ -239,3 +241,38 @@ func TestResolveMaxTokens(t *testing.T) {
 }
 
 func intPtr(v int) *int { return &v }
+
+// OpenRouter reads who is calling from the request headers, not from the body.
+func TestNewOllamaChatModel_AttributionGoesIntoTheHeaders(t *testing.T) {
+	var header http.Header
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header = r.Header.Clone()
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"1","object":"chat.completion","model":"m","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"pong"}}]}`)
+	}))
+	defer srv.Close()
+
+	// The provider is recognised by its address, so the local server carries the
+	// name in its path.
+	baseURL := srv.URL + "/openrouter.ai/v1"
+	cm, err := NewOllamaChatModel(context.Background(), baseURL, "m", "sk-or-test-key", 0, 0, 0, false)
+	if err != nil {
+		t.Fatalf("NewOllamaChatModel: %v", err)
+	}
+	if _, err := cm.Generate(context.Background(), []*schema.Message{schema.UserMessage("ping")}); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	for name, want := range llm.DetectProvider(baseURL, "").Headers() {
+		if got := header.Get(name); got != want {
+			t.Errorf("header %s = %q, want %q", name, got, want)
+		}
+	}
+	if got := header.Get("Authorization"); got != "Bearer sk-or-test-key" {
+		t.Errorf("Authorization = %q", got)
+	}
+	if extra, present := body["headers"]; present {
+		t.Errorf("the body carries the headers: %v", extra)
+	}
+}

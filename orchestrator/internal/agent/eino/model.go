@@ -9,6 +9,7 @@ package eino
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	"github.com/cloudwego/eino-ext/components/model/openai"
@@ -52,6 +53,18 @@ func resolveMaxTokens(baseURL string, explicit int) *int {
 	return nil
 }
 
+// headerTransport adds its headers to every request. The library has no setting
+// for them: its ExtraFields end up in the body.
+type headerTransport map[string]string
+
+func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	for name, value := range t {
+		req.Header.Set(name, value)
+	}
+	return http.DefaultTransport.RoundTrip(req)
+}
+
 // NewOllamaChatModel builds an Eino ChatModel pointed at an OpenAI-compatible
 // endpoint (Ollama, LM Studio, vLLM, OpenAI, or OpenRouter).
 //
@@ -85,7 +98,7 @@ func NewOllamaChatModel(ctx context.Context, baseURL, modelName, apiKey string, 
 		extra["reasoning_effort"] = "high"
 	}
 	if headers := provider.Headers(); headers != nil {
-		extra["headers"] = headers
+		cfg.HTTPClient = &http.Client{Timeout: timeout, Transport: headerTransport(headers)}
 	}
 	// Yummi owns context management on this backend; OpenRouter must not
 	// silently rewrite the prompt (see agent.OpenRouterCompressionOff).
