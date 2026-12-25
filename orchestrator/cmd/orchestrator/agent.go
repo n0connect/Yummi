@@ -21,9 +21,10 @@ const (
 	backendEino  = "eino"
 	backendGraph = "graph"
 
-	// commandHardCap is how long the loop waits for one command or tool call.
-	commandHardCap = 10 * time.Minute
-	topLevelSteps  = 15
+	// commandGrace is how much longer the loop waits for a command than the
+	// sandbox lets it run, so that it gets the output and the sandbox's own
+	// message instead of giving up at the same moment.
+	commandGrace = 30 * time.Second
 	// subAgentSteps: a HANDOFF delegates one focused subtask, so the specialist
 	// gets more tool calls for it than the generalist loop has for open-ended
 	// work. subAgentTimeout is the wall clock those steps run against; sized for
@@ -188,7 +189,7 @@ func (p *agentParts) graphRunner(catalog string) agent.TaskRunner {
 		Knowledge:      p.svc.knowledge,
 		Retrieval:      p.retrieval,
 		SkillCurator:   p.curate,
-		MCPExec:        agent.NewStoreMCPExecer(p.svc.executions, commandHardCap),
+		MCPExec:        agent.NewStoreMCPExecer(p.svc.executions, p.svc.commandHardCap()),
 		MCPCatalog:     catalog,
 		MCPSchemaHints: p.loop.schemaHints,
 		LocalModel:     p.cfg.UsesLocalModel(),
@@ -212,7 +213,7 @@ func (p *agentParts) graphRunner(catalog string) agent.TaskRunner {
 	top := base // approval mode defaults to ask_permission
 	top.Persona = p.persona
 	top.Skills = p.loop.skills
-	top.StepBudget = topLevelSteps
+	top.StepBudget = agent.DefaultStepBudget
 	top.SubAgents = specialists
 	top.SubAgentHints = p.hints
 	top.SubAgentTimeout = subAgentTimeout
@@ -222,7 +223,7 @@ func (p *agentParts) graphRunner(catalog string) agent.TaskRunner {
 
 func (p *agentParts) newGraphRunner(c agent.Config) *agent.Runner {
 	return agent.NewRunner(p.svc.tasks, p.loop.llm, p.svc.assistant.Validator(),
-		agent.NewStoreExecer(p.svc.executions, commandHardCap), c)
+		agent.NewStoreExecer(p.svc.executions, p.svc.commandHardCap()), c)
 }
 
 // ── eino backend ─────────────────────────────────────────────────────────────
@@ -241,7 +242,7 @@ func (p *agentParts) einoRunner() agent.TaskRunner {
 		// stateless, so all runners share one.
 		PlanLLM:      eino.NewOpenAIChatClient(m.baseURL, m.name, m.apiKey, m.numCtx, m.maxTokens, m.planTimeout),
 		Knowledge:    p.svc.knowledge,
-		MCPExec:      agent.NewStoreMCPExecer(p.svc.executions, commandHardCap),
+		MCPExec:      agent.NewStoreMCPExecer(p.svc.executions, p.svc.commandHardCap()),
 		MCPList:      p.svc.sandboxMCP,
 		Retrieval:    p.retrieval,
 		SkillCurator: p.curate,
@@ -260,7 +261,7 @@ func (p *agentParts) einoRunner() agent.TaskRunner {
 	top := base
 	top.Persona = p.persona
 	top.Skills = p.loop.skills
-	top.StepBudget = topLevelSteps
+	top.StepBudget = agent.DefaultStepBudget
 	top.SubAgents = specialists
 	top.SubAgentHints = p.hints
 	top.SubAgentTimeout = subAgentTimeout
@@ -271,5 +272,5 @@ func (p *agentParts) einoRunner() agent.TaskRunner {
 
 func (p *agentParts) newEinoRunner(c eino.Config) *eino.EinoRunner {
 	return eino.NewEinoRunner(p.svc.tasks, p.svc.assistant.Validator(),
-		agent.NewStoreExecer(p.svc.executions, commandHardCap), c)
+		agent.NewStoreExecer(p.svc.executions, p.svc.commandHardCap()), c)
 }

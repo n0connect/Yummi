@@ -169,7 +169,7 @@ var _ SubAgentRunner = (*Runner)(nil)
 // tests only; production always passes the engine's validator).
 func NewRunner(store *Store, llm LLM, validator *conductor.Validator, exec Execer, cfg Config) *Runner {
 	if cfg.StepBudget <= 0 {
-		cfg.StepBudget = 15
+		cfg.StepBudget = DefaultStepBudget
 	}
 	if cfg.ApprovalTimeout <= 0 {
 		cfg.ApprovalTimeout = DefaultApprovalTimeout
@@ -181,13 +181,13 @@ func NewRunner(store *Store, llm LLM, validator *conductor.Validator, exec Exece
 		cfg.SoftTimeout = 60 * time.Second
 	}
 	if cfg.SubAgentTimeout <= 0 {
-		cfg.SubAgentTimeout = 10 * time.Minute
+		cfg.SubAgentTimeout = DefaultSubAgentTimeout
 	}
 	if cfg.MaxHandoffsPerStep <= 0 {
 		cfg.MaxHandoffsPerStep = 4
 	}
 	if cfg.MaxConcurrentSubAgents <= 0 {
-		cfg.MaxConcurrentSubAgents = 3
+		cfg.MaxConcurrentSubAgents = DefaultConcurrentSubAgents
 	}
 	if len(cfg.SubAgents) > 0 && cfg.Delegations == nil {
 		cfg.Delegations = NewDelegationCoordinator(cfg.MaxConcurrentSubAgents)

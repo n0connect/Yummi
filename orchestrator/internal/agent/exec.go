@@ -16,10 +16,10 @@ type StoreExecer struct {
 }
 
 // NewStoreExecer wraps an execution store. hardCap bounds total command time
-// (pentest tools can run minutes; default 10m).
+// (pentest tools can run minutes; 0: DefaultHardCap).
 func NewStoreExecer(store *execution.Store, hardCap time.Duration) *StoreExecer {
 	if hardCap <= 0 {
-		hardCap = 10 * time.Minute
+		hardCap = DefaultHardCap
 	}
 	return &StoreExecer{store: store, hardCap: hardCap}
 }
@@ -156,7 +156,7 @@ type StoreMCPExecer struct {
 // time, same default and rationale as NewStoreExecer.
 func NewStoreMCPExecer(store *execution.Store, hardCap time.Duration) *StoreMCPExecer {
 	if hardCap <= 0 {
-		hardCap = 10 * time.Minute
+		hardCap = DefaultHardCap
 	}
 	return &StoreMCPExecer{store: store, hardCap: hardCap}
 }

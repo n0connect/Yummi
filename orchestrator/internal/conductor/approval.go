@@ -24,10 +24,14 @@ type ApprovalStore struct {
 	items map[string]PendingProposal
 }
 
-// NewApprovalStore creates a new in-memory proposal approval store.
+// DefaultApprovalTTL is how long a proposal waits for the operator.
+const DefaultApprovalTTL = 20 * time.Minute
+
+// NewApprovalStore creates a new in-memory proposal approval store. A ttl of 0
+// means DefaultApprovalTTL.
 func NewApprovalStore(ttl time.Duration) *ApprovalStore {
 	if ttl <= 0 {
-		ttl = 20 * time.Minute
+		ttl = DefaultApprovalTTL
 	}
 	return &ApprovalStore{
 		ttl:   ttl,

@@ -38,10 +38,6 @@ const (
 // UnansweredApproval is the question a task pauses with when nobody answered.
 func UnansweredApproval(command string) string { return "Approval timed out for: " + command }
 
-// DefaultApprovalTimeout is how long a task waits for the operator before it
-// pauses.
-const DefaultApprovalTimeout = 20 * time.Minute
-
 var (
 	// ErrApprovalTimeout ends a wait that nobody answered in time.
 	ErrApprovalTimeout = apperr.New(apperr.ApprovalUnanswered, "approval timed out")

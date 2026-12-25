@@ -224,6 +224,7 @@ services:
       YUMMI_EINO_MODEL_NUM_CTX: "${YUMMI_EINO_MODEL_NUM_CTX:-}"
       YUMMI_OLLAMA_THINKING: "${YUMMI_OLLAMA_THINKING:-}"
       YUMMI_AGENT_BACKEND: "${YUMMI_AGENT_BACKEND:-graph}"
+      YUMMI_SANDBOX_EXEC_TIMEOUT: "${YUMMI_SANDBOX_EXEC_TIMEOUT:-}"
       # Background pruning of old chat_messages/agent_activity/executions
       # rows — disabled (0) by default, see internal/retention's package doc
       # for exactly what is and is never pruned. Opt in with a day count,

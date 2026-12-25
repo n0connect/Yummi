@@ -170,20 +170,20 @@ var _ agent.SubAgentRunner = (*EinoRunner)(nil)
 // classification — tests only, matching agent.NewRunner's own contract).
 func NewEinoRunner(store *agent.Store, validator *conductor.Validator, exec agent.Execer, cfg Config) *EinoRunner {
 	if cfg.StepBudget <= 0 {
-		cfg.StepBudget = 15
+		cfg.StepBudget = agent.DefaultStepBudget
 	}
 	if cfg.ApprovalMode == "" {
 		cfg.ApprovalMode = agent.ModeAskPermission
 	}
 	if cfg.SubAgentTimeout <= 0 {
-		cfg.SubAgentTimeout = 10 * time.Minute
+		cfg.SubAgentTimeout = agent.DefaultSubAgentTimeout
 	}
 	// Mirrors agent.NewRunner's own auto-creation exactly (default quota 3);
 	// only one backend is ever active in a given process (main.go's
 	// YUMMI_AGENT_BACKEND switch is mutually exclusive), so there's no
 	// reason to share one coordinator across backends.
 	if len(cfg.SubAgents) > 0 && cfg.Delegations == nil {
-		cfg.Delegations = agent.NewDelegationCoordinator(3)
+		cfg.Delegations = agent.NewDelegationCoordinator(agent.DefaultConcurrentSubAgents)
 	}
 	return &EinoRunner{
 		store: store, validator: validator, exec: exec,
@@ -1361,7 +1361,7 @@ func (r *EinoRunner) Capabilities() agent.BackendCapabilities {
 	return agent.BackendCapabilities{
 		Backend: "eino", ExecutionModel: "native_tool_loop", RecoveryModel: "reconstructive_checkpoint",
 		Resumable: true, NativeToolCalling: true, ApprovalMode: cfg.ApprovalMode,
-		Roles: r.Roles(), MaxHandoffDepth: 1, MaxConcurrentSubAgents: 3,
+		Roles: r.Roles(), MaxHandoffDepth: 1, MaxConcurrentSubAgents: agent.DefaultConcurrentSubAgents,
 		MemoryEnabled: cfg.Knowledge != nil && cfg.Retrieval != nil, RetrievalModel: retrieval,
 		SkillsEnabled: cfg.Skills != nil, SkillCount: skillCount,
 		SkillGovernance: "versioned_threat_scanned_operator_approved",

@@ -40,6 +40,7 @@ export YUMMI_OLLAMA_MODEL := $(OLLAMA_MODEL)
 export YUMMI_OLLAMA_NUM_CTX
 export YUMMI_OLLAMA_THINKING
 export YUMMI_DATA_RETENTION_DAYS
+export YUMMI_SANDBOX_EXEC_TIMEOUT
 # Optional compatible endpoint for conductor/graph chat and Eino tool calling.
 # Blank keeps Ollama. See docs/configuration.md for endpoint/model precedence.
 export YUMMI_EINO_MODEL_BASE_URL

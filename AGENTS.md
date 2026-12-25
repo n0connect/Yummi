@@ -283,7 +283,7 @@ YUMMI_ORCHESTRATOR_HOST=127.0.0.1        YUMMI_ORCHESTRATOR_PORT=9080
 YUMMI_DB_PATH=~/.yummi/sessions.db       YUMMI_HOME=~/.yummi
 YUMMI_DOCKER_SOCKET=/var/run/docker.sock YUMMI_SANDBOX_CONTAINER=yummi-sandbox
 YUMMI_SANDBOX_DESKTOP_ADDR=sandbox:6080  # host:port of websockify desktop stream
-YUMMI_SANDBOX_EXEC_TIMEOUT=10m           # per-command ceiling; unset/invalid = sandbox.Bridge's own 10m default
+YUMMI_SANDBOX_EXEC_TIMEOUT=10m           # per-command ceiling; unset/invalid = 10m; the agent loop waits 30s longer
 YUMMI_GATEWAY_SOCKET=/run/yummi/gateway.sock
 YUMMI_GATEWAY_TLS=false                  YUMMI_TLS_DIR=~/.yummi/tls
 YUMMI_OLLAMA_URL=http://localhost:11434  # empty + no endpoint override = no model backend

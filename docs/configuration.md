@@ -68,7 +68,7 @@ These are native-loader defaults. Compose supplies fixed overrides where shown; 
 | `YUMMI_DOCKER_SOCKET` | First existing local socket candidate, else `/var/run/docker.sock` | Orchestrator uses `DOCKER_HOST=tcp://docker-proxy:2375`; only broker mounts the host socket. |
 | `YUMMI_SANDBOX_CONTAINER` | `yummi-sandbox` | Same fixed name passed to broker and orchestrator. |
 | `YUMMI_SANDBOX_DESKTOP_ADDR` | `sandbox:6080` | Default; not host-published. |
-| `YUMMI_SANDBOX_EXEC_TIMEOUT` | Unset/invalid: bridge default 10 minutes | Not forwarded by checked-in Compose. |
+| `YUMMI_SANDBOX_EXEC_TIMEOUT` | Unset/invalid: 10 minutes | Forwarded. Limit of one command in the sandbox; the agent loop waits 30 seconds longer for its result. |
 | `YUMMI_GATEWAY_SOCKET` | `/run/yummi/gateway.sock` | Read-only IPC volume mounted in orchestrator. |
 | `YUMMI_GATEWAY_TLS` / `YUMMI_TLS_DIR` | `false` / `$YUMMI_HOME/tls` | TLS scaffolding is not an operational Rust IPC TLS contract; leave disabled for current Unix IPC. Not forwarded by Compose. |
 | `YUMMI_DATA_RETENTION_DAYS` | `0`: disabled | Forwarded; positive values enable pruning of supported log/history tables, not blanket deletion of knowledge or gateway audit. |

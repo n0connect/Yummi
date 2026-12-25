@@ -27,7 +27,6 @@ import (
 )
 
 const (
-	proposalTTL        = 20 * time.Minute
 	proposalPurgeEvery = 5 * time.Minute
 	// A 6h check is plenty of resolution for a retention window in days.
 	retentionCheckEvery = 6 * time.Hour
@@ -52,6 +51,9 @@ type services struct {
 	embedder  *llm.Client // nil = no semantic retrieval
 }
 
+// commandHardCap is how long the agent loop waits for one command or tool call.
+func (s *services) commandHardCap() time.Duration { return s.bridge.Timeout() + commandGrace }
+
 // openServices opens the database, the stores and the connections to the
 // gateway and the sandbox, and starts their background work.
 func openServices(ctx context.Context, cfg *config.Config) (*services, error) {
@@ -65,7 +67,7 @@ func openServices(ctx context.Context, cfg *config.Config) (*services, error) {
 	svc := &services{
 		db:         db,
 		sessions:   session.NewManager(db),
-		approvals:  conductor.NewApprovalStore(proposalTTL),
+		approvals:  conductor.NewApprovalStore(conductor.DefaultApprovalTTL),
 		executions: execution.NewStoreWithDB(db),
 		bridge:     sandbox.NewBridge(cfg.SandboxContainer),
 		gateway:    newGatewayClient(cfg),

@@ -50,7 +50,7 @@ Terminal-session tools share the execution approval path, but their target-free 
 
 Typed pentest wrappers build direct argv slices, avoiding shell interpretation of argument metacharacters. The generic shell bridge and terminal command tools intentionally interpret shell commands; tool-specific languages and flags still have their own semantics. A display command is an audit label, not a safe substitute for the actual structured arguments.
 
-Shell execution defaults to a ten-minute bridge timeout (`YUMMI_SANDBOX_EXEC_TIMEOUT`) and caps captured stdout/stderr at 1 MiB per stream. Typed MCP tools have their own command/time limits; persistent sessions have separate lifecycles. Shell execution can publish incremental `execution.output` chunks plus elapsed-time heartbeats. Completed bounded output remains in the execution record; chunks are live-only and are not replayed on reconnect.
+Shell execution defaults to a ten-minute bridge timeout (`YUMMI_SANDBOX_EXEC_TIMEOUT`); the agent loop waits 30 seconds longer than that for the result. The bridge caps captured stdout/stderr at 1 MiB per stream. Typed MCP tools have their own command/time limits; persistent sessions have separate lifecycles. Shell execution can publish incremental `execution.output` chunks plus elapsed-time heartbeats. Completed bounded output remains in the execution record; chunks are live-only and are not replayed on reconnect.
 
 ## Runtime and workbench <a id="container-constraints"></a>
 

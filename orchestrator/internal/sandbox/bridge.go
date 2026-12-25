@@ -301,6 +301,9 @@ func (b *Bridge) ContainerName() string {
 	return b.container
 }
 
+// Timeout is how long a single command may run.
+func (b *Bridge) Timeout() time.Duration { return b.timeout }
+
 // SetTimeout overrides the per-command execution timeout (default
 // defaultTimeout). A zero or negative value is ignored, leaving the current
 // timeout in place — callers pass an unvalidated config duration, and silently

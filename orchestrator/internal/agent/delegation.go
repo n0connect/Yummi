@@ -43,7 +43,7 @@ type DelegationCoordinator struct {
 
 func NewDelegationCoordinator(maxConcurrent int) *DelegationCoordinator {
 	if maxConcurrent <= 0 {
-		maxConcurrent = 3
+		maxConcurrent = DefaultConcurrentSubAgents
 	}
 	return &DelegationCoordinator{
 		sem: make(chan struct{}, maxConcurrent), runs: make(map[string]delegationEntry), history: 200,

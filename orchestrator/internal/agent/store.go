@@ -171,7 +171,7 @@ func (s *Store) create(sessionID, goal string, stepBudget int, parentTaskID stri
 		sessionID = "default"
 	}
 	if stepBudget <= 0 {
-		stepBudget = 15
+		stepBudget = DefaultStepBudget
 	}
 	now := time.Now().Unix()
 	task := Task{
