@@ -353,7 +353,7 @@ func (r *EinoRunner) Run(ctx context.Context, task *agent.Task) error {
 
 	rcDeps := runCommandDeps{
 		taskID: task.ID, sessionID: t.SessionID, store: r.store, exec: r.exec, gate: r.gate,
-		validator: r.validator, approvalMode: func() agent.ApprovalMode { return r.cfg.ApprovalMode },
+		validator: r.validator, approvalMode: r.ApprovalMode,
 		trace: trace, loop: loop,
 	}
 	tools := []tool.BaseTool{
@@ -368,7 +368,7 @@ func (r *EinoRunner) Run(ctx context.Context, task *agent.Task) error {
 	if r.cfg.MCPExec != nil {
 		pentestDeps := pentestToolDeps{
 			taskID: task.ID, sessionID: t.SessionID, store: r.store, mcpExec: r.cfg.MCPExec,
-			gate: r.gate, validator: r.validator, approvalMode: func() agent.ApprovalMode { return r.cfg.ApprovalMode },
+			gate: r.gate, validator: r.validator, approvalMode: r.ApprovalMode,
 			trace: trace, loop: loop,
 		}
 		for _, spec := range pentestToolSpecs {
