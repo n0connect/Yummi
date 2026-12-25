@@ -120,6 +120,9 @@ type Config struct {
 	// Required (together with a non-empty SubAgents) for the handoff tool to
 	// be registered at all.
 	Delegations *agent.DelegationCoordinator
+	// ApprovalTimeout is how long a command waits for the operator before the
+	// task pauses (default agent.DefaultApprovalTimeout).
+	ApprovalTimeout time.Duration
 	// SubAgentTimeout is the hard ceiling on one handoff sub-agent run
 	// (default 10m).
 	SubAgentTimeout time.Duration
@@ -140,8 +143,9 @@ type EinoRunner struct {
 	gate      *agent.Gate
 	cfg       Config
 
-	mu     sync.Mutex
-	active map[string]context.CancelFunc
+	active *agent.ActiveRuns
+
+	mu sync.Mutex
 	// resumeMsg holds the operator's answer for a task about to resume from
 	// StatusPaused, keyed by task ID and consumed once by Run(). Eino's
 	// ChatModelAgent keeps its conversation state in-memory only for the
@@ -184,7 +188,7 @@ func NewEinoRunner(store *agent.Store, validator *conductor.Validator, exec agen
 	return &EinoRunner{
 		store: store, validator: validator, exec: exec,
 		gate: agent.NewGate(), cfg: cfg,
-		active:    make(map[string]context.CancelFunc),
+		active:    agent.NewActiveRuns(),
 		resumeMsg: make(map[string]string),
 	}
 }
@@ -330,6 +334,10 @@ func (r *EinoRunner) Run(ctx context.Context, task *agent.Task) error {
 	}); err != nil {
 		return err
 	}
+	// From here on a stop reaches this run, also while it is still being prepared:
+	// the goal audit and the retrieval below take several model calls.
+	ctx, end := r.active.Begin(ctx, r.store, task.ID)
+	defer end()
 
 	cm, err := NewOllamaChatModel(ctx, r.cfg.ModelBaseURL, r.cfg.ModelName, r.cfg.ModelAPIKey, r.cfg.ModelTimeout, r.cfg.ModelNumCtx, r.cfg.ModelMaxTokens, r.cfg.ModelThinking)
 	if err != nil {
@@ -354,7 +362,7 @@ func (r *EinoRunner) Run(ctx context.Context, task *agent.Task) error {
 	rcDeps := runCommandDeps{
 		taskID: task.ID, sessionID: t.SessionID, store: r.store, exec: r.exec, gate: r.gate,
 		validator: r.validator, approvalMode: r.ApprovalMode,
-		trace: trace, loop: loop,
+		approvalTimeout: r.cfg.ApprovalTimeout, trace: trace, loop: loop,
 	}
 	tools := []tool.BaseTool{
 		newRunCommandTool(rcDeps),
@@ -369,7 +377,7 @@ func (r *EinoRunner) Run(ctx context.Context, task *agent.Task) error {
 		pentestDeps := pentestToolDeps{
 			taskID: task.ID, sessionID: t.SessionID, store: r.store, mcpExec: r.cfg.MCPExec,
 			gate: r.gate, validator: r.validator, approvalMode: r.ApprovalMode,
-			trace: trace, loop: loop,
+			approvalTimeout: r.cfg.ApprovalTimeout, trace: trace, loop: loop,
 		}
 		for _, spec := range pentestToolSpecs {
 			tools = append(tools, newPentestTool(spec, pentestDeps))
@@ -511,17 +519,6 @@ func (r *EinoRunner) Run(ctx context.Context, task *agent.Task) error {
 		return err
 	}
 
-	runCtx, cancel := context.WithCancel(ctx)
-	r.mu.Lock()
-	r.active[task.ID] = cancel
-	r.mu.Unlock()
-	defer func() {
-		cancel()
-		r.mu.Lock()
-		delete(r.active, task.ID)
-		r.mu.Unlock()
-	}()
-
 	// A resume from StatusPaused starts a brand-new conversation (see
 	// resumeMsg's doc comment on why) — folding the question/answer into the
 	// opening message is the best continuity available without checkpointing,
@@ -555,7 +552,7 @@ func (r *EinoRunner) Run(ctx context.Context, task *agent.Task) error {
 		}
 	}
 
-	runner := adk.NewRunner(runCtx, adk.RunnerConfig{Agent: einoAgent})
+	runner := adk.NewRunner(ctx, adk.RunnerConfig{Agent: einoAgent})
 
 	// enumParts (computed above, before agent construction) also drives the
 	// premature-FINISH guard (parity with graph.go's stepNode guard): a
@@ -604,7 +601,7 @@ func (r *EinoRunner) Run(ctx context.Context, task *agent.Task) error {
 		capture.reset()
 		ask.reset()
 
-		iter := runner.Run(runCtx, []*schema.Message{schema.UserMessage(openingMessage)})
+		iter := runner.Run(ctx, []*schema.Message{schema.UserMessage(openingMessage)})
 		var lastMessage *schema.Message
 		var runErr error
 		for {
@@ -649,8 +646,11 @@ func (r *EinoRunner) Run(ctx context.Context, task *agent.Task) error {
 			}
 		}
 
-		if runCtx.Err() != nil {
-			return nil // Stop() already transitioned the task to StatusStopped
+		if ctx.Err() != nil {
+			return r.store.Stop(task.ID) // no-op after an operator's stop
+		}
+		if errors.Is(runErr, agent.ErrApprovalTimeout) {
+			return nil // awaitOperator has paused the task
 		}
 
 		// A run-time error (e.g. adk.ErrExceedMaxIterations, or a mid-run model
@@ -1249,27 +1249,7 @@ func (r *EinoRunner) Start(taskID string, operatorMessage string) error {
 	return nil
 }
 
-func (r *EinoRunner) Stop(taskID string) error {
-	r.mu.Lock()
-	cancel := r.active[taskID]
-	r.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-	r.gate.Clear(taskID)
-	task, ok := r.store.Get(taskID)
-	if !ok {
-		return fmt.Errorf("%w: %s", agent.ErrTaskNotFound, taskID)
-	}
-	if task.Status.Terminal() {
-		return nil
-	}
-	return r.store.Transition(taskID, agent.StatusStopped, func(t *agent.Task) {
-		t.PendingProposalID = ""
-		t.PendingCommand = ""
-		t.PendingRisk = ""
-	})
-}
+func (r *EinoRunner) Stop(taskID string) error { return r.active.Stop(r.store, r.gate, taskID) }
 
 // Approve resolves a pending gate request, checking this runner's own gate
 // first and then every configured sub-agent's — mirroring graph.Runner's own

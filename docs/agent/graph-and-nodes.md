@@ -77,4 +77,10 @@ Model plan updates go through `Store.ReplaceModelPlan`: future intentions can be
 
 Tool output is ANSI-stripped before model observations. Successful output that trips threat patterns enters `threat_hold`. The operator may accept raw output, supply redacted text in the verdict reason, or deny it. Command and threat approvals carry distinct metadata.
 
-Source: `graph.go`, `node_step.go`, `node_tool.go`, `node_lifecycle.go`, `node_threat.go`, `verdict.go`, `oracle.go`, `prompts.go` and `store.go` under `orchestrator/internal/agent`.
+## Waiting and stopping <a id="waiting-and-stopping"></a>
+
+Both engines wait for the operator in `Gate.Wait`. The wait ends with a verdict, with a stop, or after `ApprovalTimeout` (20 minutes); an unanswered task pauses with a question and can be resumed. A request that nobody waits for any more refuses a late answer.
+
+`ActiveRuns` holds the running loop of each task, from the moment the task is set running. Stopping a task cancels that loop and the command it is waiting for, whether a shell command or an MCP tool call. A command that exceeds the hard limit of its wait is canceled as well. Canceling ends the `docker exec` client; a process inside the sandbox that ignores its closed output can outlive it.
+
+Source: `graph.go`, `node_step.go`, `node_tool.go`, `node_lifecycle.go`, `node_threat.go`, `gate.go`, `active_runs.go`, `exec.go`, `verdict.go`, `oracle.go`, `prompts.go` and `store.go` under `orchestrator/internal/agent`.

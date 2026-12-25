@@ -157,7 +157,7 @@ type Runner struct {
 	cfg       Config
 
 	mu     sync.Mutex
-	active map[string]context.CancelFunc
+	active *ActiveRuns
 }
 
 // Static assertion: *Runner must keep satisfying SubAgentRunner. If a future
@@ -172,7 +172,7 @@ func NewRunner(store *Store, llm LLM, validator *conductor.Validator, exec Exece
 		cfg.StepBudget = 15
 	}
 	if cfg.ApprovalTimeout <= 0 {
-		cfg.ApprovalTimeout = 20 * time.Minute
+		cfg.ApprovalTimeout = DefaultApprovalTimeout
 	}
 	if cfg.TokenBudget <= 0 {
 		cfg.TokenBudget = 6000
@@ -208,7 +208,7 @@ func NewRunner(store *Store, llm LLM, validator *conductor.Validator, exec Exece
 		exec:      exec,
 		gate:      NewGate(),
 		cfg:       cfg,
-		active:    make(map[string]context.CancelFunc),
+		active:    NewActiveRuns(),
 	}
 }
 
@@ -536,41 +536,16 @@ func (r *Runner) Start(taskID string, operatorMessage string) error {
 		return err
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	r.mu.Lock()
-	r.active[taskID] = cancel
-	r.mu.Unlock()
-
+	ctx, end := r.active.Begin(context.Background(), r.store, taskID)
 	go func() {
-		defer func() {
-			cancel()
-			r.mu.Lock()
-			delete(r.active, taskID)
-			r.mu.Unlock()
-		}()
+		defer end()
 		r.loop(ctx, taskID, operatorMessage)
 	}()
 	return nil
 }
 
 // Stop cancels a task's loop and marks it stopped.
-func (r *Runner) Stop(taskID string) error {
-	r.mu.Lock()
-	cancel := r.active[taskID]
-	r.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-	r.gate.Clear(taskID)
-	task, ok := r.store.Get(taskID)
-	if !ok {
-		return fmt.Errorf("%w: %s", ErrTaskNotFound, taskID)
-	}
-	if task.Status.Terminal() {
-		return nil
-	}
-	return r.store.Transition(taskID, StatusStopped, nil)
-}
+func (r *Runner) Stop(taskID string) error { return r.active.Stop(r.store, r.gate, taskID) }
 
 // Approve resolves the pending gate verdict for a task. Every sub-agent runs
 // its own task loop against its own private *Gate (see Config.SubAgents), so

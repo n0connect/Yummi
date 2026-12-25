@@ -100,6 +100,7 @@ var (
 	TurnInProgress        = define("OR-AGT-015", http.StatusConflict, Refused, "The previous message is still being answered.")
 	TaskNotStopped        = define("OR-AGT-016", http.StatusNotFound, Refused, "The task could not be stopped.")
 	TaskNotStarted        = define("OR-AGT-017", http.StatusConflict, Refused, "The task could not be started.")
+	ApprovalUnanswered    = define("OR-AGT-018", http.StatusConflict, Refused, "Nobody answered the approval in time.")
 
 	// Proposals.
 	ProposalsUnavailable = define("OR-PRP-001", http.StatusServiceUnavailable, Failed, "Proposals are not available.")

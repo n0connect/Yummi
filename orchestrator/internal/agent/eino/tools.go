@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
@@ -29,6 +30,8 @@ type runCommandDeps struct {
 	gate         *agent.Gate
 	validator    *conductor.Validator
 	approvalMode func() agent.ApprovalMode
+	// approvalTimeout is how long to wait for the operator (0: the default).
+	approvalTimeout time.Duration
 	// trace collects this task's tool outcomes for the optional SkillCurator
 	// hook; nil disables collection (e.g. in tests that don't need it).
 	trace *runTrace
@@ -83,6 +86,7 @@ func (rc *runCommandTool) InvokableRun(ctx context.Context, argumentsInJSON stri
 	return runToolPipeline(ctx, toolPipelineDeps{
 		store: rc.deps.store, gate: rc.deps.gate, validator: rc.deps.validator,
 		taskID: rc.deps.taskID, approvalMode: rc.deps.approvalMode, loop: rc.deps.loop,
+		approvalTimeout: rc.deps.approvalTimeout,
 	}, args.Command, args.Rationale, args.RiskLevel, "eino run_command: exec",
 		func(ctx context.Context, command string) (agent.ToolResult, error) {
 			return rc.deps.exec.Run(execution.ContextWithRationale(ctx, args.Rationale), rc.deps.sessionID, command)

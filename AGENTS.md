@@ -212,7 +212,7 @@ agent command requires approval → gate.Request() blocks the loop goroutine
   → operator: POST /api/v1/tasks/{id}/approve (agent) or /api/v1/chat/approve (single command)
   → gate.Resolve(verdict) → loop resumes
 ```
-The gate is a plain Go channel; proposals separately expire via a 20-minute TTL purger in `ApprovalStore`.
+The gate is a plain Go channel, and `Gate.Wait` is the only place that waits on it: both engines end there on a verdict, a stop or a timeout. Proposals separately expire via a 20-minute TTL purger in `ApprovalStore`.
 Tasks also expose ephemeral `pending_approval_kind` (`command` or `threat`),
 `pending_mcp_tool` and JSON-encoded `pending_mcp_args`. Automated operator clients
 must validate exact structured arguments and proposal identity; display labels

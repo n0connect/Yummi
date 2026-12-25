@@ -80,6 +80,7 @@ export const SERVER_MESSAGES_TR: Record<string, string> = {
   'OR-AGT-015': 'Önceki mesaj hâlâ yanıtlanıyor.',
   'OR-AGT-016': 'Görev durdurulamadı.',
   'OR-AGT-017': 'Görev başlatılamadı.',
+  'OR-AGT-018': 'Onay zamanında yanıtlanmadı.',
   'OR-PRP-001': 'Öneriler kullanılamıyor.',
   'OR-PRP-002': 'Bu öneri yok ya da süresi dolmuş. Yeniden iste.',
   'OR-LLM-001': 'Model ayarlanmamış. make conf çalıştır.',

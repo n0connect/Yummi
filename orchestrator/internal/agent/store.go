@@ -259,6 +259,15 @@ func (s *Store) Fail(id string, err error) {
 	s.Move(id, StatusFailed, func(t *Task) { t.LastError = apperr.Public(err) })
 }
 
+// Stop marks a task stopped. One that has already ended stays as it is.
+func (s *Store) Stop(id string) error {
+	err := s.Transition(id, StatusStopped, nil)
+	if t, ok := s.Get(id); ok && t.Status.Terminal() {
+		return nil
+	}
+	return err
+}
+
 // Transition moves a task to a new status, applying mutate (may be nil) under
 // the lock before validation-persisting. Returns ErrInvalidTransition for
 // illegal moves.
@@ -279,8 +288,7 @@ func (s *Store) Transition(id string, to TaskStatus, mutate func(*Task)) error {
 	}
 	t.Status = to
 	if to != StatusAwaitingApproval {
-		t.PendingMCPTool, t.PendingMCPArgs = "", ""
-		t.PendingApprovalKind = ""
+		t.clearApproval()
 	}
 	t.UpdatedAt = time.Now().Unix()
 	if err := s.persist(t); err != nil {
@@ -414,9 +422,7 @@ func (s *Store) recoverInterrupted() error {
 				t.Checkpoint.LastObservation = Wrap("TASK_RECOVERED",
 					"The orchestrator restarted. An in-flight action may not have completed; verify state before repeating side effects.")
 			}
-			t.PendingProposalID, t.PendingCommand, t.PendingRisk = "", "", ""
-			t.PendingMCPTool, t.PendingMCPArgs = "", ""
-			t.PendingApprovalKind = ""
+			t.clearApproval()
 			t.UpdatedAt = time.Now().Unix()
 			if err := s.persist(t); err != nil {
 				return err

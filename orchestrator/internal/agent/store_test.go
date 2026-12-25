@@ -281,3 +281,32 @@ func TestRestartStopsChildInsteadOfDoubleResumingIt(t *testing.T) {
 		t.Fatalf("child should be reconciled by parent, not independently resumed: %+v", got)
 	}
 }
+
+// The pending approval belongs to awaiting_approval. No way out of that status
+// may leave a part of it behind for the UI to offer again.
+func TestLeavingAwaitingApprovalClearsThePendingApproval(t *testing.T) {
+	for _, next := range []TaskStatus{StatusRunning, StatusPaused, StatusStopped} {
+		t.Run(string(next), func(t *testing.T) {
+			store, err := NewStore(openTestDB(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			task := runningTask(t, store)
+			if err := store.Transition(task.ID, StatusAwaitingApproval, func(tk *Task) {
+				tk.PendingProposalID, tk.PendingCommand, tk.PendingRisk = "p1", "nmap 10.0.0.5", "high"
+				tk.PendingApprovalKind = "command"
+				tk.SetPendingMCP("nmap_scan", map[string]any{"target": "10.0.0.5"})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Transition(task.ID, next, nil); err != nil {
+				t.Fatal(err)
+			}
+			got, _ := store.Get(task.ID)
+			if left := got.PendingProposalID + got.PendingCommand + got.PendingRisk + got.PendingApprovalKind +
+				got.PendingMCPTool + got.PendingMCPArgs; left != "" {
+				t.Fatalf("still pending after %s: %q", next, left)
+			}
+		})
+	}
+}

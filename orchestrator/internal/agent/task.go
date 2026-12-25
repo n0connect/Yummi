@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"slices"
 	"time"
+
+	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 )
 
 // TaskStatus is the lifecycle state of an agentic task.
@@ -197,6 +199,20 @@ type Task struct {
 
 	CreatedAt int64 `json:"created_at"`
 	UpdatedAt int64 `json:"updated_at"`
+}
+
+// ShowApproval publishes the decision the task waits for. Transition takes it
+// back when the task leaves awaiting_approval.
+func (t *Task) ShowApproval(kind, label string, p conductor.Proposal, tool string, args map[string]any) {
+	t.PendingProposalID, t.PendingCommand, t.PendingRisk = p.ID, label, p.RiskLevel
+	t.PendingApprovalKind = kind
+	t.SetPendingMCP(tool, args)
+}
+
+func (t *Task) clearApproval() {
+	t.PendingProposalID, t.PendingCommand, t.PendingRisk = "", "", ""
+	t.PendingApprovalKind = ""
+	t.SetPendingMCP("", nil)
 }
 
 // SetPendingMCP publishes immutable structured arguments alongside the display

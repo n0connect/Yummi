@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -47,55 +48,44 @@ func retryNode(ctx context.Context, s *GraphState) (string, error) {
 	return edgeRetryAgain, nil
 }
 
-// awaitGateVerdict runs the operator-approval wait skeleton shared
-// byte-for-byte by approvalNode and threatHoldNode: register the pending
-// approval, transition the task to StatusAwaitingApproval, then block on ctx
-// cancellation, the approval timeout, or a real verdict.
+// awaitGateVerdict runs the operator-approval wait shared by approvalNode and
+// threatHoldNode: register the pending approval, show it on the task, then block
+// until Gate.Wait ends.
 //
 // On cancellation, a Transition error, or a timeout, the terminal outcome is
-// already fully resolved (task transitioned, pendingAct/gate cleared as
-// needed) — the caller must return (edge, err) exactly as given, without
-// further handling. On a real verdict, the task is transitioned back to
-// StatusRunning and (verdict, "", nil, true) is returned for the caller to
-// interpret (approved vs denied) itself, since that handling differs between
-// the two callers.
+// already fully resolved (task transitioned, pendingAct set as needed) — the
+// caller must return (edge, err) exactly as given, without further handling. On
+// a real verdict, the task is transitioned back to StatusRunning and
+// (verdict, "", nil, true) is returned for the caller to interpret (approved vs
+// denied) itself, since that handling differs between the two callers.
 func awaitGateVerdict(ctx context.Context, s *GraphState, kind, cmdLabel string, p conductor.Proposal, timeoutMsg string) (verdict Verdict, edge string, err error, ok bool) {
-	verdictCh := s.gate.Request(s.taskID, p.ID, cmdLabel, p.RiskLevel)
+	answer := s.gate.Request(s.taskID, p.ID, cmdLabel, p.RiskLevel)
+	var tool string
+	var args map[string]any
+	if kind == ApprovalCommand {
+		tool, args = s.pendingAct.Tool, s.pendingAct.Args
+	}
 	if terr := s.store.Transition(s.taskID, StatusAwaitingApproval, func(t *Task) {
-		t.PendingProposalID = p.ID
-		t.PendingCommand = cmdLabel
-		t.PendingRisk = p.RiskLevel
-		t.PendingApprovalKind = kind
-		t.SetPendingMCP("", nil)
-		if kind == "command" {
-			t.SetPendingMCP(s.pendingAct.Tool, s.pendingAct.Args)
-		}
+		t.ShowApproval(kind, cmdLabel, p, tool, args)
 	}); terr != nil {
+		s.gate.Clear(s.taskID)
 		return Verdict{}, "", terr, false
 	}
 
-	select {
-	case <-ctx.Done():
-		return Verdict{}, "", ctx.Err(), false
-
-	case <-time.After(s.cfg.ApprovalTimeout):
-		s.gate.Clear(s.taskID)
+	v, werr := s.gate.Wait(ctx, s.taskID, answer, s.cfg.ApprovalTimeout)
+	if errors.Is(werr, ErrApprovalTimeout) {
 		// Operator-facing pause message (plain text, not a protocol tag).
-		s.store.Move(s.taskID, StatusPaused, func(t *Task) {
-			t.Question = timeoutMsg
-			t.PendingProposalID, t.PendingCommand, t.PendingRisk = "", "", ""
-		})
+		s.store.Move(s.taskID, StatusPaused, func(t *Task) { t.Question = timeoutMsg })
 		s.pendingAct = Action{Question: timeoutMsg}
 		return Verdict{}, edgeGiveUp, nil, false
-
-	case v := <-verdictCh:
-		if terr := s.store.Transition(s.taskID, StatusRunning, func(t *Task) {
-			t.PendingProposalID, t.PendingCommand, t.PendingRisk = "", "", ""
-		}); terr != nil {
-			return Verdict{}, "", terr, false
-		}
-		return v, "", nil, true
 	}
+	if werr != nil {
+		return Verdict{}, "", werr, false
+	}
+	if terr := s.store.Transition(s.taskID, StatusRunning, nil); terr != nil {
+		return Verdict{}, "", terr, false
+	}
+	return v, "", nil, true
 }
 
 // approvalNode blocks on the operator gate selected by command approval policy.
@@ -107,7 +97,7 @@ func approvalNode(ctx context.Context, s *GraphState) (string, error) {
 		return "", ErrTaskNotFound
 	}
 
-	v, edge, err, gotVerdict := awaitGateVerdict(ctx, s, "command", p.Command, p, "Approval timed out for: "+p.Command)
+	v, edge, err, gotVerdict := awaitGateVerdict(ctx, s, ApprovalCommand, p.Command, p, UnansweredApproval(p.Command))
 	if !gotVerdict {
 		return edge, err
 	}

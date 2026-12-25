@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -24,37 +25,57 @@ type PendingApproval struct {
 }
 
 type pendingEntry struct {
-	info      PendingApproval
-	ch        chan Verdict
-	pendingAt time.Time
+	info PendingApproval
+	ch   chan Verdict
 }
 
-// Gate blocks the task loop on medium+ risk commands until the operator
+// What an approval is about (Task.PendingApprovalKind).
+const (
+	ApprovalCommand = "command"
+	ApprovalThreat  = "threat"
+)
+
+// UnansweredApproval is the question a task pauses with when nobody answered.
+func UnansweredApproval(command string) string { return "Approval timed out for: " + command }
+
+// DefaultApprovalTimeout is how long a task waits for the operator before it
+// pauses.
+const DefaultApprovalTimeout = 20 * time.Minute
+
+var (
+	// ErrApprovalTimeout ends a wait that nobody answered in time.
+	ErrApprovalTimeout = apperr.New(apperr.ApprovalUnanswered, "approval timed out")
+	// ErrApprovalWithdrawn ends a wait whose request was dropped or replaced.
+	ErrApprovalWithdrawn = apperr.New(apperr.ApprovalNotPending, "approval withdrawn")
+)
+
+// Gate blocks the task loop on commands that need approval until the operator
 // resolves them. One pending approval per task (the loop is sequential).
+//
+// A request leaves pending only together with its verdict or with its channel
+// closed, both under mu. So whoever waits for it always wakes up.
 type Gate struct {
 	mu      sync.Mutex
 	pending map[string]pendingEntry // keyed by taskID
 	version map[string]int          // monotonic version counter per taskID
-	ttl     time.Duration
 }
 
-// NewGate creates an empty approval gate and starts the TTL purge goroutine.
+// NewGate creates an empty approval gate.
 func NewGate() *Gate {
-	g := &Gate{
+	return &Gate{
 		pending: make(map[string]pendingEntry),
 		version: make(map[string]int),
-		ttl:     20 * time.Minute,
 	}
-	go g.purge()
-	return g
 }
 
-// Request registers a pending approval and returns the verdict channel.
-// A second Request for the same task replaces the first (stale loop safety).
+// Request registers a pending approval and returns the channel that Wait reads.
+// A second Request for the same task withdraws the first (stale loop safety).
 // Version is incremented on each Request so stale Resolve calls are rejected.
 func (g *Gate) Request(taskID, proposalID, command, riskLevel string) <-chan Verdict {
 	ch := make(chan Verdict, 1)
 	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.withdraw(taskID)
 	g.version[taskID]++
 	ver := g.version[taskID]
 	g.pending[taskID] = pendingEntry{
@@ -66,10 +87,8 @@ func (g *Gate) Request(taskID, proposalID, command, riskLevel string) <-chan Ver
 			Version:    ver,
 			CreatedAt:  time.Now().Unix(),
 		},
-		ch:        ch,
-		pendingAt: time.Now(),
+		ch: ch,
 	}
-	g.mu.Unlock()
 	return ch
 }
 
@@ -77,15 +96,50 @@ func (g *Gate) Request(taskID, proposalID, command, riskLevel string) <-chan Ver
 // Returns an error if the proposalID is stale (already replaced by a new Request).
 func (g *Gate) Resolve(taskID, proposalID string, approved bool, reason string) error {
 	g.mu.Lock()
+	defer g.mu.Unlock()
 	entry, ok := g.pending[taskID]
 	if !ok || entry.info.ProposalID != proposalID {
-		g.mu.Unlock()
 		return apperr.New(apperr.ApprovalNotPending, "no pending approval for task %s proposal %s", taskID, proposalID)
 	}
 	delete(g.pending, taskID)
-	g.mu.Unlock()
-	entry.ch <- Verdict{Approved: approved, Reason: reason}
+	entry.ch <- Verdict{Approved: approved, Reason: reason} // buffered: never blocks
 	return nil
+}
+
+// Wait blocks until the operator answers the request that verdict belongs to,
+// ctx ends, or timeout (0: DefaultApprovalTimeout) passes. A request that nobody
+// waits for any more is withdrawn: a late answer is refused, not lost.
+func (g *Gate) Wait(ctx context.Context, taskID string, verdict <-chan Verdict, timeout time.Duration) (Verdict, error) {
+	if timeout <= 0 {
+		timeout = DefaultApprovalTimeout
+	}
+	expired := time.NewTimer(timeout)
+	defer expired.Stop()
+
+	select {
+	case <-ctx.Done():
+		g.abandon(taskID, verdict)
+		return Verdict{}, ctx.Err()
+	case <-expired.C:
+		if g.abandon(taskID, verdict) {
+			return Verdict{}, ErrApprovalTimeout
+		}
+		v, answered := <-verdict // answered or withdrawn in the last moment
+		return decided(ctx, v, answered)
+	case v, answered := <-verdict:
+		return decided(ctx, v, answered)
+	}
+}
+
+// decided lets a stop win over an approval that arrived at the same time.
+func decided(ctx context.Context, v Verdict, answered bool) (Verdict, error) {
+	if err := ctx.Err(); err != nil {
+		return Verdict{}, err
+	}
+	if !answered {
+		return Verdict{}, ErrApprovalWithdrawn
+	}
+	return v, nil
 }
 
 // Pending returns the approval a task is currently blocked on, if any.
@@ -96,26 +150,33 @@ func (g *Gate) Pending(taskID string) (PendingApproval, bool) {
 	return entry.info, ok
 }
 
-// Clear drops a pending approval without a verdict (task stopped / timed out).
+// Clear drops a pending approval without a verdict (task stopped) and ends the
+// wait for it.
 func (g *Gate) Clear(taskID string) {
 	g.mu.Lock()
-	delete(g.pending, taskID)
-	g.mu.Unlock()
+	defer g.mu.Unlock()
+	g.withdraw(taskID)
 }
 
-// purge runs forever, evicting entries that have exceeded the TTL.
-// Evicted entries are silently dropped (the loop already handles timeout via select).
-func (g *Gate) purge() {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-	for range ticker.C {
-		now := time.Now()
-		g.mu.Lock()
-		for taskID, entry := range g.pending {
-			if now.Sub(entry.pendingAt) > g.ttl {
-				delete(g.pending, taskID)
-			}
-		}
-		g.mu.Unlock()
+// abandon withdraws the request that verdict belongs to. It reports false when
+// that request has already been answered, dropped or replaced.
+func (g *Gate) abandon(taskID string, verdict <-chan Verdict) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	entry, ok := g.pending[taskID]
+	if !ok || entry.ch != verdict {
+		return false
 	}
+	g.withdraw(taskID)
+	return true
+}
+
+// withdraw removes a request and closes its channel. The caller holds mu.
+func (g *Gate) withdraw(taskID string) {
+	entry, ok := g.pending[taskID]
+	if !ok {
+		return
+	}
+	delete(g.pending, taskID)
+	close(entry.ch)
 }
