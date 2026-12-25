@@ -25,6 +25,16 @@ func skipIfNoTmux(t *testing.T) {
 // test if the tool reported an error result.
 func resultText(t *testing.T, res *mcp.CallToolResult, err error) string {
 	t.Helper()
+	text := contentText(t, res, err)
+	if res.IsError {
+		t.Fatalf("tool reported error: %s", text)
+	}
+	return text
+}
+
+// contentText is resultText for a result that may report an error.
+func contentText(t *testing.T, res *mcp.CallToolResult, err error) string {
+	t.Helper()
 	if err != nil {
 		t.Fatalf("handler returned protocol error: %v", err)
 	}
@@ -34,9 +44,6 @@ func resultText(t *testing.T, res *mcp.CallToolResult, err error) string {
 	tc, ok := res.Content[0].(*mcp.TextContent)
 	if !ok {
 		t.Fatalf("expected text content, got %T", res.Content[0])
-	}
-	if res.IsError {
-		t.Fatalf("tool reported error: %s", tc.Text)
 	}
 	return tc.Text
 }

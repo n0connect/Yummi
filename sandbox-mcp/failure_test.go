@@ -23,7 +23,7 @@ func TestFailureCodesAreUnique(t *testing.T) {
 func TestFailResultNamesTheOrigin(t *testing.T) {
 	err := wrapFailure(codeToolFailed, newFailure(codeToolMissing, "nmap not found"), "scan")
 	result, _, callErr := failResult(err)
-	if text := resultText(t, result, callErr); !result.IsError || text != "scan: nmap not found (SB-RUN-002)" {
+	if text := contentText(t, result, callErr); !result.IsError || text != "scan: nmap not found (SB-RUN-002)" {
 		t.Fatalf("result = %q", text)
 	}
 	if codeOf(errors.New("foreign")) != codeUnclassified {
