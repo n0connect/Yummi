@@ -4,6 +4,7 @@ COPY orchestrator/go.mod orchestrator/go.sum ./
 COPY orchestrator/internal/apperr ./internal/apperr
 COPY orchestrator/internal/controlaccess ./internal/controlaccess
 COPY orchestrator/internal/logging ./internal/logging
+COPY orchestrator/internal/modeltext ./internal/modeltext
 COPY orchestrator/internal/dockerproxy ./internal/dockerproxy
 COPY orchestrator/cmd/docker-proxy ./cmd/docker-proxy
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/yummi-docker-proxy ./cmd/docker-proxy
