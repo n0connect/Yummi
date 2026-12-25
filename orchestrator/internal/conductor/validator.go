@@ -65,22 +65,9 @@ func (v *Validator) ValidateChatResponse(resp ChatResponse) ChatResponse {
 		}
 		p.Command = cmd
 
-		tool := firstToken(cmd)
-
-		risk := classifyRisk(cmd)
-		p.RiskLevel = maxRisk(p.RiskLevel, risk)
-
-		if destRisk, label := destructiveFloor(cmd); label != "" {
-			p.RiskLevel = maxRisk(p.RiskLevel, destRisk)
-			p.ForceApprovalReason = "destructive pattern detected: " + label
-			warnings = append(warnings, fmt.Sprintf("forced approval — %s: %s", p.ForceApprovalReason, tool))
-		}
-
-		p.RequiresApproval = requiresApproval(p.RiskLevel)
-
-		if IsHighSeverity(p.RiskLevel) {
-			warnings = append(warnings, fmt.Sprintf("%s-risk proposal requires explicit approval: %s", p.RiskLevel, tool))
-		}
+		var notes []string
+		p, notes = classify(p)
+		warnings = append(warnings, notes...)
 		validated = append(validated, p)
 	}
 
@@ -98,6 +85,37 @@ func (v *Validator) ValidateChatResponse(resp ChatResponse) ChatResponse {
 	}
 
 	return resp
+}
+
+// ValidateToolCall judges a call of a sandbox tool, which runs with inputs as they
+// are. Command only tells a person about that call, so nothing is taken out of it,
+// and a destructive input counts even when Command leaves it out.
+func (v *Validator) ValidateToolCall(p Proposal, inputs []string) Proposal {
+	p.Rationale = sanitizeVisibleModelText(p.Rationale)
+	p.Command = modeltext.Visible(p.Command)
+	p, _ = classify(p, inputs...)
+	return p
+}
+
+// classify gives the proposal the risk it has at least, and says what the operator
+// should be warned about. inputs are judged by the destructive floor only: they are
+// arguments and no command lines.
+func classify(p Proposal, inputs ...string) (Proposal, []string) {
+	var warnings []string
+	tool := firstToken(p.Command)
+	p.RiskLevel = maxRisk(p.RiskLevel, classifyRisk(p.Command))
+	for _, text := range append([]string{p.Command}, inputs...) {
+		if risk, label := destructiveFloor(text); label != "" {
+			p.RiskLevel = maxRisk(p.RiskLevel, risk)
+			p.ForceApprovalReason = "destructive pattern detected: " + label
+			warnings = append(warnings, fmt.Sprintf("forced approval — %s: %s", p.ForceApprovalReason, tool))
+		}
+	}
+	p.RequiresApproval = requiresApproval(p.RiskLevel)
+	if IsHighSeverity(p.RiskLevel) {
+		warnings = append(warnings, fmt.Sprintf("%s-risk proposal requires explicit approval: %s", p.RiskLevel, tool))
+	}
+	return p, warnings
 }
 
 // maxVisibleModelText bounds one field, in characters.

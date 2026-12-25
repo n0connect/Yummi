@@ -1,7 +1,11 @@
 package sandboxmcp
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -11,10 +15,12 @@ import (
 type ToolSpec struct {
 	TargetField string
 	Render      func(args map[string]any) string
+	// Rewritten names the fields that Render always shows, but in other words.
+	Rewritten []string
 }
 
 var catalog = map[string]ToolSpec{
-	"nmap_scan":         {TargetField: "target", Render: renderNmap},
+	"nmap_scan":         {TargetField: "target", Render: renderNmap, Rewritten: []string{"ports"}},
 	"whatweb_scan":      {TargetField: "url", Render: renderWhatweb},
 	"curl_probe":        {TargetField: "url", Render: renderCurl},
 	"gobuster_dir":      {TargetField: "url", Render: renderGobuster},
@@ -133,9 +139,63 @@ func NeedsTarget(tool string) bool {
 func RenderCommand(tool string, args map[string]any) string {
 	spec, ok := catalog[tool]
 	if !ok {
+		return renderUnknown(tool, args)
+	}
+	return withOmitted(spec.Render(args), args, spec.Rewritten)
+}
+
+// withOmitted adds every text argument that shown leaves out. The server accepts more
+// names than a renderer knows, and who approves the call has to read all of it.
+func withOmitted(shown string, args map[string]any, rewritten []string) string {
+	for _, name := range slices.Sorted(maps.Keys(args)) {
+		if slices.Contains(rewritten, name) {
+			continue
+		}
+		for _, text := range Strings(map[string]any{name: args[name]}) {
+			text = strings.TrimSpace(text)
+			quoted := strconv.Quote(text)
+			if text == "" || strings.Contains(shown, text) || strings.Contains(shown, quoted[1:len(quoted)-1]) {
+				continue
+			}
+			shown += " " + name + "=" + quoted
+		}
+	}
+	return shown
+}
+
+// renderUnknown shows a tool that the server has and this catalog does not: all of its
+// arguments, because nobody decided which of them matter.
+func renderUnknown(tool string, args map[string]any) string {
+	if len(args) == 0 {
 		return tool
 	}
-	return spec.Render(args)
+	data, err := json.Marshal(args)
+	if err != nil {
+		return fmt.Sprintf("%s %v", tool, args)
+	}
+	return tool + " " + string(data)
+}
+
+// Strings returns every text in the arguments of a call, however deep it lies.
+func Strings(args map[string]any) []string {
+	var out []string
+	var walk func(any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case string:
+			out = append(out, v)
+		case []any:
+			for _, item := range v {
+				walk(item)
+			}
+		case map[string]any:
+			for _, key := range slices.Sorted(maps.Keys(v)) {
+				walk(v[key])
+			}
+		}
+	}
+	walk(args)
+	return out
 }
 
 func renderNmap(a map[string]any) string {
@@ -725,9 +785,6 @@ func renderBrowserEval(a map[string]any) string {
 	}
 	if script == "" {
 		script, _ = a["code"].(string)
-	}
-	if len(script) > 60 {
-		script = script[:57] + "..."
 	}
 	return fmt.Sprintf("browser eval %q", script)
 }

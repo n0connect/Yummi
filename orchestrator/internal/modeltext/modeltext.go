@@ -5,7 +5,9 @@ package modeltext
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -28,6 +30,22 @@ func Clean(text string) string {
 	text = controlToken.ReplaceAllString(text, "")
 	text = actionTag.ReplaceAllString(text, "")
 	return strings.TrimSpace(text)
+}
+
+// Visible writes out every character that a screen would hide or act on, such as an
+// escape sequence or a change of the writing direction. What a person approves has to
+// look like what runs.
+func Visible(text string) string {
+	var b strings.Builder
+	for _, r := range text {
+		if r == '\n' || r == '\t' || unicode.IsPrint(r) {
+			b.WriteRune(r)
+			continue
+		}
+		quoted := strconv.QuoteRune(r)
+		b.WriteString(quoted[1 : len(quoted)-1])
+	}
+	return b.String()
 }
 
 // Truncate cuts text to limit characters and puts mark behind the cut. Text that

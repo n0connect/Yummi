@@ -13,6 +13,7 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
+	"github.com/n0connect/yummi/orchestrator/internal/sandboxmcp"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 )
 
@@ -106,6 +107,9 @@ func (p *pipeline) validate(call toolCall) (proposal conductor.Proposal, refusal
 	}
 	if p.validator == nil {
 		return proposal, ""
+	}
+	if call.mcpTool != "" {
+		return p.validator.ValidateToolCall(proposal, sandboxmcp.Strings(call.mcpArgs)), ""
 	}
 	checked := p.validator.ValidateChatResponse(conductor.ChatResponse{
 		Intent: "suggest_command", Proposals: []conductor.Proposal{proposal},
