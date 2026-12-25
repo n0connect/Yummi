@@ -228,7 +228,7 @@ fn exercise(v6: bool) {
         ("10.91.0.2", "10.92.0.2", "10.92.0.3", "32")
     };
     let mut cfg: GatewayConfig =
-        serde_yaml::from_str(include_str!("../config/default.yaml")).unwrap();
+        serde_saphyr::from_str(include_str!("../config/default.yaml")).unwrap();
     cfg.network.sandbox_ip = sandbox.into();
     cfg.network.ttl_normalize = Some(64);
     cfg.scope.allow.clear();
