@@ -106,14 +106,6 @@
   flex: 1;
 }
 
-.asm-scope {
-  font-size: 9px;
-  padding: 1px 4px;
-  border-radius: 2px;
-  background: rgba(48, 209, 88, 0.12);
-  color: #30d158;
-}
-
 .asm-children {
   display: flex;
   flex-direction: column;

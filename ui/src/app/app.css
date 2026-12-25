@@ -421,20 +421,6 @@ body::before {
 .left { display: flex; align-items: center; gap: var(--space-sm); min-width: max-content; flex: 0 0 auto; }
 .right { display: flex; align-items: center; gap: var(--space-md); flex-shrink: 1; min-width: 0; }
 
-.logo {
-  font-family: var(--font-sans);
-  font-weight: 700;
-  font-size: var(--text-lg);
-  letter-spacing: 0.14em;
-  color: var(--text-primary);
-  text-decoration: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex-shrink: 0;
-}
-
 /* status dots */
 .dot { width: 7px; height: 7px; border-radius: var(--radius-full); flex-shrink: 0; transition: all var(--transition-fast); }
 .dot-ok   { background: var(--green);  box-shadow: 0 0 8px var(--green-glow); }
@@ -526,21 +512,6 @@ body::before {
   overflow: hidden;
 }
 
-/* Grid-level wrappers are the cards */
-.panel-assistant,
-.panel-terminal,
-.panel-debug {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-panel);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  min-height: 0;
-  animation: panelRise 0.55s var(--transition-spring) backwards;
-}
-
 /* Inner <section className="panel"> fills its card transparently (no double chrome) */
 .panel {
   display: flex;
@@ -550,17 +521,6 @@ body::before {
   overflow: hidden;
   background: transparent;
 }
-
-.panel-assistant { animation-delay: 0.02s; }
-.panel-main {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-  min-height: 0;
-  overflow: hidden;
-}
-.panel-terminal { flex: 62; animation-delay: 0.08s; }
-.panel-debug    { flex: 38; animation-delay: 0.14s; }
 
 @keyframes panelRise {
   from { opacity: 0; transform: translateY(14px); }
@@ -953,45 +913,6 @@ body::before {
    TERMINAL
    ═══════════════════════════════════════════════════════════════════════════ */
 .terminal-body { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
-.terminal-output {
-  flex: 1; margin: 0; padding: var(--space-lg); overflow-y: auto;
-  white-space: pre-wrap; word-break: break-word;
-  background: var(--bg-base); font-family: var(--font-mono); font-size: 12px;
-  line-height: 1.65; color: rgba(210,228,222,0.92); min-height: 0;
-}
-
-/* ═══════════════════════════════════════════════════════════════════════════
-   MODULE CARDS / HEALTH
-   ═══════════════════════════════════════════════════════════════════════════ */
-.module-cards { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); padding: var(--space-md); }
-.module-card {
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: var(--space-lg);
-  transition: all var(--transition-normal);
-}
-.module-card:hover { border-color: var(--border-strong); transform: translateY(-2px); box-shadow: var(--shadow-md); }
-.module-card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-sm); gap: var(--space-sm); }
-.module-card-name { font-size: var(--text-xs); font-weight: 700; color: var(--text-primary); text-transform: uppercase; letter-spacing: var(--tracking-label); }
-.module-card-details { font-size: var(--text-xs); color: var(--text-tertiary); margin-bottom: var(--space-sm); min-height: 16px; }
-
-.metric-row { display: flex; align-items: center; justify-content: space-between; font-size: var(--text-xs); padding: 4px 0; }
-.metric-key { color: var(--text-muted); }
-.metric-value { color: var(--text-secondary); font-family: var(--font-mono); font-size: 11px; }
-
-/* Status badge */
-.status-badge {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 4px 10px; border-radius: var(--radius-full);
-  font-size: 10px; font-weight: 600; letter-spacing: var(--tracking-label);
-  text-transform: uppercase; border: 1px solid transparent;
-}
-.badge-healthy       { color: var(--green);  border-color: rgba(48,209,88,0.3);  background: var(--green-bg); }
-.badge-degraded      { color: var(--orange); border-color: rgba(255,159,10,0.3); background: var(--orange-bg); }
-.badge-down          { color: var(--red);    border-color: rgba(255,69,58,0.3);  background: var(--red-bg); }
-.badge-unknown       { color: var(--text-tertiary); border-color: var(--border); background: var(--bg-tertiary); }
-.badge-not_connected { color: var(--text-secondary); border-color: var(--border); background: transparent; }
 
 /* ═══════════════════════════════════════════════════════════════════════════
    DEBUG LOG
@@ -1020,7 +941,6 @@ body::before {
 .log-level-WARN  { color: var(--orange); }
 .log-level-ERROR { color: var(--red); }
 .log-msg { color: var(--text-secondary); word-break: break-all; }
-.log-src { color: var(--text-muted); font-size: 10px; }
 .log-empty { padding: var(--space-2xl) var(--space-lg); color: var(--text-muted); font-size: var(--text-xs); text-align: center; }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -1355,12 +1275,6 @@ body::before {
   text-align: center;
   animation: messageSlide 0.5s var(--transition-spring);
 }
-.chat-empty-mark {
-  margin-bottom: var(--space-lg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
 .chat-empty-eyebrow {
   color: var(--accent-hover); font-family: var(--font-mono); font-size: 10px;
   font-weight: 700; letter-spacing: 0.13em;
@@ -1535,10 +1449,8 @@ button:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
 }
 @media (max-width: 900px) {
   .grid { grid-template-columns: 1fr; grid-template-rows: minmax(320px, 1fr) 1fr; overflow-y: auto; }
-  .module-cards { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 600px) {
-  .module-cards { grid-template-columns: 1fr; }
   .status-bar { padding: 0 var(--space-md); height: 52px; }
   .proposal-card { flex-direction: column; align-items: stretch; gap: var(--space-md); }
   .proposal-actions { justify-content: flex-end; }
@@ -1653,31 +1565,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
   padding-left: var(--space-sm);
   padding-right: var(--space-sm);
 }
-
-/* ═══════════════════════════════════════════════════════════════════════════
-   UTILITY
-   ═══════════════════════════════════════════════════════════════════════════ */
-.context-list { list-style: none; padding: 0; margin: 0; }
-.context-list li { padding: var(--space-sm) 0; border-bottom: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: var(--text-xs); }
-.context-list li:last-child { border-bottom: none; }
-
-/* ═══════════════════════════════════════════════════════════════════════════
-   AGENT ACTIVITY CHIPS — legible inline signals (memory / skill / finding / handoff)
-   ═══════════════════════════════════════════════════════════════════════════ */
-.act { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 3px 0; min-width: 0; }
-.act-ico { font-size: 13px; flex: none; }
-.act-label { font-family: var(--font-mono, monospace); text-transform: uppercase; font-size: 10px; letter-spacing: 0.04em; opacity: 0.65; flex: none; }
-.act-text { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.act-memory_recalled .act-text,
-.act-memory_recalled .act-label { color: var(--cyan); opacity: 1; }
-.act-skill_applied .act-label { color: var(--accent); opacity: 1; }
-.act-finding .act-text,
-.act-finding .act-label { color: var(--orange); opacity: 1; }
-.act-handoff_started .act-text,
-.act-handoff_started .act-label,
-.act-handoff_completed .act-text,
-.act-handoff_completed .act-label { color: var(--cyan); opacity: 1; }
-.act-context_saved .act-label { color: var(--accent); opacity: 1; }
 
 /* ═══════════════════════════════════════════════════════════════════════════
    TRACE PAGE — agent observability

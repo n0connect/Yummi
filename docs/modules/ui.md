@@ -44,7 +44,7 @@ ui/src/
 |                   (apiURL/websocketURL - see below), i18n/ (strings.ts translation dictionary,
 |                   driven by YUMMI_LANG build time variable), lib/ (useTheme.ts light/dark
 |                   engine, operatorText.ts, activityPresentation.ts), reusable components
-|                   (YummiLogo, StatusBadge, ModuleCard, MetricRow, LogLine), assets
+|                   (YummiLogo, DropOverlay, LogLine), assets
 `-- test/           setup.ts - see "test environment shims" below (no mocks/ directory exists)
 ```
 

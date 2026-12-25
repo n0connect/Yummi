@@ -43,7 +43,7 @@ src/
     chat/ terminals/ trace/ terminal/ desktop/ logs/ gateway/ health/   route wrappers (/, /agent-terminals, /trace, /terminal, /desktop, …)
   shared/
     api/          fetchJSON wrapper, WebSocket helpers (runtime.ts, http.ts)
-    components/   Generic UI primitives (YummiLogo, StatusBadge, MetricRow, LogLine)
+    components/   Generic UI primitives (YummiLogo, DropOverlay, LogLine)
     i18n/         Build-time string translation table (strings.ts, driven by YUMMI_LANG)
     lib/          Sanitization, presentation helpers, and useTheme.ts (Light/Dark themes)
   test/setup.ts   jsdom stubs for scrollIntoView and ResizeObserver

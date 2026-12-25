@@ -53,15 +53,6 @@
   border-left-color: var(--accent);
 }
 
-.tt-loading {
-  padding: var(--space-lg);
-  color: var(--text-tertiary);
-  font-size: var(--text-xs);
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
 .tt-task-tree { margin: 0 var(--space-lg) var(--space-md); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; }
 .tt-task-tree-head { display: flex; justify-content: space-between; padding: 7px var(--space-md); background: var(--wash-faint); color: var(--text-muted); font: 10px var(--font-mono); letter-spacing: .06em; }
 .tt-task-tree ol { list-style: none; margin: 0; padding: var(--space-xs) 0; }
@@ -620,13 +611,6 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
-.tt-btn-primary {
-  background: var(--accent);
-  color: #fff;
-}
-.tt-btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
 .tt-btn-approve {
   background: var(--green);
   color: #fff;
@@ -691,11 +675,6 @@
   color: var(--text-secondary);
 }
 
-.tt-spinner {
-  animation: pulse 1s ease-in-out infinite;
-  color: var(--accent);
-}
-
 /* ─── Task Summary Message (Terminal Completion Card) ─────────────────────── */
 .msg-task-summary {
   width: 100%;
@@ -715,8 +694,7 @@
   flex-direction: column;
 }
 
-.msg-task-summary.status-failed,
-.msg-task-summary.status-interrupted {
+.msg-task-summary.status-failed {
   border-left-color: var(--red);
 }
 
