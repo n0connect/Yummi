@@ -112,7 +112,7 @@ func Load() *Config {
 		OllamaURL:            os.Getenv("YUMMI_OLLAMA_URL"), // empty = disabled
 		OllamaModel:          envOr("YUMMI_OLLAMA_MODEL", "gpt-oss:20b"),
 		OllamaTier:           strings.TrimSpace(os.Getenv("YUMMI_OLLAMA_TIER")),
-		OllamaNumCtx:         parseIntOr(os.Getenv("YUMMI_OLLAMA_NUM_CTX"), 0),
+		OllamaNumCtx:         parseInt(os.Getenv("YUMMI_OLLAMA_NUM_CTX")),
 		OllamaThinking:       parseOptionalBool(os.Getenv("YUMMI_OLLAMA_THINKING")),
 		OllamaFallbackModel:  strings.TrimSpace(os.Getenv("YUMMI_OLLAMA_FALLBACK_MODEL")),
 		OllamaEmbedModel:     envOr("YUMMI_OLLAMA_EMBED_MODEL", "nomic-embed-text"),
@@ -120,11 +120,11 @@ func Load() *Config {
 		EinoModelName:        strings.TrimSpace(os.Getenv("YUMMI_EINO_MODEL_NAME")),
 		EinoModelAPIKey:      strings.TrimSpace(os.Getenv("YUMMI_EINO_MODEL_API_KEY")),
 		EinoProvider:         strings.ToLower(strings.TrimSpace(os.Getenv("YUMMI_EINO_PROVIDER"))),
-		EinoModelNumCtx:      parseIntOr(os.Getenv("YUMMI_EINO_MODEL_NUM_CTX"), 0),
-		EinoModelMaxTokens:   parseIntOr(os.Getenv("YUMMI_EINO_MODEL_MAX_TOKENS"), 0),
+		EinoModelNumCtx:      parseInt(os.Getenv("YUMMI_EINO_MODEL_NUM_CTX")),
+		EinoModelMaxTokens:   parseInt(os.Getenv("YUMMI_EINO_MODEL_MAX_TOKENS")),
 		TLSDir:               envOr("YUMMI_TLS_DIR", filepath.Join(home, "tls")),
 		GatewayTLS:           parseBool(os.Getenv("YUMMI_GATEWAY_TLS")),
-		DataRetentionDays:    parseIntOr(os.Getenv("YUMMI_DATA_RETENTION_DAYS"), 0),
+		DataRetentionDays:    parseInt(os.Getenv("YUMMI_DATA_RETENTION_DAYS")),
 	}
 
 	// A directly configured model is the most specific choice. Otherwise an
@@ -211,15 +211,11 @@ func parseBool(v string) bool {
 	}
 }
 
-// parseIntOr parses v as an int; an empty or invalid value returns fallback.
-func parseIntOr(v string, fallback int) int {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return fallback
-	}
-	n, err := strconv.Atoi(v)
+// parseInt is parseDuration for whole numbers: empty or invalid returns 0.
+func parseInt(v string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
 	if err != nil {
-		return fallback
+		return 0
 	}
 	return n
 }

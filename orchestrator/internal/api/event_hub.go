@@ -71,7 +71,7 @@ func eventMatchesSession(evt EventEnvelope, sessionID string) bool {
 	return sessionID == "" || evt.SessionID == "" || evt.SessionID == sessionID
 }
 
-func (h *EventHub) publish(eventType, eventName string, timestamp int64, sessionID, turnID string, data any, replayable bool) EventEnvelope {
+func (h *EventHub) publish(eventType, eventName string, timestamp int64, sessionID, turnID string, data any, replayable bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.sequence++
@@ -100,7 +100,6 @@ func (h *EventHub) publish(eventType, eventName string, timestamp int64, session
 			delete(h.subs, id)
 		}
 	}
-	return evt
 }
 
 // subscribe captures replay and registers the live sink under one lock, so no

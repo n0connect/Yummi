@@ -1176,14 +1176,14 @@ func buildRetryAfterErrorMessage(goal string, trace *runTrace) string {
 // call — the ChatModelAgent plans and acts in one native tool-calling loop
 // once Run() starts. StatusPlanning → StatusPlanned is a valid transition
 // (see agent.validNext), so the task is immediately startable.
-func (r *EinoRunner) CreateAndPlan(ctx context.Context, sessionID, goal string) (agent.Task, error) {
-	return r.createAndPlan(ctx, sessionID, goal, "")
+func (r *EinoRunner) CreateAndPlan(_ context.Context, sessionID, goal string) (agent.Task, error) {
+	return r.createAndPlan(sessionID, goal, "")
 }
 
 // createAndPlan is the shared implementation behind CreateAndPlan (top-level
 // task, parentTaskID "") and RunSubtask (sub-agent task, parentTaskID set) —
 // the same split graph's Runner.CreateAndPlan/createAndPlan use.
-func (r *EinoRunner) createAndPlan(ctx context.Context, sessionID, goal, parentTaskID string) (agent.Task, error) {
+func (r *EinoRunner) createAndPlan(sessionID, goal, parentTaskID string) (agent.Task, error) {
 	task, err := r.store.CreateSubtask(sessionID, goal, r.cfg.StepBudget, parentTaskID)
 	if err != nil {
 		return agent.Task{}, err
@@ -1214,7 +1214,7 @@ func (r *EinoRunner) createAndPlan(ctx context.Context, sessionID, goal, parentT
 // is built with an empty cfg.SubAgents, so its own handoff tool is never
 // registered (see the len(r.cfg.SubAgents) > 0 guard in Run below).
 func (r *EinoRunner) RunSubtask(ctx context.Context, sessionID, goal, parentTaskID string, created func(string)) (agent.SubResult, error) {
-	task, err := r.createAndPlan(ctx, sessionID, goal, parentTaskID)
+	task, err := r.createAndPlan(sessionID, goal, parentTaskID)
 	if err != nil {
 		return agent.SubResult{}, err
 	}

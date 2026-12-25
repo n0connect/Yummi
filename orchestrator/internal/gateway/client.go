@@ -442,7 +442,6 @@ func (c *Client) roundTrip(req Request) (resp *Response, dispatched bool, err er
 
 	// From this point on the request is considered dispatched: bytes may
 	// already be in flight even if a Write call below returns an error.
-	dispatched = true
 	if err := writeAll(conn, lenBuf); err != nil {
 		return nil, true, apperr.Wrap(apperr.GatewayUnavailable, err, "write length")
 	}

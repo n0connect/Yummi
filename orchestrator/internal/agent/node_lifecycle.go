@@ -143,7 +143,7 @@ func summarizeNode(ctx context.Context, s *GraphState) (string, error) {
 	// drop the early recon entirely. (hermes trajectory_compressor strategy.)
 	joined := summarizeInput(s.memCtx.Observations, 8000)
 
-	inputToSummarize := ""
+	var inputToSummarize string
 	if s.memCtx.Summary != "" {
 		inputToSummarize = "PREVIOUS SUMMARY:\n" + s.memCtx.Summary + "\n\nNEW OBSERVATIONS:\n" + joined
 	} else {

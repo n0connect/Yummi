@@ -99,7 +99,7 @@ func generateHackerOne(d ReportData) string {
 			}
 
 			sb.WriteString("#### Remediation Recommendation\n")
-			sb.WriteString(recommendMitigation(f.Title, f.Severity) + "\n\n")
+			sb.WriteString(recommendMitigation(f.Title) + "\n\n")
 			sb.WriteString("---\n\n")
 		}
 	}
@@ -285,7 +285,7 @@ func estimateCVSSAndCWE(severity, title string) (string, string) {
 	}
 }
 
-func recommendMitigation(title, severity string) string {
+func recommendMitigation(title string) string {
 	lower := strings.ToLower(title)
 	if strings.Contains(lower, "sqli") || strings.Contains(lower, "sql") {
 		return "Use parameterized prepared statements and ORM abstractions. Avoid direct string concatenation in queries."

@@ -133,13 +133,9 @@ func combinedOutput(result *sandbox.Result) string {
 	return out.String()
 }
 
-// handleExecError classifies a scoped-exec error for the caller: an egress
-// approval hold is returned as-is (recEgressErr, true) so ProcessFunc/
-// processMCP can hand it straight to the execution store; anything else is
-// recorded as a failed tactic and reduced to (output, error) in the same
-// shape ProcessFunc must return. Shared tail for both exec paths' error
-// branches, which previously duplicated this classification identically.
-func handleExecError(ctx context.Context, ks *knowledge.Store, command string, result *sandbox.Result, err error) (output string, outErr error) {
+// execFailure turns the error of a command or tool call into what ProcessFunc
+// returns. An egress hold is passed on as it is: the execution store acts on it.
+func execFailure(result *sandbox.Result, err error) (output string, outErr error) {
 	var egressErr execution.EgressApprovalRequiredError
 	if errors.As(err, &egressErr) {
 		return "", egressErr
@@ -181,7 +177,7 @@ func (e *Executor) ProcessFunc() execution.ProcessFunc {
 			// Egress Ask mode: the gateway wants operator approval before the
 			// target may be reached. Hold the execution (fail-closed, no
 			// traffic) instead of failing it — ResolveEgress resumes or ends it.
-			return handleExecError(ctx, e.knowledge, rec.Command, result, err)
+			return execFailure(result, err)
 		}
 
 		out := combinedOutput(result)
@@ -233,12 +229,12 @@ func (e *Executor) processMCP(ctx context.Context, rec execution.Record) (string
 	// tool keeps the exact same scope-check-then-exec path as before.
 	if sandboxmcp.NeedsTarget(rec.MCPTool) {
 		if err := e.checkToolScope(ctx, rec, args); err != nil {
-			return handleExecError(ctx, e.knowledge, rec.Command, nil, err)
+			return execFailure(nil, err)
 		}
 	}
 	result, err := execFn(ctx)
 	if err != nil {
-		return handleExecError(ctx, e.knowledge, rec.Command, result, err)
+		return execFailure(result, err)
 	}
 
 	out := combinedOutput(result)
