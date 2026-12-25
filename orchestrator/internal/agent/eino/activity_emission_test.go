@@ -3,13 +3,13 @@ package eino
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"strings"
 	"testing"
 
 	_ "github.com/mattn/go-sqlite3" // driver used across orchestrator (session/execution)
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 // activityTestStore opens a real in-memory SQLite-backed Store — ListActivity
@@ -36,10 +36,11 @@ func activityTestStore(t *testing.T) *agent.Store {
 // operator's AGENT tab (backed by agent_activity, not executions) showed
 // nothing but the task's opening line for the run's entire duration. The
 // graph backend has always emitted ActCommand/ActCommandDone per step
-// (node_tool.go/graph.go); runToolPipeline — shared by every pentest tool,
+// (node_tool.go/graph.go); the pipeline — shared by every pentest tool,
 // run_command, and the terminal-session verbs — never did.
 
-func TestRunToolPipeline_EmitsActCommandAndActCommandDoneOnSuccess(t *testing.T) {
+// The operator's live view shows a command when it starts and when it is done.
+func TestPipeline_EmitsActCommandAndActCommandDoneOnSuccess(t *testing.T) {
 	store := activityTestStore(t)
 	task, err := store.CreateSubtask("sess-activity", "scan it", 5, "")
 	if err != nil {
@@ -47,9 +48,10 @@ func TestRunToolPipeline_EmitsActCommandAndActCommandDoneOnSuccess(t *testing.T)
 	}
 
 	mcpExec := &fakeMCPExecer{result: agent.ToolResult{Content: "Nmap done: 1 host up"}}
-	pt := newPentestTool(nmapScanSpec, pentestToolDeps{
-		taskID: task.ID, sessionID: "sess-activity", store: store, mcpExec: mcpExec,
-		gate: agent.NewGate(), validator: nil,
+	pt := newPentestTool(nmapScanSpec, &pipeline{
+		taskRef: taskRef{store: store, sessionID: "sess-activity", taskID: task.ID},
+		mcpExec: mcpExec,
+		gate:    agent.NewGate(), validator: nil,
 		approvalMode: func() agent.ApprovalMode { return agent.ModeAuto },
 	})
 
@@ -87,11 +89,8 @@ func TestRunToolPipeline_EmitsActCommandAndActCommandDoneOnSuccess(t *testing.T)
 	}
 }
 
-// A blocked command (out-of-scope target, mirroring the graph backend's own
-// COMMAND_BLOCKED path) must still announce intent via ActCommand — the
-// operator should see "the agent tried this" — but must NOT get a false
-// ActCommandDone, since nothing actually completed.
-func TestRunToolPipeline_BlockedCommand_NoActCommandDone(t *testing.T) {
+// A blocked command never ran, so the live view must not show it as done.
+func TestPipeline_BlockedCommand_NoActCommandDone(t *testing.T) {
 	store := activityTestStore(t)
 	task, err := store.CreateSubtask("sess-blocked", "scan it", 5, "")
 	if err != nil {
@@ -105,9 +104,10 @@ func TestRunToolPipeline_BlockedCommand_NoActCommandDone(t *testing.T) {
 	mcpExec := &fakeMCPExecer{result: agent.ToolResult{
 		IsError: true, Content: "GATEWAY_BLOCKED: target 10.0.0.5 is out of scope",
 	}}
-	pt := newPentestTool(nmapScanSpec, pentestToolDeps{
-		taskID: task.ID, sessionID: "sess-blocked", store: store, mcpExec: mcpExec,
-		gate: agent.NewGate(), validator: nil,
+	pt := newPentestTool(nmapScanSpec, &pipeline{
+		taskRef: taskRef{store: store, sessionID: "sess-blocked", taskID: task.ID},
+		mcpExec: mcpExec,
+		gate:    agent.NewGate(), validator: nil,
 		approvalMode: func() agent.ApprovalMode { return agent.ModeAuto },
 	})
 
@@ -153,13 +153,13 @@ func TestUnknownToolHandler_NamesRecoveryPath(t *testing.T) {
 	}
 }
 
-// TestRunToolPipeline_ExecTimeout_RecoversInsteadOfAbortingTask covers a real
+// TestPipeline_ExecTimeout_RecoversInsteadOfAbortingTask covers a real
 // live-testing incident: DeepSeek chose `nmap -sU -p 1-1000` (a UDP sweep,
 // inherently slow) against the lab target; it hit the sandbox's hard exec
 // timeout (internal/agent/exec.go's hardCap) 8m51s in, and that timeout's Go
 // error propagated all the way up through Eino's ToolsNode as a fatal
 // NodeRunError, aborting the entire task over one overly-broad scan choice.
-func TestRunToolPipeline_ExecTimeout_RecoversInsteadOfAbortingTask(t *testing.T) {
+func TestPipeline_ExecTimeout_RecoversInsteadOfAbortingTask(t *testing.T) {
 	store, err := agent.NewStore(nil)
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
@@ -169,10 +169,11 @@ func TestRunToolPipeline_ExecTimeout_RecoversInsteadOfAbortingTask(t *testing.T)
 		t.Fatalf("CreateSubtask: %v", err)
 	}
 
-	mcpExec := &fakeMCPExecer{err: fmt.Errorf("wait timeout: mcp tool nmap_scan did not finish within 10m0s")}
-	pt := newPentestTool(nmapScanSpec, pentestToolDeps{
-		taskID: task.ID, sessionID: "sess-1", store: store, mcpExec: mcpExec,
-		gate: agent.NewGate(), validator: nil,
+	mcpExec := &fakeMCPExecer{err: apperr.New(apperr.ExecutionWaitTimeout, "wait timeout: mcp tool nmap_scan did not finish within 10m0s")}
+	pt := newPentestTool(nmapScanSpec, &pipeline{
+		taskRef: taskRef{store: store, sessionID: "sess-1", taskID: task.ID},
+		mcpExec: mcpExec,
+		gate:    agent.NewGate(), validator: nil,
 		approvalMode: func() agent.ApprovalMode { return agent.ModeAuto },
 	})
 

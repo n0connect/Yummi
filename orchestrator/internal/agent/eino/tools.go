@@ -5,102 +5,31 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
-	"github.com/n0connect/yummi/orchestrator/internal/conductor"
-	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
+	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
 )
 
-// ── run_command ──────────────────────────────────────────────────────────
-
-// runCommandDeps is everything the run_command tool needs from its owning
-// EinoRunner — passed in explicitly (no package-level state) so each task's
-// tool instance is independently testable.
-type runCommandDeps struct {
-	taskID       string
-	sessionID    string
-	store        *agent.Store
-	exec         agent.Execer
-	gate         *agent.Gate
-	validator    *conductor.Validator
-	approvalMode func() agent.ApprovalMode
-	// approvalTimeout is how long to wait for the operator (0: the default).
-	approvalTimeout time.Duration
-	// trace collects this task's tool outcomes for the optional SkillCurator
-	// hook; nil disables collection (e.g. in tests that don't need it).
-	trace *runTrace
-	// loop is the task-shared stuck/duplicate/thrash detector (loop_guard.go)
-	// — nil disables the check (tests that don't need it).
-	loop *loopGuard
-}
-
-type runCommandArgs struct {
-	Command   string `json:"command"`
-	Rationale string `json:"rationale"`
-	RiskLevel string `json:"risk_level"`
-}
-
-var runCommandInfo = &schema.ToolInfo{
-	Name: "run_command",
-	Desc: "Run a shell command in the audited sandbox and return its output. Use this for a one-shot command " +
-		"whose whole answer comes back in this call. If the work must keep state across calls (a working " +
-		"directory, a background job), a listener or server that keeps running, an interactive prompt you must " +
-		"answer, or any shell you obtained on a target, use a persistent terminal instead: term_open, then term_run / term_wait / term_keys / term_read.",
-	ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
-		"command":    {Type: "string", Desc: "The exact shell command to run", Required: true},
-		"rationale":  {Type: "string", Desc: "One sentence: why this command, right now", Required: true},
-		"risk_level": {Type: "string", Desc: "Your own risk assessment: low, medium, high, or critical", Required: true},
-	}),
-}
-
-type runCommandTool struct {
-	deps runCommandDeps
-}
-
-func newRunCommandTool(deps runCommandDeps) *runCommandTool {
-	return &runCommandTool{deps: deps}
-}
-
-func (rc *runCommandTool) Info(_ context.Context) (*schema.ToolInfo, error) {
-	return runCommandInfo, nil
-}
-
-func (rc *runCommandTool) InvokableRun(ctx context.Context, argumentsInJSON string, _ ...tool.Option) (result string, err error) {
-	var args runCommandArgs
-	if uerr := json.Unmarshal([]byte(argumentsInJSON), &args); uerr != nil {
-		return fmt.Sprintf("invalid tool call arguments: %v", uerr), nil
+// decodeArgs reads the arguments of a tool call into args. It returns what the model
+// is told when they are no valid JSON; a mistake there costs one turn, not the task.
+func decodeArgs(argumentsInJSON string, args any) (problem string) {
+	if err := json.Unmarshal([]byte(argumentsInJSON), args); err != nil {
+		return fmt.Sprintf("invalid tool call arguments: %v", err)
 	}
-	if strings.TrimSpace(args.Command) == "" {
-		return "command cannot be empty", nil
-	}
-	if rc.deps.trace != nil {
-		defer func() { rc.deps.trace.record(args.Command, result) }()
-	}
-
-	return runToolPipeline(ctx, toolPipelineDeps{
-		store: rc.deps.store, gate: rc.deps.gate, validator: rc.deps.validator,
-		taskID: rc.deps.taskID, approvalMode: rc.deps.approvalMode, loop: rc.deps.loop,
-		approvalTimeout: rc.deps.approvalTimeout,
-	}, args.Command, args.Rationale, args.RiskLevel, "eino run_command: exec",
-		func(ctx context.Context, command string) (agent.ToolResult, error) {
-			return rc.deps.exec.Run(execution.ContextWithRationale(ctx, args.Rationale), rc.deps.sessionID, command)
-		})
+	return ""
 }
 
 // ── remember ─────────────────────────────────────────────────────────────
 
 type rememberDeps struct {
-	taskID    string
-	sessionID string
+	taskRef
 	knowledge *knowledge.Store
-	origin    string // "agent" (top-level Eino runner never runs as a sub-agent in this plan)
-	store     *agent.Store
+	origin    string // who writes: "agent", or "subagent" for a specialist
 }
 
 type rememberArgs struct {
@@ -122,31 +51,27 @@ type rememberTool struct{ deps rememberDeps }
 
 func newRememberTool(deps rememberDeps) *rememberTool { return &rememberTool{deps: deps} }
 
-func (rt *rememberTool) Info(_ context.Context) (*schema.ToolInfo, error) { return rememberInfo, nil }
+func (rt *rememberTool) Info(context.Context) (*schema.ToolInfo, error) { return rememberInfo, nil }
 
 func (rt *rememberTool) InvokableRun(ctx context.Context, argumentsInJSON string, _ ...tool.Option) (string, error) {
 	var args rememberArgs
-	if err := json.Unmarshal([]byte(argumentsInJSON), &args); err != nil {
-		return fmt.Sprintf("invalid tool call arguments: %v", err), nil
+	if problem := decodeArgs(argumentsInJSON, &args); problem != "" {
+		return problem, nil
 	}
-	// The note policy (threat scan, provenance, capacity, forgetting) is shared
-	// with the graph engine's REMEMBER node; see agent.ApplyNote.
 	out := agent.ApplyNote(ctx, rt.deps.knowledge, rt.deps.sessionID, rt.deps.origin, args.Key, args.Value)
-	if out.Blocked && rt.deps.store != nil {
-		rt.deps.store.RecordActivity(agent.ActivityEvent{
-			SessionID: rt.deps.sessionID, TaskID: rt.deps.taskID, Kind: agent.ActContextRejected, Summary: out.Message,
-		})
+	switch {
+	case out.Blocked:
+		rt.deps.emit(agent.ActContextRejected, out.Message, "")
+	case out.OK && rt.deps.knowledge != nil && strings.TrimSpace(args.Value) != "":
+		rt.deps.emit(agent.ActContext, args.Key, "")
 	}
 	return out.Message, nil
 }
 
-// ── ask_operator, finish, update_plan ───────────────────────────────────
-// Pure signals, no side effects of their own. EinoRunner's event loop
-// (runner.go) detects these by tool NAME after Eino dispatches them and
-// ends the Run() loop accordingly — they return a fixed acknowledgement
-// string only so the ReAct loop has a well-formed tool result to continue
-// from if the model calls them mid-stream in a way the loop driver doesn't
-// immediately catch.
+// ── ask_operator and finish ─────────────────────────────────────────────
+//
+// Both end the run: the framework returns directly after them. They only capture
+// what they were called with, and the loop acts on it (run.go).
 
 type askOperatorArgs struct {
 	Question string `json:"question"`
@@ -160,94 +85,84 @@ var askOperatorInfo = &schema.ToolInfo{
 	}),
 }
 
-type askOperatorTool struct{ capture *askCapture }
+type askOperatorTool struct{ question *capture[string] }
 
-func newAskOperatorTool(capture *askCapture) *askOperatorTool {
-	return &askOperatorTool{capture: capture}
+func newAskOperatorTool(question *capture[string]) *askOperatorTool {
+	return &askOperatorTool{question: question}
 }
-func (askOperatorTool) Info(_ context.Context) (*schema.ToolInfo, error) { return askOperatorInfo, nil }
+func (askOperatorTool) Info(context.Context) (*schema.ToolInfo, error) { return askOperatorInfo, nil }
 func (at askOperatorTool) InvokableRun(_ context.Context, argumentsInJSON string, _ ...tool.Option) (string, error) {
 	var args askOperatorArgs
-	if err := json.Unmarshal([]byte(argumentsInJSON), &args); err != nil || strings.TrimSpace(args.Question) == "" {
+	if decodeArgs(argumentsInJSON, &args) != "" || strings.TrimSpace(args.Question) == "" {
 		return "ask_operator needs a non-empty question", nil
 	}
-	if at.capture != nil {
-		at.capture.set(args.Question)
-	}
+	at.question.set(args.Question)
 	return "waiting for operator input", nil
 }
 
-type finishArgs struct {
+// report is what a finished run says about its task.
+type report struct {
 	Summary  string        `json:"summary"`
 	Findings looseFindings `json:"findings,omitempty"`
 }
 
-// looseFindings accepts either the schema's declared shape (a plain array of
-// strings) or an array of richer objects. Live-observed: gpt-oss sometimes
-// answers findings as structured objects (e.g. {"section":"...",
-// "details":[...]}) despite the tool schema declaring findings as
-// array-of-string — a MORE detailed answer than asked for, not a malformed
-// one, and hard-failing the whole finish call over it (the previous
-// behavior: json.Unmarshal into []string errors on the first non-string
-// element) threw away a real, correctly-reasoned result. Falls back to the
-// raw JSON text for any element that isn't a plain string, so richer
-// structure is preserved as readable text instead of being lost.
-type looseFindings []string
+// looseFindings accepts what models really send for the list of findings: the
+// declared objects, plain sentences, or objects of another shape. gpt-oss answers
+// with its own structure now and then, which is more than was asked for and no
+// mistake. What fits no claim is kept as text, so that nothing gets lost.
+type looseFindings []agent.FindingClaim
 
 func (f *looseFindings) UnmarshalJSON(data []byte) error {
-	var strs []string
-	if err := json.Unmarshal(data, &strs); err == nil {
-		*f = strs
-		return nil
-	}
-	var raw []json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
+	var items []json.RawMessage
+	if err := json.Unmarshal(data, &items); err != nil {
 		return err
 	}
-	out := make([]string, 0, len(raw))
-	for _, r := range raw {
-		var s string
-		if err := json.Unmarshal(r, &s); err == nil {
-			out = append(out, s)
-			continue
+	*f = make(looseFindings, 0, len(items))
+	for _, item := range items {
+		var claim agent.FindingClaim
+		if json.Unmarshal(item, &claim.Title) != nil {
+			if json.Unmarshal(item, &claim) != nil || (claim.Title == "" && claim.Description == "") {
+				claim = agent.FindingClaim{Title: strings.TrimSpace(string(item))}
+			}
 		}
-		out = append(out, strings.TrimSpace(string(r)))
+		*f = append(*f, claim)
 	}
-	*f = out
 	return nil
 }
 
 var finishInfo = &schema.ToolInfo{
 	Name: "finish",
-	Desc: "Declare the goal achieved. Re-scan tool output above for concrete, specific facts (exact ports/versions/paths) before writing findings — vague summaries are not findings.",
+	Desc: "Declare the goal achieved. Re-scan tool output above for concrete, specific facts (exact ports/versions/paths) before writing findings — vague summaries are not findings. " +
+		"The server checks the evidence of every finding against the real tool output of this task: quote it word for word, because a finding without a matching quote is shown as an unconfirmed claim.",
 	ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
-		"summary":  {Type: "string", Desc: "Concise report of what was accomplished and found", Required: true},
-		"findings": {Type: "array", ElemInfo: &schema.ParameterInfo{Type: "string"}, Desc: "Specific, factual discoveries", Required: false},
+		"summary": {Type: "string", Desc: "Concise report of what was accomplished and found", Required: true},
+		"findings": {Type: "array", Desc: "Specific, factual discoveries", ElemInfo: &schema.ParameterInfo{
+			Type: "object", SubParams: map[string]*schema.ParameterInfo{
+				"title":       {Type: "string", Desc: "The fact in one line, with its port, version or path", Required: true},
+				"severity":    {Type: "string", Desc: "info, low, medium, high, or critical"},
+				"description": {Type: "string", Desc: "What it means for the target"},
+				"evidence":    {Type: "string", Desc: "The line of tool output that proves it, copied word for word"},
+			},
+		}},
 	}),
 }
 
-type finishTool struct{ capture *finishCapture }
+type finishTool struct{ report *capture[report] }
 
-func newFinishTool(capture *finishCapture) *finishTool              { return &finishTool{capture: capture} }
-func (finishTool) Info(_ context.Context) (*schema.ToolInfo, error) { return finishInfo, nil }
+func newFinishTool(r *capture[report]) *finishTool                { return &finishTool{report: r} }
+func (finishTool) Info(context.Context) (*schema.ToolInfo, error) { return finishInfo, nil }
 func (ft finishTool) InvokableRun(_ context.Context, argumentsInJSON string, _ ...tool.Option) (string, error) {
-	var args finishArgs
+	var args report
 	if err := json.Unmarshal([]byte(argumentsInJSON), &args); err != nil {
-		// A real error here (not a disguised "success" string) — finish is
-		// ReturnDirectly, so a swallowed parse failure previously became the
-		// task's own user-facing Summary verbatim ("invalid tool call
-		// arguments: json: cannot unmarshal..."), live-observed marking a
-		// task StatusCompleted with a raw Go error as its deliverable. An
-		// actual error lets Run()'s existing runErr handling take over
-		// instead — failing the task honestly with this as LastError, which
-		// an operator can act on, rather than a fabricated-looking success.
+		// An error and not an answer: the run ends here, so an answer would become
+		// the summary of a task that is then marked as completed.
 		return "", apperr.Wrap(apperr.AgentReplyInvalid, err, "invalid finish tool call arguments")
 	}
-	if ft.capture != nil {
-		ft.capture.set(args.Summary, []string(args.Findings))
-	}
+	ft.report.set(args)
 	return "task finished", nil
 }
+
+// ── update_plan ─────────────────────────────────────────────────────────
 
 type updatePlanArgs struct {
 	Steps  []agent.PlanStep `json:"steps"`
@@ -271,10 +186,10 @@ type updatePlanTool struct {
 func newUpdatePlanTool(store *agent.Store, taskID string) *updatePlanTool {
 	return &updatePlanTool{store: store, taskID: taskID}
 }
-func (updatePlanTool) Info(_ context.Context) (*schema.ToolInfo, error) { return updatePlanInfo, nil }
+func (updatePlanTool) Info(context.Context) (*schema.ToolInfo, error) { return updatePlanInfo, nil }
 func (u *updatePlanTool) InvokableRun(_ context.Context, argumentsInJSON string, _ ...tool.Option) (string, error) {
 	var args updatePlanArgs
-	if err := json.Unmarshal([]byte(argumentsInJSON), &args); err != nil || len(args.Steps) == 0 {
+	if decodeArgs(argumentsInJSON, &args) != "" || len(args.Steps) == 0 {
 		return "update_plan needs a non-empty steps array", nil
 	}
 	if err := u.store.ReplaceModelPlan(u.taskID, args.Steps); err != nil {
@@ -285,12 +200,9 @@ func (u *updatePlanTool) InvokableRun(_ context.Context, argumentsInJSON string,
 
 // ── report_progress ─────────────────────────────────────────────────────
 //
-// The model's own, optional, non-terminal progress note for the operator. It
-// is the model's judgment about when the operator should know where things
-// stand (a significant finding, a changed approach, a dead end, or a
-// question). Unlike ask_operator it does NOT pause the task: the note lands
-// in the live activity feed and the loop keeps going. Operator replies
-// arrive through the normal chat steering path (PendingGuidance).
+// The model's own progress note for the operator. When to write one is its
+// judgment: a proven fact, a changed approach, a dead end, or a question. Unlike
+// ask_operator it does not pause the task; an answer arrives as guidance.
 
 var reportProgressInfo = &schema.ToolInfo{
 	Name: "report_progress",
@@ -310,34 +222,21 @@ type reportProgressArgs struct {
 	Question string `json:"question"`
 }
 
-type reportProgressTool struct {
-	store  *agent.Store
-	taskID string
-}
+type reportProgressTool struct{ taskRef }
 
-func newReportProgressTool(store *agent.Store, taskID string) *reportProgressTool {
-	return &reportProgressTool{store: store, taskID: taskID}
-}
-func (reportProgressTool) Info(_ context.Context) (*schema.ToolInfo, error) {
+func newReportProgressTool(ref taskRef) *reportProgressTool { return &reportProgressTool{ref} }
+func (reportProgressTool) Info(context.Context) (*schema.ToolInfo, error) {
 	return reportProgressInfo, nil
 }
 func (p *reportProgressTool) InvokableRun(_ context.Context, argumentsInJSON string, _ ...tool.Option) (string, error) {
 	var args reportProgressArgs
-	if err := json.Unmarshal([]byte(argumentsInJSON), &args); err != nil || strings.TrimSpace(args.Status) == "" {
+	if decodeArgs(argumentsInJSON, &args) != "" || strings.TrimSpace(args.Status) == "" {
 		return "report_progress needs a non-empty status", nil
 	}
 	detail := "Next: " + strings.TrimSpace(args.Next)
 	if q := strings.TrimSpace(args.Question); q != "" {
 		detail += "\nQuestion for operator: " + q
 	}
-	if p.store != nil {
-		t, ok := p.store.Get(p.taskID)
-		if ok {
-			p.store.RecordActivity(agent.ActivityEvent{
-				SessionID: t.SessionID, TaskID: p.taskID, Kind: agent.ActPlan,
-				Summary: agent.SanitizeAgentText(args.Status), Detail: agent.SanitizeAgentText(detail),
-			})
-		}
-	}
+	p.emit(agent.ActPlan, modeltext.Clean(args.Status), modeltext.Clean(detail))
 	return "progress reported to the operator; continue with your next step", nil
 }

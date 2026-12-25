@@ -255,7 +255,7 @@ func TestHandleRejectPendingSkillMissingIDIs404(t *testing.T) {
 }
 
 // Regression coverage for brain/'s skill-growth parity gap: a brain-driven
-// task has no agent.Runner of its own, so nothing ever called
+// task has no runner of its own, so nothing ever called
 // skillcurator.Curator.ProposeFromTask on its behalf — this endpoint is the
 // entry point that closes that gap. Exercises the real queue→curator→store
 // pipeline end to end (a stub ChatFunc stands in for the LLM call only).

@@ -1,13 +1,7 @@
 // Command test_openai_backend runs end-to-end agentic task scenarios through
-// the Eino backend against ANY OpenAI-compatible chat-completions server —
-// LM Studio, vLLM, llama.cpp server, etc. — instead of Ollama. It exists
-// because cmd/test_agent only exercises the graph backend against Ollama's
-// native /api/chat protocol; there was no equivalent for "point the Eino
-// ReAct loop at a different local model server and see how it actually
-// performs on the same multi-part-goal scenarios," which is exactly what's
-// needed to tell a context/architecture problem apart from a model-capacity
-// one — same eino code path, same premature-FINISH guard, only the model
-// swapped.
+// the agent against ANY OpenAI-compatible chat-completions server —
+// Ollama, LM Studio, vLLM, llama.cpp server, etc. Running the same multi-part goals
+// with another model tells a problem of the agent from a problem of the model.
 //
 // Usage (from the orchestrator/ directory):
 //
@@ -118,7 +112,7 @@ func main() {
 	apiKey := envOr("EINO_MODEL_API_KEY", "")
 	planLLM := eino.NewOpenAIChatClient(baseURL, modelName, apiKey, numCtx, 0, 60*time.Second)
 
-	runner := eino.NewEinoRunner(taskStore, nil, agent.NewStoreExecer(execStore, 5*time.Minute), eino.Config{
+	runner := eino.NewRunner(taskStore, nil, agent.NewStoreExecer(execStore, 5*time.Minute), eino.Config{
 		StepBudget:   envIntOr("EINO_STEP_BUDGET", 10),
 		ApprovalMode: agent.ModeAuto, // isolate goal-completion quality from approval gating
 		ModelBaseURL: baseURL,
@@ -156,7 +150,7 @@ func main() {
 	}
 }
 
-func runScenario(runner *eino.EinoRunner, store *agent.Store, sc scenario, report *strings.Builder) bool {
+func runScenario(runner *eino.Runner, store *agent.Store, sc scenario, report *strings.Builder) bool {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
@@ -180,7 +174,7 @@ func runScenario(runner *eino.EinoRunner, store *agent.Store, sc scenario, repor
 	var activityLines []string
 	for _, ev := range store.ListActivity(sessionID, 100) {
 		activityLines = append(activityLines, fmt.Sprintf("  - [%s] %s", ev.Kind, ev.Summary))
-		if strings.Contains(ev.Summary, "goal parts covered") {
+		if strings.Contains(ev.Summary, "goal parts uncovered") {
 			nudged = true
 		}
 	}

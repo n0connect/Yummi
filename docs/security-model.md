@@ -164,9 +164,9 @@ Network firewalls cannot prevent indirect prompt injection or payload smuggling 
 
 ### Enforcement Points in Execution Pipeline <a id="threatscan-call-sites"></a>
 
-1. **Tool Observations**: Output from sandbox commands is scanned (`ScopeContext`) before insertion into the graph observation history.
+1. **Tool Observations**: Output from sandbox commands is scanned (`ScopeContext`) before the model reads it.
 2. **Chat Command Feedback**: Single-command results pass execution-store threat review before the typed feedback path can return them to the conductor.
-3. **Memory Ingestion**: `REMEMBER` writes pass through `ScopeStrict` validation before persisting to SQLite.
+3. **Memory Ingestion**: Remembered notes pass through `ScopeStrict` validation before persisting to SQLite.
 4. **Sub-Agent Summaries**: Delegation results are scanned before merging into parent task context.
 5. **Skill Registry**: YAML playbook definitions are verified with `ScopeStrict` during load time.
 6. **Untrusted Web Research Containment**: Data retrieved via `web_search` and `web_fetch` is parsed, stripped of active scripts/styles, bounded in size, and returned as bounded JSON with a `UNTRUSTED_WEB_CONTENT` notice. Retrieval itself does not insert content into permanent memory; model-authored memory writes are a separate, strictly scanned path.
@@ -265,5 +265,5 @@ The gateway watchdog monitors resource limits and process health:
 - **Dynamic CDN Resolution Window**: If a target domain resolves to different IP addresses across short TTL windows, rapid re-resolution could require re-approval in `ask` mode.
 - **Pattern-Based Threat Scanning**: Content scanning mitigates structured injection patterns; it does not guarantee detection of novel semantic jailbreaks. Human review remains authoritative.
 
-- **Model Data Placement**: The default model path uses local Ollama. Explicit `YUMMI_EINO_MODEL_BASE_URL` overrides move conductor and agent inference to that compatible endpoint (for both graph and Eino); optional `brain/` has its own provider configuration. Remote inference sends configured context to that provider. Gateway sandbox rules do not constrain orchestrator-originated model traffic.
+- **Model Data Placement**: The default model path uses local Ollama. Explicit `YUMMI_EINO_MODEL_BASE_URL` overrides move conductor and agent inference to that compatible endpoint; optional `brain/` has its own provider configuration. Remote inference sends configured context to that provider. Gateway sandbox rules do not constrain orchestrator-originated model traffic.
 - **Approval Modes**: `ask_permission` gates each command unless the per-task low/medium-risk override applies. `auto` skips ordinary command gates even for high/critical risk; detected destructive patterns force a gate in both modes. Single-command proposals have their separate risk-based approval path.

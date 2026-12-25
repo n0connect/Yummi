@@ -470,11 +470,11 @@ def _summarize_node(llm: ChatOpenAI, pz: Persona, tools_by_name: dict[str, Any])
 
 
 async def _propose_skill_from_run(tools_by_name: dict[str, Any], state: BrainState, report: str) -> None:
-    """Closes brain's one real remaining parity gap with graph/eino: a
+    """Closes brain's one real remaining parity gap with the Go agent: a
     brain-driven task previously never grew the skill library, since
     nothing here ever called Go's skillcurator on its behalf (that package
-    is only ever invoked in-process by agent.Runner/EinoRunner, which brain
-    has no equivalent of). Mirrors graph.go's finishNode / eino's runner.go
+    is only ever invoked in-process by eino.Runner, which brain
+    has no equivalent of). Mirrors eino's run.go
     exactly: fire-and-forget, after a run completes, never able to block or
     fail the task — same best-effort, degrade-to-nothing contract
     `_fetch_tool_text` already uses for this file's other direct tool

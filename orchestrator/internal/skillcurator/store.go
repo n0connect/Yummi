@@ -4,8 +4,7 @@
 // explicit operator approval. It never writes to the live, loaded skill
 // registry itself — that happens only via the REST approval handler, after a
 // human decision. Depends on skill (for the Skill type) and threatscan; is
-// depended on by agent (via a plain function-value callback, not an import
-// inside the graph machinery) and api — never the reverse, so there is no
+// depended on by agent (via a plain function-value callback, not an import) and api — never the reverse, so there is no
 // import cycle with agent.
 package skillcurator
 

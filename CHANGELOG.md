@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Breaking Changes
+
+* **agent:** the graph engine is gone and Eino is the only agent engine. `YUMMI_AGENT_BACKEND` no longer has an effect and can be removed from `.yummi.conf`. Stored tasks still load.
+
 ## [1.1.1b](https://github.com/n0connect/Yummi/compare/v1.1.0...v1.1.1b) (2026-10-14)
 
 Beta release. See [release notes](docs/releases/v1.1.1b.md) for verification

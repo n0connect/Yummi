@@ -153,19 +153,12 @@ func writeSkillAtomically(dir, name string, body []byte) error {
 	return nil
 }
 
-// HandleProposeSkillTrajectory submits an externally-driven task's
-// trajectory to the SAME skillcurator queue graph/eino feed internally from
-// finishNode/runner.go — the entry point for a client that isn't one of
-// Yummi's own Go agent backends, namely brain/ (the LangGraph surface),
-// which previously had no way to grow the skill library the way graph/eino
-// runs do: its tasks are driven by a Python supervisor graph, not this
-// module's Runner, so nothing ever called skillcurator.Curator.ProposeFromTask
-// on its behalf. POST /api/v1/skills/propose
+// HandleProposeSkillTrajectory lets a client that runs its own tasks, such as brain/,
+// submit one to the skillcurator queue that the agent feeds after a finished task.
+// POST /api/v1/skills/propose
 // {"task_id":"","session_id":"","goal":"","summary":"","observations":[]}.
-// worker.Submit itself is the exact same bounded, non-blocking queue
-// graph/eino use (see skillcurator.Worker's own doc comment) — a full queue
-// or a disabled curator just drops the submission rather than blocking the
-// caller, matching the fire-and-forget contract every other caller gets.
+// The queue is bounded and never blocks: a full one, or a disabled curator, drops the
+// submission.
 // Tactics are deliberately not accepted here: knowledge.Tactic is an
 // internal procedural-memory shape tied to Go's own command-execution
 // records, not something an external MCP client can meaningfully construct;

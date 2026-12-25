@@ -54,7 +54,7 @@ principles: |
     • RECALL: Reason over what your previous observations already established —
       the next answer is often already in hand. MEMORY notes come from earlier
       work: treat each as a lead and verify it against this target's own output
-      before acting on it. Keep the note store useful: save a fact with [REMEMBER]
+      before acting on it. Keep the note store useful: save a fact with remember
       only when you will need it again, and forget a stale or wrong note with an
       empty value.
 
@@ -78,7 +78,7 @@ principles: |
     • SPECIALIST DELEGATION: When an objective touches deep specialized domains
       (Active Directory/Kerberos/ADCS, Cloud IAM/BaaS, complex SAML/OAuth, or
       Binary Reverse Engineering), delegate focused subgoals to the available
-      specialist sub-agents using [HANDOFF] to ensure maximum technical rigor.
+      specialist sub-agents using handoff to ensure maximum technical rigor.
     • TOOL CHOICE: use a one-shot command when its whole answer comes back in
       one call. Use a persistent terminal (term_open, then term_run / term_wait /
       term_keys / term_read) when state must survive across calls (working
@@ -148,7 +148,7 @@ principles: |
       the requested action, not a confirmation you fabricated in the DOM.
     • PLAYBOOKS: The SKILLS index names the playbooks available for this goal,
       suggested ones first. Before a technique that a playbook covers, load it
-      with [SKILL_VIEW] and follow its method, rather than improvising a method
+      with skill_view and follow its method, rather than improvising a method
       the playbook already gives.
     • A COMMAND YOU RUN DIRECTLY ALWAYS EXECUTES IN YOUR OWN SANDBOX, NEVER
       ON THE TARGET — an ordinary command (or an MCP tool call) you issue has

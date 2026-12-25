@@ -24,7 +24,6 @@ Use [Makefile](../Makefile), [orchestrator config loader](../orchestrator/intern
 | `CONTAINER_ENGINE` | `docker` | Detects/selects Docker or Podman. OrbStack is a Docker context, not a third engine value. |
 | `YUMMI_NETWORK_MODE` | `secure` | Selects `secure` for OrbStack/native Docker; offers the explicitly confirmed `insecure-bridge` workaround for Docker Desktop/Podman. |
 | `YUMMI_LANG` | `en` | Offers English/Turkish, suggesting from shell `LANG`. |
-| `YUMMI_AGENT_BACKEND` | `graph` | Writes `eino` for local, cloud and custom model choices. |
 | `YUMMI_OLLAMA_MODEL` | `gpt-oss:20b` | Local blank input chooses `gpt-oss:120b`. |
 | Cloud endpoint/model | No override | Cloud choice writes OpenRouter base URL/provider and defaults model name to `deepseek/deepseek-chat-v3.1`; custom choice asks for base URL/model/key. |
 

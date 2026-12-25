@@ -38,9 +38,10 @@ func newGatedCommand(t *testing.T, timeout time.Duration) gatedCommand {
 		}
 	}
 	g.task = task
-	g.tool = newRunCommandTool(runCommandDeps{
-		taskID: task.ID, sessionID: "sess-1", store: g.tasks, gate: g.gate,
-		exec: agent.NewStoreExecer(g.executions, 5*time.Second), validator: conductor.NewValidator(),
+	g.tool = newRunCommandTool(&pipeline{
+		taskRef: taskRef{store: g.tasks, sessionID: "sess-1", taskID: task.ID},
+		gate:    g.gate,
+		exec:    agent.NewStoreExecer(g.executions, 5*time.Second), validator: conductor.NewValidator(),
 		approvalMode:    func() agent.ApprovalMode { return agent.ModeAskPermission },
 		approvalTimeout: timeout,
 	})

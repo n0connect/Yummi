@@ -14,7 +14,7 @@ type Proposal struct {
 	// and of the model's own risk_level. Unlike RequiresApproval (which the
 	// agent loop's auto mode deliberately ignores — "auto" means don't gate
 	// on ordinary risk), a non-empty ForceApprovalReason overrides even auto
-	// mode: node_tool.go gates on it regardless of ApprovalMode. Empty means
+	// mode: the agent gates on it regardless of ApprovalMode. Empty means
 	// no override; ordinary mode-driven gating applies as before.
 	ForceApprovalReason string         `json:"force_approval_reason,omitempty"`
 	TargetMCPServer     string         `json:"target_mcp_server,omitempty"`

@@ -1,6 +1,6 @@
 # yummi-brain
 
-The optional Python/LangGraph brain drives the operator REST API with an independent OpenAI-compatible model configuration. It is a separate client, not a `YUMMI_AGENT_BACKEND` value. Model requests run in this Python process; this is an explicit alternative to keeping inference local in Go/Ollama. Sandbox research HTTP/DNS and pentest command execution still belong in the gateway-routed sandbox.
+The optional Python/LangGraph brain drives the operator REST API with an independent OpenAI-compatible model configuration. It is a separate client, not a second engine of the orchestrator. Model requests run in this Python process; this is an explicit alternative to keeping inference local in Go/Ollama. Sandbox research HTTP/DNS and pentest command execution still belong in the gateway-routed sandbox.
 
 ## Architecture and authority
 
@@ -15,7 +15,7 @@ The client does not access the gateway socket or Docker directly. Its MCP tools 
 
 This client requires an operator-authorized API connection. The REST client does not add a bearer token or implement a login protocol: current Compose access is restricted by the actual socket peer and UI ingress policy. Host loopback `http://127.0.0.1:9080` reaches the UI nginx proxy. Do not point an untrusted MCP client at that operator surface.
 
-`yummi_exec` calls the blocking operator `POST /api/v1/sandbox/exec`. It reuses `executor.RunScopedCommand` and the UID1000 shell bridge, but it does not enqueue into `execution.Store`, create Go task steps, or wait on the graph/Eino command gate. The handler records session audit entries. Gateway denial remains enforced; this direct endpoint does not implement execution-store egress approval/retry cards.
+`yummi_exec` calls the blocking operator `POST /api/v1/sandbox/exec`. It reuses `executor.RunScopedCommand` and the UID1000 shell bridge, but it does not enqueue into `execution.Store`, create Go task steps, or wait on the command gate of agent tasks. The handler records session audit entries. Gateway denial remains enforced; this direct endpoint does not implement execution-store egress approval/retry cards.
 
 `yummi_request_egress` directly requests an operator temporary rule through `/gateway/rules` for a literal IP/CIDR. Its name does not imply a separate human approval wait. The gateway master mode remains authoritative: an added rule does not open `block_all`. Exposing this tool grants the client the corresponding operator rule-mutation authority. It cannot set the master egress mode through its current tool set.
 

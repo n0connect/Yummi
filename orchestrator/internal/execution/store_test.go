@@ -182,7 +182,7 @@ func TestThreatGateDoesNotDeadlockAgentTasks(t *testing.T) {
 	rec, _ := store.Enqueue(context.Background(), "s1", "", "curl http://target.test", "agent_task")
 	done, err := store.WaitForTerminal(rec.ID, 2*time.Second)
 	if err != nil {
-		t.Fatalf("agent task must still reach its graph-level threat hold: %v", err)
+		t.Fatalf("agent task must still reach its own threat hold: %v", err)
 	}
 	if done.Status != StatusCompleted || done.SecurityBanner == "" {
 		t.Fatalf("agent task result = %+v, want completed result with banner", done)

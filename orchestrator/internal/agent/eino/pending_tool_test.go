@@ -26,13 +26,14 @@ func TestPentestGatePublishesExactArgumentsAndClearsOnDenial(t *testing.T) {
 		t.Fatal(err)
 	}
 	gate := agent.NewGate()
-	deps := pentestToolDeps{taskID: task.ID, sessionID: task.SessionID,
-		store: store, gate: gate, validator: conductor.NewValidator(),
+	deps := &pipeline{
+		taskRef: taskRef{store: store, sessionID: task.SessionID, taskID: task.ID},
+		gate:    gate, validator: conductor.NewValidator(),
 		approvalMode: func() agent.ApprovalMode { return agent.ModeAskPermission }}
 	done := make(chan string, 1)
 	go func() {
-		out, callErr := runPentestCall(context.Background(), deps, "browser_open",
-			map[string]any{"url": "http://127.0.0.1:18888/browser-qa.html", "headless": true}, "inspect local QA page", "low")
+		out, callErr := deps.run(context.Background(), catalogCall("browser_open",
+			map[string]any{"url": "http://127.0.0.1:18888/browser-qa.html", "headless": true}, "inspect local QA page", "low"))
 		if callErr != nil {
 			out = callErr.Error()
 		}

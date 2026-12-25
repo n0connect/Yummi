@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
+	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 )
 
@@ -54,9 +55,5 @@ func sanitizeTrajectoryText(text string, maxRunes int) string {
 	if threatscan.FirstThreatMessage(text, threatscan.ScopeStrict) != "" {
 		return ""
 	}
-	runes := []rune(text)
-	if len(runes) > maxRunes {
-		text = string(runes[:maxRunes]) + "…"
-	}
-	return text
+	return modeltext.Truncate(text, maxRunes, "…")
 }

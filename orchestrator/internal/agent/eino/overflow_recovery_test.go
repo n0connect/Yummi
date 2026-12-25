@@ -67,14 +67,14 @@ func TestContextOverflowRecoversIntoCompactedSegment(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(model.handler))
 	defer srv.Close()
 
-	r := NewEinoRunner(store, nil, execer, Config{
+	r := NewRunner(store, nil, execer, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto, StepBudget: 15,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "sess-overflow", "gather facts, then finish")
 	if err != nil {
 		t.Fatalf("CreateAndPlan: %v", err)
 	}
-	if err := r.Run(context.Background(), &task); err != nil {
+	if err := r.Run(context.Background(), task.ID); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -108,19 +108,19 @@ func TestContextOverflowRecoversIntoCompactedSegment(t *testing.T) {
 
 // The carry-forward must stay bounded: a long task's work log keeps the early
 // topology and the recent tail, states what it omitted, and cuts each result.
-func TestBoundedWorkLogKeepsHeadAndTailAndCountsOmitted(t *testing.T) {
-	var pairs []tracePair
-	for i := range 40 {
-		pairs = append(pairs, tracePair{Tool: "nmap", Result: strings.Repeat("x", 2000) + "end" + string(rune('A'+i%26))})
+func TestWorkLogKeepsHeadAndTailAndCountsOmitted(t *testing.T) {
+	var calls []traceCall
+	for range 40 {
+		calls = append(calls, traceCall{Command: "nmap", Result: strings.Repeat("x", 2000)})
 	}
-	log := boundedWorkLog(pairs)
-	if !strings.Contains(log, "middle tool calls omitted for length") {
+	log := workLog(calls)
+	if !strings.Contains(log, "20 middle commands omitted for length") {
 		t.Fatal("the omitted middle must be stated")
 	}
-	if n := strings.Count(log, "\n"); n > workLogHeadPairs+workLogTailPairs+2 {
-		t.Fatalf("work log has %d lines, want bounded to about %d", n, workLogHeadPairs+workLogTailPairs+2)
+	if n := strings.Count(log, "- nmap"); n != workLogHead+workLogTail {
+		t.Fatalf("work log has %d calls, want %d", n, workLogHead+workLogTail)
 	}
-	if strings.Count(log, "xxxx") > 40*workLogResultRunes {
-		t.Fatal("each result must be cut to the rune bound")
+	if n := strings.Count(log, "x"); n != (workLogHead+workLogTail)*workLogResult {
+		t.Fatalf("each result must be cut to %d characters, %d are left in all", workLogResult, n)
 	}
 }

@@ -166,15 +166,9 @@ func TestAgentNeverImportsOSExec(t *testing.T) {
 	}
 }
 
-// TestEinoBackendNeverImportsOSExec asserts the Eino agentic backend never
-// shells out itself, mirroring TestAgentNeverImportsOSExec for the graph
-// engine — every tool (tools.go) reaches a shell exclusively through the
-// same agent.Execer interface the graph engine uses, which is itself
-// audited by TestExecImportAllowlist above. This is already covered by
-// TestAgentNeverImportsOSExec's "internal/agent/" prefix walk (eino/ is a
-// subdirectory), but is asserted explicitly and by name so the invariant is
-// self-documenting rather than relying on the reader noticing the walk is
-// broader than its name suggests.
+// TestEinoBackendNeverImportsOSExec asserts that no tool of the agent shells out
+// itself: each reaches a shell only through agent.Execer. The walk above covers this
+// folder too; the name makes the invariant easy to find.
 func TestEinoBackendNeverImportsOSExec(t *testing.T) {
 	root := moduleRoot(t)
 	for _, f := range goFiles(t, root, false) {

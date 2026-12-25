@@ -1,10 +1,3 @@
-// Package eino implements a second agentic backend on top of CloudWeGo's
-// Eino ADK, for operators running larger/native-tool-calling-capable local
-// models. It reuses every security primitive the graph engine
-// (orchestrator/internal/agent) already has — Execer, Verify, threatscan,
-// Gate, conductor.Validator — so there is no second execution path and no
-// new attack surface beyond the Eino dependency itself. Selected at
-// build/runtime via YUMMI_AGENT_BACKEND (see cmd/orchestrator/main.go).
 package eino
 
 import (
@@ -15,7 +8,6 @@ import (
 	"github.com/cloudwego/eino-ext/components/model/openai"
 	"github.com/cloudwego/eino/components/model"
 
-	"github.com/n0connect/yummi/orchestrator/internal/agent"
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/llm"
 )
@@ -101,8 +93,8 @@ func NewOllamaChatModel(ctx context.Context, baseURL, modelName, apiKey string, 
 		cfg.HTTPClient = &http.Client{Timeout: timeout, Transport: headerTransport(headers)}
 	}
 	// Yummi owns context management on this backend; OpenRouter must not
-	// silently rewrite the prompt (see agent.OpenRouterCompressionOff).
-	for k, v := range agent.OpenRouterCompressionOff(baseURL) {
+	// silently rewrite the prompt (see llm.Provider.BodyFields).
+	for k, v := range provider.BodyFields() {
 		extra[k] = v
 	}
 	if len(extra) > 0 {

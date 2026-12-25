@@ -18,9 +18,6 @@ import (
 )
 
 const (
-	backendEino  = "eino"
-	backendGraph = "graph"
-
 	// commandGrace is how much longer the loop waits for a command than the
 	// sandbox lets it run, so that it gets the output and the sandbox's own
 	// message instead of giving up at the same moment.
@@ -46,14 +43,9 @@ type agentLoop struct {
 	llm     *llm.Resilient // for /llm/status: breaker and latency snapshot
 	skills  *skill.Registry
 	curator *skillcurator.Worker
-	// schemaHints are also consulted by the single-command approve path
-	// (HandleChatApprove). A nil map never matches there, which leaves that path
-	// on plain shell commands.
-	schemaHints map[string]string
 }
 
-// agentParts is what every runner is built from, top level or specialist,
-// graph or Eino.
+// agentParts is what every runner is built from, top level or specialist.
 type agentParts struct {
 	cfg       *config.Config
 	models    models
@@ -95,20 +87,7 @@ func buildAgent(ctx context.Context, cfg *config.Config, m models, svc *services
 	}
 	parts.roles, parts.hints = loadRoles(cfg)
 
-	// The graph backend, and with it the approve path, gets the sandbox tools as
-	// one names-only line. An unreachable sandbox leaves it on shell commands.
-	catalog, hints := buildMCPCatalog(ctx, svc.sandboxMCP)
-	loop.schemaHints = hints
-
-	// Chosen at start, not at build time: graph is a tag-protocol state machine
-	// for small local models, eino uses native tool calling. A HANDOFF never
-	// crosses from one engine's semantics into the other's, so specialists are
-	// built on the same backend (see agent.SubAgentRunner).
-	if cfg.AgentBackend == backendEino {
-		loop.runner = parts.einoRunner()
-	} else {
-		loop.runner = parts.graphRunner(catalog)
-	}
+	loop.runner = parts.runner()
 
 	resumed, err := loop.runner.ResumeRecovered()
 	if err != nil {
@@ -144,7 +123,6 @@ func loadSkills(cfg *config.Config) *skill.Registry {
 }
 
 // loadRoles reads the specialist definitions (persona, skills, routing hint).
-// They do not depend on the backend; only the runner built from them does.
 func loadRoles(cfg *config.Config) ([]agent.SubAgentDef, map[string]string) {
 	roles, err := agent.LoadSubAgentDefs(filepath.Join(cfg.PersonaDir, "subagents"))
 	if err != nil {
@@ -182,53 +160,8 @@ func newResilientLLM(cfg *config.Config, svc *services) *llm.Resilient {
 	return llm.NewResilient(primary.Chat, fallback, primary.Model(), name, breakerFailures, breakerCooldown)
 }
 
-// ── graph backend ────────────────────────────────────────────────────────────
-
-func (p *agentParts) graphRunner(catalog string) agent.TaskRunner {
-	base := agent.Config{
-		Knowledge:      p.svc.knowledge,
-		Retrieval:      p.retrieval,
-		SkillCurator:   p.curate,
-		MCPExec:        agent.NewStoreMCPExecer(p.svc.executions, p.svc.commandHardCap()),
-		MCPCatalog:     catalog,
-		MCPSchemaHints: p.loop.schemaHints,
-		LocalModel:     p.cfg.UsesLocalModel(),
-		// Half of the model's real context window holds raw observations, the
-		// other half is headroom for persona, skills, plan and output. A flat
-		// budget was too much for small windows and made large ones summarize,
-		// and lose exact versions and paths, far too early.
-		TokenBudget: p.models.numCtx / 2,
-	}
-
-	// Specialists get no SubAgents of their own: handoff depth is exactly 1.
-	specialists := make(map[string]agent.SubAgentRunner, len(p.roles))
-	for _, role := range p.roles {
-		c := base
-		c.Persona = role.Persona()
-		c.Skills = p.loop.skills.Subset(role.Skills)
-		c.StepBudget = subAgentSteps
-		specialists[role.Role] = p.newGraphRunner(c)
-	}
-
-	top := base // approval mode defaults to ask_permission
-	top.Persona = p.persona
-	top.Skills = p.loop.skills
-	top.StepBudget = agent.DefaultStepBudget
-	top.SubAgents = specialists
-	top.SubAgentHints = p.hints
-	top.SubAgentTimeout = subAgentTimeout
-	slog.Info("agent backend ready", "backend", backendGraph, "specialists", len(specialists))
-	return p.newGraphRunner(top)
-}
-
-func (p *agentParts) newGraphRunner(c agent.Config) *agent.Runner {
-	return agent.NewRunner(p.svc.tasks, p.loop.llm, p.svc.assistant.Validator(),
-		agent.NewStoreExecer(p.svc.executions, p.svc.commandHardCap()), c)
-}
-
-// ── eino backend ─────────────────────────────────────────────────────────────
-
-func (p *agentParts) einoRunner() agent.TaskRunner {
+// runner builds the agent: one generalist and its specialists.
+func (p *agentParts) runner() agent.TaskRunner {
 	m := p.models.eino
 	base := eino.Config{
 		ApprovalMode:   agent.ModeAskPermission,
@@ -249,13 +182,13 @@ func (p *agentParts) einoRunner() agent.TaskRunner {
 	}
 
 	// Specialists get no SubAgents of their own: handoff depth is exactly 1.
-	specialists := make(map[string]agent.SubAgentRunner, len(p.roles))
+	specialists := make(map[string]*eino.Runner, len(p.roles))
 	for _, role := range p.roles {
 		c := base
 		c.Persona = role.Persona()
 		c.Skills = p.loop.skills.Subset(role.Skills)
 		c.StepBudget = subAgentSteps
-		specialists[role.Role] = p.newEinoRunner(c)
+		specialists[role.Role] = p.newRunner(c)
 	}
 
 	top := base
@@ -266,12 +199,12 @@ func (p *agentParts) einoRunner() agent.TaskRunner {
 	top.SubAgentHints = p.hints
 	top.SubAgentTimeout = subAgentTimeout
 	provider := firstNonEmpty(p.cfg.EinoProvider, string(llm.DetectProvider(m.baseURL, m.apiKey)))
-	slog.Info("agent backend ready", "backend", backendEino, "specialists", len(specialists),
+	slog.Info("agent ready", "specialists", len(specialists),
 		"model", m.name, "base_url", m.baseURL, "provider", provider)
-	return p.newEinoRunner(top)
+	return p.newRunner(top)
 }
 
-func (p *agentParts) newEinoRunner(c eino.Config) *eino.EinoRunner {
-	return eino.NewEinoRunner(p.svc.tasks, p.svc.assistant.Validator(),
+func (p *agentParts) newRunner(c eino.Config) *eino.Runner {
+	return eino.NewRunner(p.svc.tasks, p.svc.assistant.Validator(),
 		agent.NewStoreExecer(p.svc.executions, p.svc.commandHardCap()), c)
 }

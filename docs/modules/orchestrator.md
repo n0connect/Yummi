@@ -20,8 +20,8 @@ This page maps `orchestrator/` packages by **architectural boundary** — what e
 ## Entry Point <a id="entry-point"></a>
 
 `cmd/orchestrator` wires the packages together: `services.go` (storage,
-gateway, sandbox), `models.go` (which model serves what), `agent.go` (graph or
-Eino backend) and `server.go` (the operator router and the separate read-only
+gateway, sandbox), `models.go` (which model serves what), `agent.go` (the
+agent engine) and `server.go` (the operator router and the separate read-only
 sandbox policy listener). Compose publishes neither listener directly: host
 loopback ports 3000/9080 go through UI nginx on the UI-only ingress bridge.
 The main API uses exact socket-peer authorization on internal control;
@@ -35,8 +35,8 @@ instantiated explicitly without reflection or magic containers.
 
 | Package | Responsibility | Deliberately Excluded Concerns |
 |---|---|---|
-| **`internal/agent`** | Defines `TaskRunner` lifecycle interface, graph state machine (`graph.go`), tag protocol (`protocol.go`), gates (`gate.go`), output-based verification heuristics (`oracle.go`), and delegation (`node_handoff.go`). | Command execution mechanics (`exec.go` strictly enqueues). |
-| **`internal/agent/eino`** | Alternate `TaskRunner` implementation using CloudWeGo Eino ADK for native tool-calling on larger models. Discovers sandbox MCP tools (typed/cataloged wrappers, recon utilities, tmux terminals, browser automation, and research), and reuses `Execer`, `Verify`, `Gate`, `threatscan`, and `conductor.Validator`. | Process execution mechanics (uses orchestrator executor). |
+| **`internal/agent`** | The `TaskRunner` interface the API depends on, the task store, approval gate (`gate.go`), evidence rule (`findings.go`), delegation bookkeeping (`delegation.go`) and notes. | The loop itself, and command execution mechanics (`exec.go` strictly enqueues). |
+| **`internal/agent/eino`** | The agent engine on CloudWeGo Eino ADK with native tool calling: the task loop (`run.go`), the tool pipeline (`pipeline.go`) and the tools. Discovers sandbox MCP tools (typed/cataloged wrappers, recon utilities, tmux terminals, browser automation, and research). | Process execution mechanics (uses orchestrator executor). |
 | **`internal/api`** | REST routes, WebSocket bridges (`terminal.go`, `desktop.go`), and SSE logs. Handlers organized by domain (`handlers_session.go`, `handlers_assets.go`, `handlers_report.go`, `handlers_proxy.go`, `handlers_gateway.go`, `handlers_system.go`, `handlers_scope.go`). | LLM internals and packet-policy enforcement. |
 | **`internal/apperr`**, **`internal/logging`** | The error module (registered codes) and the log module (the only sink, redaction, LOGS buffer). See [Errors and Logging](../errors-and-logging.md). | Decisions about what to do on a failure. |
 | **`internal/conductor`** | AI conductor engine (`engine.go`), risk classification floor (`validator.go`), TTL proposal store (`approval.go`), model tiers (`tier.go`), and persona fixtures (`golden.go`). | Network firewall rules and command execution. |
@@ -73,4 +73,4 @@ The boundary between `conductor` and `executor` is an inviolable architectural i
 
 ## Model endpoints and privacy
 
-Local Ollama is the default. An explicit `YUMMI_EINO_MODEL_BASE_URL` selects a compatible endpoint for conductor/chat and the primary agent inference path, including the graph backend. Eino supports configured provider selection (`ollama`, `openrouter`, `openai`); a compatible endpoint can also be another local server. Remote endpoints receive the prompt/context sent to them. The optional embedding path remains separately configured through Ollama. Research HTTP/DNS/provider credentials and parsing stay inside sandbox-MCP; the orchestrator does not implement a host web-search client.
+Local Ollama is the default. An explicit `YUMMI_EINO_MODEL_BASE_URL` selects a compatible endpoint for conductor/chat and the agent. It supports configured provider selection (`ollama`, `openrouter`, `openai`); a compatible endpoint can also be another local server. Remote endpoints receive the prompt/context sent to them. The optional embedding path remains separately configured through Ollama. Research HTTP/DNS/provider credentials and parsing stay inside sandbox-MCP; the orchestrator does not implement a host web-search client.

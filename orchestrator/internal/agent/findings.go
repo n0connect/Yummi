@@ -1,0 +1,225 @@
+package agent
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"regexp"
+	"strings"
+
+	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
+	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
+	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
+)
+
+// findings.go holds the evidence rule: the model may claim a finding, but only
+// the server decides whether it is verified, by looking for the quoted evidence
+// in what the tools of the run really returned.
+
+// FindingClaim is one discovery the way the model reports it.
+type FindingClaim struct {
+	Title       string `json:"title"`
+	Severity    string `json:"severity,omitempty"` // info, low, medium, high, critical
+	Description string `json:"description,omitempty"`
+	Evidence    string `json:"evidence,omitempty"` // quoted from a tool's output
+}
+
+// Evidence is one tool output of the run, as the model saw it.
+type Evidence struct {
+	Command string
+	Output  string
+	// Failed: the command itself did not succeed.
+	Failed bool
+}
+
+// FindingVerdict is how far the server could confirm one finding. It is not
+// called Verdict, because gate.go uses that word for the operator's decision.
+type FindingVerdict string
+
+const (
+	// VerdictCandidate is the honest default: nothing was quoted, or the quote is
+	// not in any output. The second case is an abstention and no red flag: the
+	// model may have paraphrased, so a missed quote does not disprove the claim.
+	VerdictCandidate FindingVerdict = "candidate"
+	// VerdictVerified: the quote stands in the output of a command that succeeded.
+	VerdictVerified FindingVerdict = "verified"
+	// VerdictUnsupported: the quote stands only in the output of commands that
+	// failed. The citation itself has a problem, which is more than "not found".
+	VerdictUnsupported FindingVerdict = "unsupported"
+)
+
+// OracleKind names what earned a Verified verdict.
+type OracleKind string
+
+const (
+	// OracleToolEvidence: the quote is a literal part of a tool's output.
+	OracleToolEvidence OracleKind = "tool_evidence"
+	// OracleActivePoC: the output shows a reproduced status, header or payload.
+	OracleActivePoC OracleKind = "active_poc"
+	// OracleDOMExecution: the output shows script running in the page.
+	OracleDOMExecution OracleKind = "dom_execution"
+	// OracleOOBInteraction: an out-of-band DNS or HTTP callback.
+	OracleOOBInteraction OracleKind = "oob_interaction"
+	// OracleDifferential: a difference in response or timing, as in blind SQLi.
+	OracleDifferential OracleKind = "differential"
+)
+
+// FindingRecord is the stored form of one finding: the claim and the verdict.
+// Task.Findings stays the flat list of titles.
+type FindingRecord struct {
+	Title      string         `json:"title"`
+	Verdict    FindingVerdict `json:"verdict"`
+	OracleKind OracleKind     `json:"oracle_kind,omitempty"`
+	Evidence   string         `json:"evidence,omitempty"`
+	// Command produced the evidence.
+	Command string `json:"command,omitempty"`
+	// StepID is the plan step that tasks of older releases cited instead.
+	StepID string `json:"step_id,omitempty"`
+	// Reason explains every verdict but Verified.
+	Reason string `json:"reason,omitempty"`
+}
+
+const (
+	// minEvidence keeps a quote like "80" from matching some output by accident.
+	minEvidence = 6
+	// maxFindingTitle bounds the title of a finding that came as plain text.
+	maxFindingTitle = 120
+	// defaultSeverity is that of a finding whose model named none.
+	defaultSeverity = "info"
+)
+
+// CleanClaims makes the claims fit to be shown and stored, and drops the empty
+// ones. The other functions here expect claims that went through it.
+func CleanClaims(claims []FindingClaim) []FindingClaim {
+	out := make([]FindingClaim, 0, len(claims))
+	for _, c := range claims {
+		// ANSI goes first: an escape sequence must not split a phrase the threat
+		// scan looks for.
+		for _, field := range []*string{&c.Title, &c.Severity, &c.Description, &c.Evidence} {
+			*field = modeltext.Clean(threatscan.StripANSI(*field))
+		}
+		if c.Title == "" {
+			c.Title = c.Description
+		}
+		if c.Title == "" {
+			continue
+		}
+		if c.Severity = strings.ToLower(c.Severity); c.Severity == "" {
+			c.Severity = defaultSeverity
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// JudgeFindings gives every claim its verdict from what the tools returned.
+func JudgeFindings(claims []FindingClaim, evidence []Evidence) []FindingRecord {
+	records := make([]FindingRecord, 0, len(claims))
+	for _, c := range claims {
+		records = append(records, judge(c, evidence))
+	}
+	return records
+}
+
+func judge(c FindingClaim, evidence []Evidence) FindingRecord {
+	rec := FindingRecord{Title: c.Title, Evidence: c.Evidence, Verdict: VerdictCandidate}
+	quote := normalizeQuote(c.Evidence)
+	switch {
+	case quote == "":
+		rec.Reason = "no evidence was quoted for this finding"
+		return rec
+	case len([]rune(quote)) < minEvidence:
+		rec.Reason = "the quoted evidence is too short to point at one output"
+		return rec
+	}
+	failed := ""
+	for _, e := range evidence {
+		if !strings.Contains(normalizeQuote(e.Output), quote) {
+			continue
+		}
+		if e.Failed {
+			failed = e.Command
+			continue
+		}
+		rec.Verdict, rec.Command = VerdictVerified, e.Command
+		rec.OracleKind = classifyOracle(c.Title, c.Evidence, e.Output)
+		return rec
+	}
+	if failed != "" {
+		rec.Verdict, rec.Command = VerdictUnsupported, failed
+		rec.Reason = fmt.Sprintf("the evidence appears only in the output of a command that failed: %s", failed)
+		return rec
+	}
+	rec.Reason = "could not confirm: the quoted evidence is not in any tool output of this run"
+	return rec
+}
+
+// normalizeQuote makes two quotes of the same text equal: case, the quotation
+// marks around it and the width of the gaps between columns do not count.
+func normalizeQuote(s string) string {
+	return strings.ToLower(strings.Join(strings.Fields(strings.Trim(s, "\"'` \t\r\n")), " "))
+}
+
+var scriptExecution = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)<script[^>]*>[^<]*alert\([^)]*\)`),
+	regexp.MustCompile(`(?i)<img[^>]+src=[^>]+onerror\s*=`),
+	regexp.MustCompile(`(?i)<svg[^>]+onload\s*=`),
+	regexp.MustCompile(`(?i)javascript:\s*alert\(`),
+	regexp.MustCompile(`(?i)prompt\(|confirm\(`),
+}
+
+// classifyOracle names the kind of proof behind a verified finding.
+func classifyOracle(title, evidence, output string) OracleKind {
+	for _, pattern := range scriptExecution {
+		if pattern.MatchString(evidence) || pattern.MatchString(output) {
+			return OracleDOMExecution
+		}
+	}
+	title = strings.ToLower(title)
+	mentions := func(words ...string) bool {
+		for _, w := range words {
+			if strings.Contains(title, w) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case mentions("ssrf", "out-of-band", "oob"):
+		return OracleOOBInteraction
+	case mentions("sqli", "timing", "differential"):
+		return OracleDifferential
+	case mentions("poc", "bypass", "cors"):
+		return OracleActivePoC
+	default:
+		return OracleToolEvidence
+	}
+}
+
+// RecordFindings writes a task's findings to the knowledge store; without a store
+// it does nothing.
+//
+// A finding is the model's summary of output that the target controls, and it is
+// put into later prompts of the session. That is the same way in for an injected
+// instruction as a note, so a finding that trips the threat scan is not stored.
+func RecordFindings(ctx context.Context, ks *knowledge.Store, sessionID, taskID string, claims []FindingClaim) {
+	if ks == nil {
+		return
+	}
+	for _, c := range claims {
+		if msg := threatscan.FirstThreatMessage(c.Title+"\n"+c.Description+"\n"+c.Evidence, threatscan.ScopeContext); msg != "" {
+			slog.Warn("agent: finding blocked by threat scan", "task", taskID, "reason", msg)
+			continue
+		}
+		title := c.Title[:modeltext.Cut(c.Title, maxFindingTitle)]
+		if c.Description == "" && title != c.Title {
+			c.Description = c.Title
+		}
+		if err := ks.RecordFinding(ctx, knowledge.Finding{
+			SessionID: sessionID, TaskID: taskID, Severity: c.Severity,
+			Title: title, Description: c.Description, Evidence: c.Evidence, Source: "agent",
+		}); err != nil {
+			slog.Warn("agent: record finding failed", "task", taskID, "error", err)
+		}
+	}
+}

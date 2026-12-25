@@ -51,9 +51,9 @@ Yummi translates natural language into security workflows with recorded tool evi
 - **Active Directory & Network Pivoting** — Pre-staged Kerberos (`krb5-user`, `kerbrute`), Impacket, NetExec, Nishang, Metasploit Framework, OpenVPN lab profiles (`/dev/net/tun`), and an automatic reverse shell generator (`revshell`).
 
 ### Autonomous Reasoning & Specialized Agents
-- **Dual Agent Backends** — An explicit 12-node Graph State Machine (closed tag protocol; model choices remain nondeterministic) or CloudWeGo's Eino ADK (native tool-calling). Both support local models and optional configured OpenAI-compatible endpoints. Model capability must be evaluated on the intended workflow; recorded runs are historical evidence, not a universal parameter-count threshold. See [Agent Overview](docs/agent/overview.md).
+- **Agent Engine** — CloudWeGo's Eino ADK with native tool calling, for local models and optional configured OpenAI-compatible endpoints. Model capability must be evaluated on the intended workflow; recorded runs are historical evidence, not a universal parameter-count threshold. See [Agent Overview](docs/agent/overview.md).
 - **Offensive Skills & Specialist Sub-Agents** — Declarative offensive methodologies and bounded depth-1 specialist roles spanning Active Directory, Web/APIs, Cloud/K8s, Binary RE, Hardware/RF, and Adversary Emulation.
-- **Active Exploit Verification Oracles** — Verification helpers (`OracleActivePoC`, `OracleDOMExecution`, `OracleOOBInteraction`, `OracleDifferential`) inspect observations. These include marker/heuristic checks and cannot guarantee the truth of every finding or model summary; review the underlying evidence.
+- **Evidence Rule** — A finding is marked `verified` only when its quote stands in the output of a command that succeeded. This proves where a claim comes from, not that an exploit works; review the underlying evidence. See [The Task Loop](docs/agent/task-loop.md#finding-verification).
 
 ### Operator Surface & Attack Surface Management
 - **Single Web-Managed Workspace** — Clean React 18 dashboard on port 3000 featuring eight dedicated tabs: `[AGENT] [TERMINALS] [TRACE]` | `[BASH] [DESKTOP] [LOGS] [GATEWAY] [HEALTH]`.
@@ -94,7 +94,7 @@ Yummi translates natural language into security workflows with recorded tool evi
 ```
 
 Five runtime components collaborate in a fail-closed architecture:
-1. **orchestrator (Go)** — AI conductor, agentic state machine (Graph / Eino), execution store, and REST/WebSocket API.
+1. **orchestrator (Go)** — AI conductor, agent engine, execution store, and REST/WebSocket API.
 2. **gateway (Rust)** — Fail-closed `nftables` policy engine, IP/hostname scope evaluator, and tamper-evident SHA-256 audit log.
 3. **sandbox (Yummi Pwnbox / Kali Linux)** — Kali workbench running pentest, browser, and terminal MCP tools, Metasploit, Nishang, tmux shell, and XFCE/noVNC desktop.
 4. **docker-proxy** — Repository-built Go broker; restricts requests to the configured sandbox, UID/GID `1000:1000`, allowed exec operations and broker-issued exec IDs. It has no general Docker lifecycle API.
@@ -112,7 +112,7 @@ Comprehensive guides and technical references live in the [`docs/`](docs/) direc
 - **[Security Model](docs/security-model.md)** — Fail-closed network design, threat scanner, and SHA-256 audit chain
 - **[Installation](docs/installation.md)** — Environment prerequisites, container engines, and model setup
 - **[Usage Guide](docs/usage-guide.md)** — Target-First launcher, UI tabs, approval flows, and CLI helper
-- **[Agent Internals](docs/agent/overview.md)** — Graph state machine, Eino ADK, memory store, and verification oracles
+- **[Agent Internals](docs/agent/overview.md)** — Task loop, approvals, memory store and the evidence rule
 - **[Skills & Sub-Agents](docs/agent/skills-and-subagents.md)** — Built-in playbooks and specialist sub-agents
 - **[API Reference](docs/api-reference.md)** — Registered REST endpoints, request examples and WebSocket envelopes
 - **[Errors and Logging](docs/errors-and-logging.md)** — Error codes, the log modules and where to look a code up
@@ -152,7 +152,6 @@ Running `make conf` writes Make syntax to gitignored `.yummi.conf`. Make command
 | `CONTAINER_ENGINE` | `docker`, `podman` (OrbStack uses `docker`) | Selects your container runtime. |
 | `YUMMI_NETWORK_MODE` | `secure`, `insecure-bridge` | Fail-closed network mode (`insecure-bridge` removes internal-network isolation as an explicitly confirmed compatibility workaround). |
 | `YUMMI_LANG` | `en`, `tr` | UI display language (compiled into the Vite bundle at build time). |
-| `YUMMI_AGENT_BACKEND` | `graph`, `eino` | Tag protocol (`graph`) or native tool-calling (`eino`); the wizard writes `eino`. |
 | `YUMMI_OLLAMA_MODEL` | `gpt-oss:20b`, `gpt-oss:120b`, `qwen3` | Local model; wizard blank selection is `gpt-oss:120b`, raw default is `gpt-oss:20b`. |
 | `YUMMI_EINO_MODEL_API_KEY` | *(Secret input)* | Optional OpenRouter/OpenAI API key for frontier cloud reasoning models. |
 

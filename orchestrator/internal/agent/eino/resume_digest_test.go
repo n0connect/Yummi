@@ -10,7 +10,7 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
 )
 
-// buildResumeEvidenceDigest reads from the durable agent_activity table
+// priorCalls reads from the durable agent_activity table
 // (Store.ListActivity returns nothing without a real DB behind it), so these
 // tests need an actual in-memory sqlite connection — not agent.NewStore(nil),
 // which is for tests that only touch the in-process task map.
@@ -34,7 +34,7 @@ func openTestStore(t *testing.T) *agent.Store {
 // because the resumed conversation carried only the original goal plus the
 // terse pause Q&A — nothing about the commands already run. The fix rebuilds
 // a digest from the durable agent_activity log; this locks that behavior in.
-func TestBuildResumeEvidenceDigest(t *testing.T) {
+func TestResumeDigest(t *testing.T) {
 	store := openTestStore(t)
 	task, err := store.Create("session-1", "compromise the target", 15)
 	if err != nil {
@@ -58,7 +58,7 @@ func TestBuildResumeEvidenceDigest(t *testing.T) {
 		Kind: agent.ActCommandDone, Detail: "uid=1(daemon) gid=1(daemon) groups=1(daemon)",
 	})
 
-	digest := buildResumeEvidenceDigest(store, "session-1", task.ID)
+	digest := workLog(priorCalls(store, task.ID))
 
 	for _, want := range []string{
 		"whatweb -a 3 http://198.51.100.10",
@@ -72,10 +72,10 @@ func TestBuildResumeEvidenceDigest(t *testing.T) {
 	}
 }
 
-func TestBuildResumeEvidenceDigestEmptyWhenNoActivity(t *testing.T) {
+func TestResumeDigestEmptyWhenNoActivity(t *testing.T) {
 	store := openTestStore(t)
 	task, _ := store.Create("session-1", "goal", 15)
-	if digest := buildResumeEvidenceDigest(store, "session-1", task.ID); digest != "" {
+	if digest := workLog(priorCalls(store, task.ID)); digest != "" {
 		t.Errorf("expected empty digest for a task with no recorded activity, got:\n%s", digest)
 	}
 }
@@ -83,7 +83,7 @@ func TestBuildResumeEvidenceDigestEmptyWhenNoActivity(t *testing.T) {
 // A sibling task's commands in the same session must never leak into this
 // task's digest — ListActivity is session-scoped, so the filter by TaskID is
 // what keeps tasks isolated.
-func TestBuildResumeEvidenceDigestIsolatesOtherTasksInSameSession(t *testing.T) {
+func TestResumeDigestIsolatesOtherTasksInSameSession(t *testing.T) {
 	store := openTestStore(t)
 	taskA, _ := store.Create("session-1", "goal A", 15)
 	taskB, _ := store.Create("session-1", "goal B", 15)
@@ -97,7 +97,7 @@ func TestBuildResumeEvidenceDigestIsolatesOtherTasksInSameSession(t *testing.T) 
 		Kind: agent.ActCommandDone, Detail: "all ports closed",
 	})
 
-	if digest := buildResumeEvidenceDigest(store, "session-1", taskA.ID); digest != "" {
+	if digest := workLog(priorCalls(store, taskA.ID)); digest != "" {
 		t.Errorf("task A's digest must not contain task B's activity, got:\n%s", digest)
 	}
 }

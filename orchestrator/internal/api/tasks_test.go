@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/agent/eino"
 )
 
 func TestHandleSetTaskAutoApprove_TogglesTheTaskField(t *testing.T) {
@@ -17,7 +18,7 @@ func TestHandleSetTaskAutoApprove_TogglesTheTaskField(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
-	runner := agent.NewRunner(store, nil, nil, nil, agent.Config{})
+	runner := eino.NewRunner(store, nil, nil, eino.Config{})
 	task, err := store.CreateSubtask("sess-1", "recon", 5, "")
 	if err != nil {
 		t.Fatalf("CreateSubtask: %v", err)
@@ -63,7 +64,7 @@ func TestHandleSetTaskAutoApprove_TogglesTheTaskField(t *testing.T) {
 
 func TestHandleSetTaskAutoApprove_UnknownTask(t *testing.T) {
 	store, _ := agent.NewStore(nil)
-	runner := agent.NewRunner(store, nil, nil, nil, agent.Config{})
+	runner := eino.NewRunner(store, nil, nil, eino.Config{})
 
 	r := chi.NewRouter()
 	r.Post("/tasks/{id}/auto-approve", HandleSetTaskAutoApprove(runner))
@@ -78,7 +79,7 @@ func TestHandleSetTaskAutoApprove_UnknownTask(t *testing.T) {
 
 func TestHandleSetTaskAutoApprove_InvalidTaskIDFormat(t *testing.T) {
 	store, _ := agent.NewStore(nil)
-	runner := agent.NewRunner(store, nil, nil, nil, agent.Config{})
+	runner := eino.NewRunner(store, nil, nil, eino.Config{})
 
 	r := chi.NewRouter()
 	r.Post("/tasks/{id}/auto-approve", HandleSetTaskAutoApprove(runner))

@@ -46,3 +46,15 @@ func (p Provider) Headers() map[string]string {
 		"X-Title":      "Yummi Pentest Conductor",
 	}
 }
+
+// BodyFields are the request fields only this provider knows. They switch off
+// OpenRouter's own compression, which silently cuts the middle out of a long prompt:
+// for an agent that is evidence, and Yummi manages its context itself.
+func (p Provider) BodyFields() map[string]any {
+	if p != ProviderOpenRouter {
+		return nil
+	}
+	return map[string]any{
+		"plugins": []map[string]any{{"id": "context-compression", "enabled": false}},
+	}
+}

@@ -97,20 +97,20 @@ func TestResumedRunKeepsPriorEvidenceThroughEveryAttempt(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(model.handler))
 	defer srv.Close()
 
-	r := NewEinoRunner(store, nil, nil, Config{
+	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 		StepBudget: 66,
 	})
-	// The operator's answer to the budget pause: grant 10 more steps.
-	r.mu.Lock()
-	r.resumeMsg[task.ID] = "10"
-	r.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	tk, _ := store.Get(task.ID)
-	if err := r.Run(ctx, &tk); err != nil {
-		t.Fatalf("Run: %v", err)
+	// The operator's answer to the budget pause: grant 10 more steps.
+	c, err := r.claim(task.ID, "10")
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	if err := r.drive(ctx, *c); err != nil {
+		t.Fatalf("drive: %v", err)
 	}
 
 	reqs := model.requests()
@@ -146,9 +146,9 @@ func TestResumeEvidenceSurvivesBusySessionWindow(t *testing.T) {
 	}
 	store.RecordActivity(agent.ActivityEvent{SessionID: "sess-busy", TaskID: mine.ID, Kind: agent.ActCommand, Detail: "nmap -sV 198.51.100.10"})
 	store.RecordActivity(agent.ActivityEvent{SessionID: "sess-busy", TaskID: mine.ID, Kind: agent.ActCommandDone, Detail: "80/tcp open http"})
-	pairs, omitted := resumeEvidence(store, mine.ID)
-	if len(pairs) != 1 || pairs[0].Command != "nmap -sV 198.51.100.10" || omitted != 0 {
-		t.Fatalf("newest evidence for our task was lost in a busy session: pairs=%+v omitted=%d", pairs, omitted)
+	calls := priorCalls(store, mine.ID)
+	if len(calls) != 1 || calls[0].Command != "nmap -sV 198.51.100.10" || calls[0].Result != "80/tcp open http" {
+		t.Fatalf("newest evidence for our task was lost in a busy session: %+v", calls)
 	}
 }
 
@@ -162,20 +162,16 @@ func TestResumeEvidenceBoundsKeepHeadAndTailAndCountsOmitted(t *testing.T) {
 		store.RecordActivity(agent.ActivityEvent{SessionID: "sess-bound", TaskID: task.ID, Kind: agent.ActCommand, Detail: fmt.Sprintf("cmd-%02d", i)})
 		store.RecordActivity(agent.ActivityEvent{SessionID: "sess-bound", TaskID: task.ID, Kind: agent.ActCommandDone, Detail: fmt.Sprintf("res-%02d", i)})
 	}
-	pairs, omitted := resumeEvidence(store, task.ID)
-	if len(pairs) != resumeEvidenceDigestLimit {
-		t.Fatalf("want %d kept pairs, got %d", resumeEvidenceDigestLimit, len(pairs))
+	log := workLog(priorCalls(store, task.ID))
+	if n := strings.Count(log, "- cmd-"); n != workLogHead+workLogTail {
+		t.Fatalf("want %d kept commands, got %d", workLogHead+workLogTail, n)
 	}
-	if pairs[0].Command != "cmd-00" || pairs[resumeEvidenceHeadPairs-1].Command != "cmd-02" {
-		t.Fatalf("head (early topology) not kept: first=%q", pairs[0].Command)
+	for _, kept := range []string{"cmd-00", "cmd-02", "cmd-13", "cmd-29", "res-29"} {
+		if !strings.Contains(log, kept) {
+			t.Fatalf("%s not kept:\n%s", kept, log)
+		}
 	}
-	if last := pairs[len(pairs)-1].Command; last != "cmd-29" {
-		t.Fatalf("most recent command not kept: last=%q", last)
-	}
-	if omitted != 30-resumeEvidenceDigestLimit {
-		t.Fatalf("omitted = %d, want %d", omitted, 30-resumeEvidenceDigestLimit)
-	}
-	if !strings.Contains(renderEvidenceDigest(pairs, omitted), "middle commands omitted for length") {
-		t.Fatal("the omission must be stated in the rendered digest")
+	if strings.Contains(log, "cmd-03") || !strings.Contains(log, "10 middle commands omitted for length") {
+		t.Fatalf("the omission must be stated with its count:\n%s", log)
 	}
 }

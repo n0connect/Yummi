@@ -75,7 +75,7 @@ func HandleListTasks(store *agent.Store) http.HandlerFunc {
 
 // HandleStartTask starts (or resumes) the loop. POST /api/v1/tasks/{id}/start
 // Body is optional: {"message":"..."} carries the operator's answer when
-// resuming a task paused via [ASK_OPERATOR] — without it, the model would
+// resuming a task paused by ask_operator — without it, the model would
 // resume with nothing to go on. A missing/empty/malformed body is fine (plain
 // resume, or the initial Start of a freshly planned task).
 func HandleStartTask(runner agent.TaskRunner) http.HandlerFunc {

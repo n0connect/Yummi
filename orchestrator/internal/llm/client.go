@@ -71,16 +71,9 @@ type Client struct {
 	embedModel string // Ollama embedding model tag (e.g. "nomic-embed-text"); empty = Embed disabled
 }
 
-// defaultHTTPTimeout bounds one /api/chat call. 5 minutes, not the 180s this
-// used to be — live-reproduced: a real multi-part graph task against a local
-// 20B model (jinx-20b) hit this ceiling on an ordinary ~10K-token step
-// prompt (persona+protocol+plan+a discovered doc file's output, nothing
-// pathological), aborting a perfectly healthy turn mid-generation and
-// forcing a retry with the SAME oversized prompt. Matches the default this
-// codebase's OWN Eino ReAct loop already uses for the identical reason
-// (NewOllamaChatModel's timeout, internal/agent/eino/model.go) — local
-// inference legitimately needs more slack than a cloud call, and 180s
-// was simply too tight for anything beyond a short prompt on real hardware.
+// defaultHTTPTimeout bounds one /api/chat call. Local inference is slow: a 20B model
+// needed more than three minutes for an ordinary prompt of 10,000 tokens. The agent
+// loop allows the same time (NewOllamaChatModel).
 const defaultHTTPTimeout = 5 * time.Minute
 
 // NewClient creates an Ollama client with Qwen3-optimised defaults.

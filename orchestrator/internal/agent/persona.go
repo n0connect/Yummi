@@ -11,9 +11,8 @@ import (
 )
 
 // AgentPersona is the document-driven, model-facing persona for the autonomous
-// loop. All prose the model reads (identity, planning guidance) lives in the
-// persona document — never hard-coded in Go. The code only assembles it with
-// the runtime protocol contract.
+// loop. Who Yummi is and how it reasons lives in the persona document and is
+// never hard-coded in Go; the code only adds how the tools are to be used.
 type AgentPersona struct {
 	Identity   string `yaml:"identity"`
 	Principles string `yaml:"principles"`

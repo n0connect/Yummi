@@ -33,7 +33,7 @@ type delegationEntry struct {
 
 // DelegationCoordinator globally bounds specialist concurrency for a Runner,
 // tracks addressable child lifecycles, and supports individual interruption.
-// One instance is shared by every graph state created by the top-level Runner.
+// One instance is shared by every task of the top-level runner.
 type DelegationCoordinator struct {
 	mu      sync.RWMutex
 	sem     chan struct{}

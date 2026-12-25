@@ -6,8 +6,7 @@ import "testing"
 // (Task.PendingGuidance): a chat message sent while a task is already
 // running must reach the task's next turn exactly once, never lost, never
 // duplicated. See handlers_chat.go's findActiveTask/steerableTaskStatus for
-// the routing side and node_step.go/pentest_tools.go's runToolPipeline for
-// the two backends' delivery points.
+// the routing side and eino/pipeline.go for the delivery.
 func TestAppendDrainGuidance(t *testing.T) {
 	db := openTestDB(t)
 	store, err := NewStore(db)

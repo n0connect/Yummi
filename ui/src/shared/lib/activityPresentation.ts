@@ -52,7 +52,7 @@ function concise(value: string, fallback: string): string {
  *
  * 'command' is a deliberate exception: its Summary field IS the model's
  * own one-sentence rationale ("why this command, right now" — see
- * execution.Record.Rationale / agent's emitPipelineActivity/node_tool.go),
+ * execution.Record.Rationale / the agent's pipeline),
  * not raw target-controlled output — that lives in the separate Detail
  * field, which stays server-side-only (json:"-", never sent over the wire;
  * see ActivityEvent.Detail's own doc comment). Generalizing it here was a

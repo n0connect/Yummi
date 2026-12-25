@@ -117,14 +117,13 @@ A persisted explicit `YUMMI_OLLAMA_MODEL` wins over tier selection; override or 
 Any Ollama tag supported by your installed server can be selected. A custom tag receives the Standard tier profile by default. `YUMMI_OLLAMA_NUM_CTX` and `YUMMI_OLLAMA_THINKING` override that profile. Eino inherits the resolved context, with `YUMMI_EINO_MODEL_NUM_CTX` taking precedence for its own calls; supported Ollama-compatible calls receive the context option. Server capabilities still determine which options take effect.
 
 ```bash
-make start YUMMI_AGENT_BACKEND=eino YUMMI_OLLAMA_MODEL=gpt-oss:120b YUMMI_OLLAMA_NUM_CTX=32768
+make start YUMMI_OLLAMA_MODEL=gpt-oss:120b YUMMI_OLLAMA_NUM_CTX=32768
 ```
 
-An explicit `YUMMI_EINO_MODEL_BASE_URL` replaces Ollama for the **conductor and graph loop as well as Eino**. Set the matching model and API key, and include the endpoint's required path prefix. A local compatible server keeps model calls local; choosing a remote endpoint sends model prompts and observations to that provider. Research-provider configuration is separate and executes inside the gateway-routed sandbox; see [Web Research](agent/web-research.md).
+An explicit `YUMMI_EINO_MODEL_BASE_URL` replaces Ollama for the **conductor as well as the agent**. Set the matching model and API key, and include the endpoint's required path prefix. A local compatible server keeps model calls local; choosing a remote endpoint sends model prompts and observations to that provider. Research-provider configuration is separate and executes inside the gateway-routed sandbox; see [Web Research](agent/web-research.md).
 
 ```bash
-make start YUMMI_AGENT_BACKEND=eino \
-  YUMMI_EINO_PROVIDER=openai \
+make start YUMMI_EINO_PROVIDER=openai \
   YUMMI_EINO_MODEL_BASE_URL=http://host.docker.internal:1234/v1 \
   YUMMI_EINO_MODEL_NAME=your-server-model-name
 ```
@@ -137,7 +136,7 @@ make start YUMMI_AGENT_BACKEND=eino \
 make conf
 ```
 
-The wizard writes `.yummi.conf` (gitignored). It detects or asks for engine/network mode, asks for English/Turkish UI language, then local Ollama, OpenRouter, or a custom compatible model endpoint, and optional brain setup. It currently writes `YUMMI_AGENT_BACKEND=eino` for every model choice; select Graph explicitly with `make start YUMMI_AGENT_BACKEND=graph` or edit the configuration. It does not prompt for custom context/thinking overrides.
+The wizard writes `.yummi.conf` (gitignored). It detects or asks for engine/network mode, asks for English/Turkish UI language, then local Ollama, OpenRouter, or a custom compatible model endpoint, and optional brain setup. It does not prompt for custom context/thinking overrides.
 
 API keys are masked during entry but saved as plaintext in `.yummi.conf`; keep that file private. It is read by Make, not automatically by arbitrary `go run` or bare Compose commands. `make conf` overwrites the file, so preserve additional manual settings before rerunning it. See [.yummi.conf.example](../.yummi.conf.example) for optional variables.
 

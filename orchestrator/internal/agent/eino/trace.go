@@ -1,161 +1,115 @@
 package eino
 
-import "sync"
+import (
+	"strings"
+	"sync"
 
-// runTrace collects tool-call outcomes during one Run() invocation. Eino's
-// native tool-calling loop keeps its own chat history internally, but doesn't
-// expose a step-by-step observation log the way graph.go's MemoryContext
-// does — this rebuilds just enough of one (tool outputs + which tools ran)
-// to feed the optional SkillCurator hook on successful completion. Safe for
-// concurrent use: the ADK may dispatch multiple tool calls from one model
-// turn in parallel.
+	"github.com/n0connect/yummi/orchestrator/internal/agent"
+)
+
+// runTrace records every tool call of one run. The framework keeps its own history
+// and does not show it, but the loop needs one: to see whether a finish comes too
+// early, to carry work over into a fresh conversation, to check the evidence of a
+// finding, and for the skill curator. A nil trace records nothing.
 type runTrace struct {
-	mu           sync.Mutex
-	observations []string
-	tools        []string
+	mu    sync.Mutex // specialists of one handoff finish at the same time
+	calls []traceCall
 }
 
-// record appends one tool's raw command (its first token is the tool name
-// knowledge.ListTactics keys tactics by, e.g. "nmap" from "nmap -sV ...")
-// and the result text it returned.
-func (t *runTrace) record(command, result string) {
+// traceCall is one tool call with what the model read as its answer.
+type traceCall struct {
+	Command string
+	Result  string
+	worth   evidenceWorth
+}
+
+// evidenceWorth is what the answer of a call can prove.
+type evidenceWorth int
+
+const (
+	// evidenceNone: no tool wrote it. A refusal, or the summary of a specialist.
+	evidenceNone evidenceWorth = iota
+	// evidenceFailed: the output of a command that did not succeed.
+	evidenceFailed
+	// evidenceProven: the output of a command that succeeded.
+	evidenceProven
+)
+
+func (t *runTrace) record(command, result string, worth evidenceWorth) {
 	if t == nil {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.observations = append(t.observations, result)
-	if tool := firstToken(command); tool != "" {
-		t.tools = append(t.tools, tool)
-	}
+	t.calls = append(t.calls, traceCall{Command: command, Result: result, worth: worth})
 }
 
-// seed loads a resumed run with the evidence its task already gathered before
-// the pause. Every consumer of the trace — the premature-FINISH guard, its
-// coverage audit, and the nudge/retry carry-forward messages — then counts
-// prior work as done. Before this, a resumed run began with an empty trace:
-// the guard saw "zero tool calls" and rebuilt the opening message from the
-// goal alone, so the model redid recon from scratch (live-observed after a
-// budget grant, 2026-10-09; see TestResumedRunKeepsPriorEvidenceThroughEveryAttempt).
-func (t *runTrace) seed(prior []resumeEvidencePair) {
+// seed starts the run of a resumed task with the work done before the pause.
+// Without it the run began with an empty trace, the guard against an early finish
+// saw no work at all, and the model did its recon again from the start.
+func (t *runTrace) seed(prior []traceCall) {
 	if t == nil {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for _, p := range prior {
-		t.observations = append(t.observations, p.Result)
-		t.tools = append(t.tools, firstToken(p.Command))
-	}
+	t.calls = append(append([]traceCall{}, prior...), t.calls...)
 }
 
-// snapshot returns copies of the collected observations and distinct tool
-// names, safe to read after Run()'s event loop has finished.
-func (t *runTrace) snapshot() (observations []string, tools []string) {
-	if t == nil {
-		return nil, nil
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	observations = append([]string{}, t.observations...)
-	seen := make(map[string]bool, len(t.tools))
-	for _, tl := range t.tools {
-		if !seen[tl] {
-			seen[tl] = true
-			tools = append(tools, tl)
-		}
-	}
-	return observations, tools
-}
-
-// pairs returns (tool, result) for every recorded tool call, in call order.
-// Unlike snapshot's deduplicated tool list, this preserves the positional
-// correspondence record() maintains between observations and tools — needed
-// to build a fallback summary that correctly labels each result.
-func (t *runTrace) pairs() []tracePair {
+// all returns the calls so far, in order.
+func (t *runTrace) all() []traceCall {
 	if t == nil {
 		return nil
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	out := make([]tracePair, len(t.observations))
-	for i, obs := range t.observations {
-		tool := "command"
-		if i < len(t.tools) {
-			tool = t.tools[i]
+	return append([]traceCall(nil), t.calls...)
+}
+
+// evidence returns the outputs that a finding may quote.
+func (t *runTrace) evidence() []agent.Evidence {
+	var out []agent.Evidence
+	for _, c := range t.all() {
+		if c.worth != evidenceNone {
+			out = append(out, agent.Evidence{Command: c.Command, Output: c.Result, Failed: c.worth == evidenceFailed})
 		}
-		out[i] = tracePair{Tool: tool, Result: obs}
 	}
 	return out
 }
 
-type tracePair struct{ Tool, Result string }
-
-func firstToken(s string) string {
-	for i, r := range s {
-		if r == ' ' || r == '\t' {
-			return s[:i]
-		}
+// tool is the name the knowledge store keeps tactics under, such as "nmap".
+func (c traceCall) tool() string {
+	name, _, _ := strings.Cut(strings.TrimSpace(c.Command), " ")
+	if name == "" {
+		return "command"
 	}
-	return s
+	return name
 }
 
-// finishCapture holds the structured summary/findings the finish tool
-// received, since Run()'s event loop only sees the final chat message, not
-// the arguments a tool call carried. A pointer to one instance is shared
-// between the finishTool built for a task and the Run() call that built it.
-type finishCapture struct {
-	mu       sync.Mutex
-	summary  string
-	findings []string
-	called   bool
+// capture holds what a terminal tool was called with: the loop sees only the last
+// chat message of a run, and not the arguments of its tool calls.
+type capture[T any] struct {
+	mu     sync.Mutex
+	value  T
+	called bool
 }
 
-func (f *finishCapture) set(summary string, findings []string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.summary, f.findings, f.called = summary, findings, true
+func (c *capture[T]) set(value T) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.value, c.called = value, true
 }
 
-func (f *finishCapture) get() (summary string, findings []string, called bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.summary, f.findings, f.called
+func (c *capture[T]) get() (value T, called bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.value, c.called
 }
 
-// reset clears the capture so the finishTool bound to it can be reused across
-// a bounded re-run (the premature-FINISH guard) without a stale finish from an
-// earlier attempt leaking into the next.
-func (f *finishCapture) reset() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.summary, f.findings, f.called = "", nil, false
-}
-
-// askCapture is finishCapture's sibling for the ask_operator tool: both tools
-// are registered as ReturnDirectly, so Run()'s event loop can't tell from the
-// chat message alone which one ended the turn — it checks these captures.
-type askCapture struct {
-	mu       sync.Mutex
-	question string
-	called   bool
-}
-
-func (a *askCapture) set(question string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.question, a.called = question, true
-}
-
-func (a *askCapture) get() (question string, called bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.question, a.called
-}
-
-// reset clears the ask capture for reuse across a bounded re-run.
-func (a *askCapture) reset() {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.question, a.called = "", false
+// reset makes the capture ready for another attempt of the same run.
+func (c *capture[T]) reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var zero T
+	c.value, c.called = zero, false
 }

@@ -22,9 +22,10 @@ func TestTerminalTool_TermRun_DispatchesWithoutTargetGuard(t *testing.T) {
 	task, _ := store.CreateSubtask("sess-1", "drive a terminal", 5, "")
 
 	mcpExec := &fakeMCPExecer{result: agent.ToolResult{Content: "uid=1000(pentester)"}}
-	pt := newPentestTool(termRunSpec, pentestToolDeps{
-		taskID: task.ID, sessionID: "sess-1", store: store, mcpExec: mcpExec,
-		gate: agent.NewGate(), validator: nil,
+	pt := newPentestTool(termRunSpec, &pipeline{
+		taskRef: taskRef{store: store, sessionID: "sess-1", taskID: task.ID},
+		mcpExec: mcpExec,
+		gate:    agent.NewGate(), validator: nil,
 		approvalMode: func() agent.ApprovalMode { return agent.ModeAuto },
 	})
 
@@ -56,9 +57,10 @@ func TestTerminalTool_TermList_NoParamsDispatches(t *testing.T) {
 	task, _ := store.CreateSubtask("sess-1", "list terminals", 5, "")
 
 	mcpExec := &fakeMCPExecer{result: agent.ToolResult{Content: "no open sessions"}}
-	pt := newPentestTool(termListSpec, pentestToolDeps{
-		taskID: task.ID, sessionID: "sess-1", store: store, mcpExec: mcpExec,
-		gate: agent.NewGate(), validator: nil,
+	pt := newPentestTool(termListSpec, &pipeline{
+		taskRef: taskRef{store: store, sessionID: "sess-1", taskID: task.ID},
+		mcpExec: mcpExec,
+		gate:    agent.NewGate(), validator: nil,
 		approvalMode: func() agent.ApprovalMode { return agent.ModeAuto },
 	})
 

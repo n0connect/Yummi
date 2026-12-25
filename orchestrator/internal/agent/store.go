@@ -154,8 +154,8 @@ func (s *Store) Create(sessionID, goal string, stepBudget int) (Task, error) {
 	return s.create(sessionID, goal, stepBudget, "")
 }
 
-// CreateSubtask registers a new task delegated from parentTaskID (a
-// sub-agent run via [HANDOFF] — see RunSubtask). Identical to Create except
+// CreateSubtask registers a new task delegated from parentTaskID (the run of a
+// specialist). Identical to Create except
 // the resulting Task carries ParentTaskID, so the operator-facing API/WS
 // surface can tie a sub-task's own pending approval back to the task it was
 // spawned from instead of it being an orphaned, undiscoverable ID.
@@ -223,25 +223,17 @@ func (s *Store) ListBySession(sessionID string, limit int) []Task {
 }
 
 // cloneTaskSlices replaces t's slice fields with independent backing arrays.
-// Task is stored and handed out BY VALUE (Get/ListBySession/Event.Task), so a
-// bare struct copy still shares the same backing array for Plan/Findings/
-// ObservationHistory with whatever the map currently holds. Update/Transition
-// mutators (markStepStatus in particular) write into a slice ELEMENT in place
-// (t.Plan[i].Result = ...), which — without this clone — mutates that shared
-// backing array while some other goroutine may be concurrently reading it
-// through an earlier Get() snapshot, entirely outside this store's lock. That
-// is a genuine data race (found via live stress-testing: hammering GET
-// /api/v1/tasks/{id} during an active run produced intermittent invalid JSON,
-// a torn string read). Cloning here, BEFORE mutate runs, guarantees every
-// mutation touches a backing array nobody else has ever seen.
+// A Task is stored and handed out BY VALUE (Get/ListBySession/Event.Task), so a
+// bare struct copy still shares its arrays with the map. A mutator that writes
+// into an element in place would then change what another goroutine is reading
+// from an earlier snapshot, outside this store's lock: a real data race, found by
+// hammering GET /api/v1/tasks/{id} during an active run (a torn string made the
+// JSON invalid). Cloning here, BEFORE mutate runs, gives every mutation an array
+// that nobody else has seen.
 func cloneTaskSlices(t *Task) {
 	t.Plan = append([]PlanStep(nil), t.Plan...)
 	t.Findings = append([]string(nil), t.Findings...)
 	t.FindingRecords = append([]FindingRecord(nil), t.FindingRecords...)
-	t.ObservationHistory = append([]string(nil), t.ObservationHistory...)
-	t.Checkpoint.RecentCommands = append([]string(nil), t.Checkpoint.RecentCommands...)
-	t.Checkpoint.ExecutedCommands = append([]string(nil), t.Checkpoint.ExecutedCommands...)
-	t.Checkpoint.MemoryObservations = append([]string(nil), t.Checkpoint.MemoryObservations...)
 	t.PendingGuidance = append([]string(nil), t.PendingGuidance...)
 }
 
@@ -336,10 +328,9 @@ func (s *Store) AppendGuidance(id, message string) error {
 	})
 }
 
-// DrainGuidance returns and clears all queued guidance for a task. Both
-// backends call this at a tool-call boundary (graph's node_tool.go, Eino's
-// runToolPipeline) so queued messages reach the model on its very next turn
-// — never silently lost, never delivered twice.
+// DrainGuidance returns and clears all queued guidance for a task. The loop calls
+// it with every tool result, so that a queued message reaches the model on its
+// very next turn: never silently lost, never delivered twice.
 func (s *Store) DrainGuidance(id string) []string {
 	s.mu.Lock()
 	t, ok := s.items[id]
@@ -417,10 +408,7 @@ func (s *Store) recoverInterrupted() error {
 			} else {
 				t.Status = StatusPaused
 				t.LastError = "orchestrator restarted; task recovered at a safe step boundary"
-				t.Checkpoint.CurrentNode = nodeStep
 				t.Checkpoint.ResumeAfterRestart = true
-				t.Checkpoint.LastObservation = Wrap("TASK_RECOVERED",
-					"The orchestrator restarted. An in-flight action may not have completed; verify state before repeating side effects.")
 			}
 			t.clearApproval()
 			t.UpdatedAt = time.Now().Unix()

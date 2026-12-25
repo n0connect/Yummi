@@ -1,6 +1,6 @@
 """Coverage for brain's skill-growth parity gap closing: a brain-driven task
 previously never fed Go's skillcurator, so it never grew the skill library
-the way a graph/eino run does automatically on finish. _propose_skill_from_run
+the way a run of the Go agent does automatically on finish. _propose_skill_from_run
 is the fire-and-forget hook that closes that gap from summarize_node — see
 its own doc comment in graph.py for the design rationale (same best-effort,
 can-never-block-the-task contract as _fetch_tool_text).

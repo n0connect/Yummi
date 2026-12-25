@@ -2,9 +2,10 @@ package eino
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cloudwego/eino/components/tool"
@@ -14,112 +15,122 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 )
 
-// handoffDeps is everything the handoff tool needs to delegate a focused
-// subtask to a specialist sub-agent — the same DelegationCoordinator and
-// role map the graph backend's node_handoff.go uses, so both backends share
-// one concurrency quota, one addressable/interruptible run registry, and one
-// TRACE view.
+// handoffDeps is what delegating to specialists needs. The coordinator bounds how
+// many run at once and lets the operator stop a single one.
 type handoffDeps struct {
-	taskID      string
-	sessionID   string
-	store       *agent.Store
-	subAgents   map[string]agent.SubAgentRunner
+	taskRef
+	subAgents   map[string]*Runner
 	hints       map[string]string
 	delegations *agent.DelegationCoordinator
 	timeout     time.Duration
-	// trace records this call the same way runToolPipeline's pentest-tool/
-	// run_command dispatch does (see InvokableRun's defer below for why).
-	// Nil-safe: runTrace.record no-ops on a nil receiver.
-	trace *runTrace
+	trace       *runTrace
 }
 
-type handoffArgs struct {
+// handoffTarget is one specialist and its subtask.
+type handoffTarget struct {
 	Role    string `json:"role"`
 	Subgoal string `json:"subgoal"`
 }
 
-func handoffInfo(subAgents map[string]agent.SubAgentRunner, hints map[string]string) *schema.ToolInfo {
-	desc := "Hand a focused subtask to a specialist sub-agent. Call this more than once in the same turn to delegate " +
-		"to several specialists at once — they run concurrently, not one after another."
-	if block := buildDelegationBlock(subAgents, hints); block != "" {
-		desc += " " + block
+// handoffArgs takes one target, or a list of them that run at the same time.
+type handoffArgs struct {
+	handoffTarget
+	Handoffs []handoffTarget `json:"handoffs"`
+}
+
+func (a handoffArgs) targets() []handoffTarget {
+	if len(a.Handoffs) > 0 {
+		return a.Handoffs
 	}
+	return []handoffTarget{a.handoffTarget}
+}
+
+func handoffInfo(subAgents map[string]*Runner, hints map[string]string) *schema.ToolInfo {
+	role := &schema.ParameterInfo{Type: "string", Desc: "The specialist role to delegate to"}
+	subgoal := &schema.ParameterInfo{Type: "string", Desc: "One clear sentence describing the focused subtask"}
 	return &schema.ToolInfo{
 		Name: "handoff",
-		Desc: desc,
+		Desc: fmt.Sprintf("Hand a focused subtask to a specialist: give role and subgoal. To delegate to several specialists "+
+			"AT ONCE, give handoffs, a list of up to %d such pairs: they run concurrently, not one after another. %s",
+			agent.DefaultConcurrentSubAgents, buildRolesBlock(subAgents, hints)),
 		ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
-			"role":    {Type: "string", Desc: "The specialist role to delegate to", Required: true},
-			"subgoal": {Type: "string", Desc: "One clear sentence describing the focused subtask", Required: true},
+			"role": role, "subgoal": subgoal,
+			"handoffs": {
+				Type: "array", Desc: "Several specialists at once, instead of role and subgoal",
+				ElemInfo: &schema.ParameterInfo{Type: "object", SubParams: map[string]*schema.ParameterInfo{"role": role, "subgoal": subgoal}},
+			},
 		}),
 	}
 }
 
-type handoffTool struct {
-	deps handoffDeps
-}
+type handoffTool struct{ deps handoffDeps }
 
 func newHandoffTool(deps handoffDeps) *handoffTool { return &handoffTool{deps: deps} }
 
-func (ht *handoffTool) Info(_ context.Context) (*schema.ToolInfo, error) {
+func (ht *handoffTool) Info(context.Context) (*schema.ToolInfo, error) {
 	return handoffInfo(ht.deps.subAgents, ht.deps.hints), nil
 }
 
+// InvokableRun runs every target and returns all their results. They share one
+// deadline, so that several take about as long as the slowest. What goes wrong with
+// one of them is told to the model and does not end the task.
 func (ht *handoffTool) InvokableRun(ctx context.Context, argumentsInJSON string, _ ...tool.Option) (string, error) {
 	var args handoffArgs
-	if err := json.Unmarshal([]byte(argumentsInJSON), &args); err != nil {
-		return fmt.Sprintf("invalid tool call arguments: %v", err), nil
+	if problem := decodeArgs(argumentsInJSON, &args); problem != "" {
+		return problem, nil
 	}
-	role := strings.TrimSpace(args.Role)
-	subgoal := strings.TrimSpace(args.Subgoal)
-	sub, ok := ht.deps.subAgents[role]
-	if !ok || subgoal == "" {
-		return fmt.Sprintf("handoff rejected: unknown role %q or empty subgoal; available roles are listed in this tool's description", role), nil
-	}
-
-	ht.emit(agent.ActHandoffIn, role+" specialist delegated", "")
-
-	subCtx, cancel := context.WithTimeout(ctx, ht.deps.timeout)
+	shared, cancel := context.WithTimeout(ctx, ht.deps.timeout)
 	defer cancel()
 
-	delegationID, childCtx, err := ht.deps.delegations.Begin(subCtx, ht.deps.taskID, role, subgoal)
+	targets := args.targets()
+	answers := make([]string, len(targets))
+	var running sync.WaitGroup
+	for i, target := range targets {
+		target.Role, target.Subgoal = strings.TrimSpace(target.Role), strings.TrimSpace(target.Subgoal)
+		sub, known := ht.deps.subAgents[target.Role]
+		if !known || target.Subgoal == "" {
+			answers[i] = fmt.Sprintf("handoff rejected: unknown role %q or empty subgoal; available roles are listed in this tool's description\n", target.Role)
+			continue
+		}
+		ht.deps.emit(agent.ActHandoffIn, target.Role+" specialist delegated", "")
+		id, childCtx, err := ht.deps.delegations.Begin(shared, ht.deps.taskID, target.Role, target.Subgoal)
+		if err != nil {
+			answers[i] = ht.refused(target, err.Error())
+			continue
+		}
+		running.Go(func() {
+			answers[i] = ht.delegate(childCtx, sub, id, target)
+			// It counts as work of this run, or a turn that only delegates would look
+			// like one that did nothing. It is no evidence: a model wrote it.
+			ht.deps.trace.record("handoff "+target.Role, answers[i], evidenceNone)
+		})
+	}
+	running.Wait()
+	if err := ctx.Err(); err != nil {
+		return "", err // the task itself was stopped
+	}
+	return strings.Join(answers, "\n"), nil
+}
+
+// delegate runs one specialist to its end and renders what it found.
+func (ht *handoffTool) delegate(ctx context.Context, sub *Runner, id string, target handoffTarget) string {
+	res, err := sub.runSubtask(ctx, ht.deps.taskRef, target.Subgoal, func(taskID string) {
+		ht.deps.delegations.BindTask(id, taskID)
+	})
+	ht.deps.delegations.Finish(id, err)
 	if err != nil {
 		reason := err.Error()
-		ht.emit(agent.ActHandoffOut, role+" specialist could not complete the subtask", reason)
-		return fmt.Sprintf("Sub-agent %q could not start on subtask %q: %s; handle it yourself or finish", role, subgoal, reason), nil
-	}
-	// Record this delegation as a real tool call the moment a genuine attempt
-	// begins (not on the earlier unknown-role/empty-subgoal rejection, which
-	// did no real work) — unconditionally via defer, success or failure,
-	// mirroring runToolPipeline's own defer. Without this, handoff was
-	// invisible to trace.pairs(), which the premature-FINISH guard reads to
-	// decide whether a turn did "zero tool calls": a turn whose only action
-	// was a successful handoff was reproducibly bounced as if nothing had
-	// happened, forcing the model to needlessly re-delegate (live-observed
-	// 2026-10-09: one real handoff re-run three extra times for exactly this
-	// reason — see the result returned below for the recorded text).
-	var resultText string
-	defer func() { ht.deps.trace.record("handoff "+role, resultText) }()
-	res, runErr := sub.RunSubtask(childCtx, ht.deps.sessionID, subgoal, ht.deps.taskID, func(taskID string) {
-		ht.deps.delegations.BindTask(delegationID, taskID)
-	})
-	ht.deps.delegations.Finish(delegationID, runErr)
-
-	if runErr != nil {
-		reason := runErr.Error()
-		if subCtx.Err() == context.DeadlineExceeded {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			reason = fmt.Sprintf("timed out after %s", ht.deps.timeout)
 		}
-		ht.emit(agent.ActHandoffOut, role+" specialist could not complete the subtask", reason)
-		resultText = fmt.Sprintf("Sub-agent %q failed on subtask %q: %s; handle it yourself or finish", role, subgoal, reason)
-		return resultText, nil
+		return ht.refused(target, reason)
 	}
 
-	// Content-layer fail-closed, identical policy to node_handoff.go: the
-	// sub-agent's summary is LLM-generated and can echo injected content it
-	// observed from hostile tool output.
+	// The summary is a model's text about output that the target controls, so it is
+	// scanned like the output itself.
 	summary := threatscan.StripANSI(res.Summary)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Sub-agent %q completed subtask: %s\n", role, subgoal)
+	fmt.Fprintf(&b, "Sub-agent %q completed subtask: %s\n", target.Role, target.Subgoal)
 	if summary != "" {
 		fmt.Fprintf(&b, "Summary: %s\n", summary)
 		if banner := threatscan.Banner(summary); banner != "" {
@@ -132,17 +143,16 @@ func (ht *handoffTool) InvokableRun(ctx context.Context, argumentsInJSON string,
 			fmt.Fprintf(&b, "  - %s\n", f)
 		}
 	}
-	ht.emit(agent.ActHandoffOut, role+" specialist completed the subtask", summary)
-	resultText = b.String()
-	return resultText, nil
+	// What its commands printed can back a finding of this task too.
+	for _, c := range priorCalls(ht.deps.store, res.ID) {
+		ht.deps.trace.record(c.Command, c.Result, c.worth)
+	}
+	ht.deps.emit(agent.ActHandoffOut, target.Role+" specialist completed the subtask", summary)
+	return b.String()
 }
 
-func (ht *handoffTool) emit(kind agent.ActivityKind, summary, detail string) {
-	if ht.deps.store == nil {
-		return
-	}
-	ht.deps.store.RecordActivity(agent.ActivityEvent{
-		SessionID: ht.deps.sessionID, TaskID: ht.deps.taskID,
-		Kind: kind, Summary: summary, Detail: detail,
-	})
+// refused reports a specialist that could not start or did not get through.
+func (ht *handoffTool) refused(target handoffTarget, reason string) string {
+	ht.deps.emit(agent.ActHandoffOut, target.Role+" specialist could not complete the subtask", reason)
+	return fmt.Sprintf("Sub-agent %q failed on subtask %q: %s; handle it yourself or finish\n", target.Role, target.Subgoal, reason)
 }

@@ -19,7 +19,7 @@ const (
 )
 
 // models says which model serves which part of the program. It is resolved once,
-// so that the conductor, the graph loop and Eino cannot disagree.
+// so that the conductor and the agent cannot disagree.
 type models struct {
 	// numCtx and thinking are the tier defaults with the operator's overrides,
 	// the same values conductor.NewEngineWithOverrides applies to its own calls.
@@ -111,8 +111,7 @@ func connectModels(cfg *config.Config, m models, svc *services) {
 // REPLACES Ollama instead of adding to it: classification hands the same goal
 // text to the same cloud model the moment a task starts, so running both has no
 // privacy benefit (see conductor.ChatBackend). An unset override means "Eino
-// mirrors Ollama", and then the conductor stays on Ollama. The graph backend
-// reuses the conductor's client, so it moves along.
+// mirrors Ollama", and then the conductor stays on Ollama.
 func newConductor(cfg *config.Config, m models) *conductor.Engine {
 	overrides := conductor.TierOverrides{
 		NumCtx:      cfg.OllamaNumCtx,

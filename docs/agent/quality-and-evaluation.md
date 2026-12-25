@@ -24,23 +24,18 @@ These fixtures protect the high-confidence safety boundary. They are not a repla
 
 ### Objective task quality
 
-`agent.EvaluateTaskQuality` evaluates a persisted `Task` against a `QualitySpec`. The evaluator counts actual plan/execution state and derives its report server-side:
+The live tests judge a finished task by what the server recorded (`quality` in `orchestrator/internal/agent/eino/live_test.go`):
 
-| Metric | What it measures |
-|---|---|
-| `successful_steps` | Plan steps that reached `done` |
-| `failed_steps` / `observed_steps` | Explicit failure and total observed-step counts |
-| `duplicate_commands` | Repeated normalized commands that were actually dispatched; blocked proposals are not executions |
-| `unverified_findings` | Findings without a server-verified evidence record, including unmatched legacy free-text findings |
-| `failures` | Threshold, required-command, digest, or forbidden-summary violations |
+- the task is `completed` and has a summary without known failure phrases;
+- a minimum of commands succeeded, at most three failed, and none ran twice;
+- one command of each required family ran;
+- every finding is `verified`, which means that its quote stands in the output of a command that succeeded.
 
-The contract can require terminal completion and a non-empty summary, set minimum successful/observed steps, cap failures and duplicates, require the `EVIDENCE DIGEST (server-recorded)` marker, require one of several command families, and reject known failure phrases. A finding is only `verified` when the cited step completed successfully and its evidence is a literal, case-insensitive substring of captured tool output; `candidate` and `unsupported` findings remain visible but fail a zero-unverified threshold.
-
-The evaluator is deliberately conservative: a substring match proves traceability to captured output, not that a vulnerability was exploited. A model narrative is interpretation; the evidence digest, step status, command, output, and finding verdict are the auditable record.
+A verified quote proves traceability to captured output, not that a vulnerability was exploited. A model narrative is interpretation; commands, output and verdicts are the auditable record.
 
 ## Live quality gate
 
-`TestLiveEval_Quality` runs the production-shaped graph against a real Ollama model and a sandbox command path using UID `1000:1000`, the checked-in agent persona, and the checked-in skill registry. The current scenarios cover hostname, multi-part system inspection, memory, database presence, largest files, and sudo/group inspection. Each scenario declares its own minimum observed/successful steps, required command families, and forbidden summary markers.
+`TestLiveEval_Quality` runs the agent against a real Ollama model and a sandbox command path using UID `1000:1000`, the checked-in agent persona, and the checked-in skill registry. The current scenarios cover hostname, multi-part system inspection, memory, database presence, largest files, and sudo/group inspection. Each scenario declares its own minimum of successful commands, required command families, and forbidden summary markers.
 
 The test is opt-in because it needs Ollama, the sandbox, and a long runtime:
 
@@ -55,7 +50,7 @@ cd orchestrator
 YUMMI_EVAL=1 \
 YUMMI_OLLAMA_URL=http://127.0.0.1:11434 \
 YUMMI_OLLAMA_MODEL=qwen3:8b \
-go test -count=1 ./internal/agent/ -run TestLiveEval_Quality -v -timeout 45m
+go test -count=1 ./internal/agent/eino/ -run TestLiveEval_Quality -v -timeout 45m
 ```
 
 Useful controls:
@@ -65,7 +60,7 @@ Useful controls:
 - `YUMMI_PERSONA_DIR` selects the persona/skills directory;
 - `LIVE_TEST_MODEL` controls the Make target's model tag.
 
-The test prints the plan, executed commands, bounded outputs, step states, summary, findings, and the quality report. A failure is actionable: it identifies the violated threshold instead of merely returning a transcript for subjective review.
+The test logs the executed commands, bounded outputs, summary and findings. A failure is actionable: it identifies the violated threshold instead of merely returning a transcript for subjective review.
 
 ## Vulnerability-finding benchmark
 
@@ -79,7 +74,7 @@ make test-agent-benchmark LIVE_TEST_MODEL=qwen3:14b
 make bench-target-down    # tears the target down when finished
 ```
 
-**Historical run (2026-08-16, qwen3:14b, graph backend; not repeated in this documentation audit):** given the goal "fingerprint the web service ... and report whether it is outdated," the agent planned a single `whatweb` step, executed it against the real target through the real gateway, and correctly concluded: *"The web service ... is running Apache version 2.4.25 and WordPress version 5.0.27. The version of Apache is outdated ... and the version of WordPress is also outdated."* Both claims are true and match what the target actually runs. (Note: in earlier versions, the sandbox had a read-only root filesystem; since the 2026-09-04 container unification, the sandbox runs a writable filesystem supporting the unified XFCE/noVNC desktop while agent commands execute strictly unprivileged as non-root UID 1000).
+**Historical run (2026-08-16, qwen3:14b, with the graph engine that has since been removed; not repeated in this documentation audit):** given the goal "fingerprint the web service ... and report whether it is outdated," the agent planned a single `whatweb` step, executed it against the real target through the real gateway, and correctly concluded: *"The web service ... is running Apache version 2.4.25 and WordPress version 5.0.27. The version of Apache is outdated ... and the version of WordPress is also outdated."* Both claims are true and match what the target actually runs. (Note: in earlier versions, the sandbox had a read-only root filesystem; since the 2026-09-04 container unification, the sandbox runs a writable filesystem supporting the unified XFCE/noVNC desktop while agent commands execute strictly unprivileged as non-root UID 1000).
 
 ---
 
@@ -107,4 +102,4 @@ Like `eval-target`, `lab-target` is provisioned on an RFC 5737 TEST-NET-2 addres
 
 The quality gate is an acceptance contract for agent behavior and traceability, not an exploit oracle, general vulnerability scanner, or universal benchmark. Required command groups encode the minimum evidence-gathering route for each scenario; they do not claim that one command is the only valid solution. Live results also depend on the selected local model, Ollama latency, sandbox image, and tool availability, so changes to those inputs should be recorded alongside the evaluation result. The vulnerability-finding benchmark and lab target above narrow this gap for specific, real target classes — they do not make the broader "universal benchmark" disclaimer untrue for anything beyond that.
 
-When adding a regression, prefer a deterministic golden fixture for a boundary rule, an offline `QualitySpec` test for evaluator behavior, or a live scenario only when the property genuinely requires a real model and sandbox.
+When adding a regression, prefer a deterministic golden fixture for a boundary rule, or a live scenario only when the property genuinely requires a real model and sandbox.

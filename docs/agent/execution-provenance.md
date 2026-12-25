@@ -8,11 +8,11 @@ Blocked structural writes:
 
 - Initial model plans cannot populate command/result/error/duration/retry
   metadata or start in an executed state.
-- Graph and Eino model plan updates share `Store.ReplaceModelPlan`. New steps
+- Model plan updates go through `Store.ReplaceModelPlan`. New steps
   are pending or explicitly skipped, with no execution metadata. Existing
   runner-owned progress is preserved, including its original description;
   omissions and duplicate IDs cannot remove or duplicate recorded progress.
-- Eino completion no longer converts pending steps to done or copies a model
+- Completion no longer converts pending steps to done or copies a model
   summary into execution results. Model completion remains distinct from
   recorded execution progress.
 

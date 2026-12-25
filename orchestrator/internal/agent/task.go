@@ -1,6 +1,8 @@
-// Package agent implements the Yummi agentic task loop: plan-then-execute +
-// ReAct over the existing conductor (LLM+validator) and execution pipeline.
-// Task state lives here, in Go structs — never inside the model's history.
+// Package agent holds what an agentic task is and what outlives one run of it:
+// its state and store, the approval gate, the evidence rule for findings, notes,
+// the activity log and the supervision of commands and specialists. The loop that
+// drives a task is package eino. Task state lives here, in Go structs, and never
+// only inside the model's history.
 package agent
 
 import (
@@ -15,28 +17,25 @@ import (
 type TaskStatus string
 
 const (
-	// StatusPlanning means the plan LLM call is in flight.
+	// StatusPlanning is the state of a task that is being created.
 	StatusPlanning TaskStatus = "planning"
 	// StatusPlanned means a plan exists and the task awaits operator start.
 	StatusPlanned TaskStatus = "planned"
-	// StatusRunning means the step loop is active.
+	// StatusRunning means the loop is active.
 	StatusRunning TaskStatus = "running"
-	// StatusAwaitingApproval means the loop is blocked on a medium+ risk gate.
+	// StatusAwaitingApproval means the loop waits for the operator's approval.
 	StatusAwaitingApproval TaskStatus = "awaiting_approval"
-	// StatusRetryingLLM means the graph is in exponential backoff after an LLM error.
-	StatusRetryingLLM TaskStatus = "retrying_llm"
-	// StatusSummarizing means the graph is compressing observation history.
-	StatusSummarizing TaskStatus = "summarizing"
-	// StatusPaused means the loop stopped and waits for the operator
-	// (ask_operator action, stuck detection, LLM failure, approval timeout).
+	// StatusPaused means the loop stopped and waits for the operator: a question,
+	// a used-up step budget, an approval nobody answered, or a restart.
 	StatusPaused TaskStatus = "paused"
-	// StatusCompleted means the model emitted finish (or budget forced one).
+	// StatusCompleted means the model finished the task.
 	StatusCompleted TaskStatus = "completed"
 	// StatusFailed means an unrecoverable error ended the task.
 	StatusFailed TaskStatus = "failed"
 	// StatusStopped means the operator stopped the task.
 	StatusStopped TaskStatus = "stopped"
-	// StatusInterrupted means the orchestrator restarted while the task was active.
+	// StatusInterrupted is how an older release ended a task it found active after
+	// a restart. Nothing writes it any more; stored tasks still carry it.
 	StatusInterrupted TaskStatus = "interrupted"
 )
 
@@ -54,10 +53,8 @@ func (s TaskStatus) Terminal() bool {
 var validNext = map[TaskStatus][]TaskStatus{
 	StatusPlanning:         {StatusPlanned, StatusFailed, StatusStopped},
 	StatusPlanned:          {StatusRunning, StatusStopped},
-	StatusRunning:          {StatusAwaitingApproval, StatusRetryingLLM, StatusSummarizing, StatusPaused, StatusCompleted, StatusFailed, StatusStopped},
+	StatusRunning:          {StatusAwaitingApproval, StatusPaused, StatusCompleted, StatusFailed, StatusStopped},
 	StatusAwaitingApproval: {StatusRunning, StatusPaused, StatusStopped},
-	StatusRetryingLLM:      {StatusRunning, StatusPaused, StatusFailed, StatusStopped},
-	StatusSummarizing:      {StatusRunning, StatusStopped},
 	StatusPaused:           {StatusRunning, StatusStopped},
 }
 
@@ -86,39 +83,22 @@ type PlanStep struct {
 	Duration    time.Duration `json:"duration,omitempty"`
 	RetryCount  int           `json:"retry_count,omitempty"`
 	Error       string        `json:"error,omitempty"`
-	// Command is the actual shell command dispatched for this step (set by
-	// markStepStatus at completion time, whether it succeeded or failed) — the
-	// operator-facing plan view previously only showed the model's own
-	// natural-language step description, with no record of what was literally
-	// run. Also lets finishNode cross-check the final report against which
-	// tools' commands actually completed vs. failed/aborted.
+	// Command is what was run for this step. Tasks of older releases carry it.
 	Command string `json:"command,omitempty"`
 }
 
-// Checkpoint records the graph position after each node transition for crash recovery.
+// Checkpoint is what a task needs to go on after a restart. Older releases stored
+// more in it; those fields are ignored.
 type Checkpoint struct {
-	TaskID              string       `json:"task_id"`
-	CurrentNode         string       `json:"current_node"`
-	StepIndex           int          `json:"step_index"`
-	RetryCtx            RetryContext `json:"retry_ctx"`
-	TokensUsed          int          `json:"tokens_used"`
-	Summary             string       `json:"summary,omitempty"`
-	LastObservation     string       `json:"last_observation,omitempty"`
-	RecentCommands      []string     `json:"recent_commands,omitempty"`
-	ExecutedCommands    []string     `json:"executed_commands,omitempty"`
-	MemoryObservations  []string     `json:"memory_observations,omitempty"`
-	ConsecutiveFailures int          `json:"consecutive_failures,omitempty"`
-	ResumeAfterRestart  bool         `json:"resume_after_restart,omitempty"`
-	SavedAt             int64        `json:"saved_at"`
+	ResumeAfterRestart bool `json:"resume_after_restart,omitempty"`
 }
 
 // Task is the persistent state of one agentic task.
 type Task struct {
 	ID        string `json:"id"`
 	SessionID string `json:"session_id"`
-	// ParentTaskID is set when this task is a sub-agent run delegated via
-	// [HANDOFF] from another task (see agent.go's Handoffs/RunSubtask). Empty
-	// for a top-level orchestrator task. Lets the UI surface a sub-task's own
+	// ParentTaskID is set when this task is a specialist's run, delegated by
+	// another task. Empty for a top-level task. Lets the UI surface a sub-task's own
 	// pending approval under the parent it was spawned from, instead of it
 	// being invisible to the operator (it has its own task ID the chat/web UI
 	// never otherwise learns about).
@@ -130,26 +110,14 @@ type Task struct {
 	StepBudget   int        `json:"step_budget"`
 	Summary      string     `json:"summary,omitempty"`
 	Findings     []string   `json:"findings,omitempty"`
-	// FindingRecords is the structured, verdict-bearing counterpart to
-	// Findings — see verifyFindingDetail in verdict.go. Additive: only
-	// FindingsDetail entries (title/evidence/step_id) produce a record, so
-	// this may be shorter than Findings. Wire-visible on purpose (title,
-	// evidence, and reason are all already sanitized/server-authored text).
+	// FindingRecords holds the server's verdict on each finding (see findings.go).
+	// Tasks of older releases may have fewer records than findings.
 	FindingRecords []FindingRecord `json:"finding_records,omitempty"`
 	Question       string          `json:"question,omitempty"` // set when paused via ask_operator
 	LastError      string          `json:"last_error,omitempty"`
 	TokensUsed     int             `json:"tokens_used,omitempty"`
 
-	// Checkpoint holds the last saved graph position (crash recovery).
 	Checkpoint Checkpoint `json:"checkpoint,omitempty"`
-
-	// ObservationHistory holds full tool outputs for audit (not persisted —
-	// runtime only). Currently unpopulated by any node, but json:"-" (not
-	// omitempty) deliberately, matching ActivityEvent.Detail's pattern: this
-	// is target-controlled command output, which must never reach a wire
-	// client — it exists for server-side diagnostics, if and when something
-	// starts writing to it, not for UI display.
-	ObservationHistory []string `json:"-"`
 
 	// Pending* describe the command the task is blocked on while
 	// awaiting_approval. They are ephemeral (not persisted) and exist so the
@@ -161,40 +129,20 @@ type Task struct {
 	PendingMCPTool      string `json:"pending_mcp_tool,omitempty"`
 	PendingMCPArgs      string `json:"pending_mcp_args,omitempty"`
 
-	// AutoApproveNonCritical is an operator-set, per-task override: when
-	// true, a proposal whose risk is anything other than high/critical
-	// (conductor.IsHighSeverity) skips the ask_permission gate and runs
-	// immediately, the same way auto mode would — but "high"/"critical" and
-	// anything destructiveFloor forces (ForceApprovalReason) still always
-	// gate, in EITHER mode. This exists because the runner-wide ApprovalMode
-	// is deliberately NOT something a running task can change (SetApprovalMode's
-	// own doc comment: "tasks already mid-loop keep the mode they were built
-	// with") — an operator watching a long recon task who has seen enough
-	// low/medium-risk proposals to trust the pattern had no way to stop
-	// clicking approve for the rest of THIS task without either tolerating
-	// every future task (SetApprovalMode is global) or missing a genuinely
-	// dangerous step (auto mode has no risk floor at all beyond
-	// ForceApprovalReason). Ephemeral like the Pending* fields above — not a
-	// persist() column — it only needs to survive for the running process's
-	// lifetime, not across a restart.
+	// AutoApproveNonCritical is the operator's per-task override of
+	// ask_permission mode: every command below high risk runs without asking.
+	// High and critical commands, destructive ones and output that trips the
+	// threat scan still wait, in both modes. It exists for the operator who has
+	// seen enough of a long recon task to trust the pattern, and wants neither to
+	// go on clicking nor to open the mode for every future task. Not persisted: it
+	// ends with the process.
 	AutoApproveNonCritical bool `json:"auto_approve_non_critical,omitempty"`
 
-	// PendingGuidance holds operator chat messages sent WHILE this task is
-	// already running, queued for delivery into the loop's own context at
-	// its next natural boundary (the next tool result, for the graph and
-	// Eino backends alike). Ephemeral like the Pending*/AutoApproveNonCritical
-	// fields above — never persisted, only needs to survive the running
-	// process's lifetime.
-	//
-	// Exists because, before this field, a chat message sent to a session
-	// with an already-running task was NOT steering — the conductor always
-	// re-classified it as a fresh start_task intent and launched a SECOND,
-	// independent task against the same target (confirmed live, see
-	// CLAUDE.md's live-full-autonomy-run entry). handlers_chat.go now checks
-	// for a non-terminal, non-paused task on the session BEFORE running
-	// conductor classification at all and, if one exists, appends here
-	// instead — deterministic routing, no model judgment call, so it can't
-	// misclassify under on its own.
+	// PendingGuidance holds what the operator wrote in the chat while the task was
+	// running. The loop hands it to the model with the next tool result. The chat
+	// handler appends here before it classifies the message at all, because the
+	// classifier used to start a second task against the same target instead of
+	// steering the running one. Not persisted.
 	PendingGuidance []string `json:"-"`
 
 	CreatedAt int64 `json:"created_at"`

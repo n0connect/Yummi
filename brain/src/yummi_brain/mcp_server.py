@@ -154,7 +154,7 @@ async def yummi_propose_skill(
     task_id: str, session_id: str, goal: str, summary: str, observations: list[str] | None = None
 ) -> str:
     """Submit this task's trajectory to grow Yummi's skill library, the same
-    way a graph/eino-backed run does automatically when it finishes. Call
+    way a run of the Go agent does automatically when it finishes. Call
     this ONCE, after a task succeeds, with the real goal you were given, a
     concise summary of what actually worked, and a few key observations
     (command outputs, tool choices) that captured the approach. This never

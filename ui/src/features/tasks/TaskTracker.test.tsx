@@ -169,7 +169,7 @@ describe('TaskTracker concurrent sub-agent approvals', () => {
       steps_used: 2,
       step_budget: 10
     }
-    // A single [HANDOFF] fan-out to two specialists at once — both awaiting
+    // A single handoff to two specialists at once — both awaiting
     // approval simultaneously (MaxHandoffsPerStep defaults to 4 server-side).
     const subA: AgentTask = {
       id: 'sub-a',

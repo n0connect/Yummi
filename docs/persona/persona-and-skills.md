@@ -27,7 +27,7 @@ The system maintains two distinct persona loaders serving separate subsystems:
 | Persona | Loaded By | Source Files | Purpose |
 |---|---|---|---|
 | **Conductor Persona** | `orchestrator/internal/conductor/persona.go` | `core_identity.yaml`, `safety_boundaries.yaml`, `methodology.yaml`, `output_schema.json` | Drives single-command chat intent parsing and proposals (`conductor.Engine`). |
-| **Agent Persona** | `orchestrator/internal/agent/persona.go` | `agent.yaml` | Shapes disposition and reasoning within the multi-step task state machine (`agent.Runner`). |
+| **Agent Persona** | `orchestrator/internal/agent/persona.go` | `agent.yaml` | Shapes disposition and reasoning within a multi-step task (`eino.Runner`). |
 
 ---
 

@@ -24,8 +24,7 @@ type NoteOutcome struct {
 	Blocked bool
 }
 
-// ApplyNote is the single implementation of the model's note-keeping tool
-// (graph's REMEMBER tag and Eino's remember tool both call it).
+// ApplyNote is the policy behind the model's remember tool.
 //
 // A non-empty value saves or updates the note under key. An EMPTY value forgets
 // the key. Forgetting is the other half of a bounded memory: without it a

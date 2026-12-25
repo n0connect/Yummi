@@ -19,7 +19,7 @@ Core Invariant: **The LLM proposes actions; deterministic software controls appr
   - [Single Command Execution](#flow-single-command)
   - [Autonomous Agent Task Execution](#flow-agentic-task)
   - [Sub-Agent Delegation Fan-Out](#flow-delegation)
-  - [Verification Oracle Pipeline](#flow-oracle)
+  - [Evidence of Findings](#flow-evidence)
   - [Proxy & Traffic Ingestion Bridge](#flow-proxy)
 - [Ecosystem Organization & Modules](#build-ecosystems)
 - [Non-Goals and Out-of-Scope Boundaries](#not-in-scope)
@@ -96,7 +96,7 @@ Two separate channels control execution and routed traffic:
 
 | Component | Language / Runtime | Primary Responsibility | Isolation & Enforcement Boundary |
 |---|---|---|---|
-| **orchestrator** | Go (`CGO_ENABLED=1`) | AI Conductor, Graph state machine / Eino ReAct loop, REST/WebSocket API, execution pipeline, ASM, and reporting engine. | Drops all container capabilities and cannot modify gateway firewall rules directly. It joins the external bridge for model connectivity; the sandbox firewall does not constrain orchestrator-originated traffic. |
+| **orchestrator** | Go (`CGO_ENABLED=1`) | AI Conductor, Eino agent loop, REST/WebSocket API, execution pipeline, ASM, and reporting engine. | Drops all container capabilities and cannot modify gateway firewall rules directly. It joins the external bridge for model connectivity; the sandbox firewall does not constrain orchestrator-originated traffic. |
 | **gateway** | Rust binary (`yummi-gateway`) | Installs fail-closed `nftables` FORWARD rules, evaluates egress scope, logs tamper-evident audit trail. | Isolated from LLM logic and direct command execution; manages network filter only. |
 | **sandbox** | Kali Linux container (`yummi-pwnbox`) | Unified offensive operations workbench (MCP, browser, and terminal tools, Metasploit, Nishang, Kerbrute, OpenVPN), operator Bash (`tmux`), and graphical Desktop (`noVNC`/XFCE). | Default route points to gateway; off-subnet traffic crosses its FORWARD policy. Local/same-subnet traffic does not. |
 | **docker-proxy** | Go broker (`orchestrator/cmd/docker-proxy`) | Filters Docker API requests from orchestrator to host daemon. | Restricts API access to container exec and inspect; container lifecycle mutations are blocked. |
@@ -130,7 +130,7 @@ Yummi includes a dedicated offensive security and bug bounty substrate:
 
 - **Sandbox-resident MCP tools (`sandbox-mcp`)**: typed pentest wrappers, cataloged tools, recon utilities, persistent tmux terminals, Chromium automation, and sandbox-only `web_search` / `web_fetch`. Discover actual schemas through MCP `tools/list`; see [the tool reference](agent/sandbox-execution.md).
 - **In-sandbox browser connection proxy (`sandbox-mcp/browser_proxy.go`)**: Chromium uses an ephemeral loopback HTTP proxy. It checks non-loopback destination hostname policy before DNS/dial, supports CONNECT and WebSocket upgrades, and leaves IP packet enforcement to gateway. This guard applies to managed Chromium, not every arbitrary shell tool.
-- **Verification helpers (`orchestrator/internal/agent/oracle.go`)**: classify supplied output/evidence using response patterns, canary-token matches, HTTP status transitions, and relative response-length differences. The `OracleDOMExecution` label does not itself prove JavaScript ran in a browser, and `OracleOOBInteraction` does not run an independent callback collector. Treat these as evidence heuristics that need review, rather than conclusive exploit verification.
+- **Evidence rule (`orchestrator/internal/agent/findings.go`)**: a finding is `verified` only when its quote stands in the output of a command that succeeded. Labels such as `dom_execution` or `oob_interaction` are guesses from words and patterns; Yummi does not run an independent callback collector.
 - **Hierarchical Asset Tree Store**: SQLite-persisted graph indexing domains, subdomains, IPs, ports, endpoints, parameters, and metadata.
 - **Program Scope Rules & Report Gate**: Session-level scope definitions (`program_scope_rules`) classify assets for reporting. They are distinct from gateway packet scope and do not themselves grant or revoke network access.
 - **Multi-Format Report Generator**: Produces HackerOne Markdown, Bugcrowd VRT, Executive Management summaries, and JSON.
@@ -235,12 +235,11 @@ skips normal command gates; destructive-command floors still require approval.
 Gateway egress approvals are independent. Graph MCP arguments are frozen before
 approval; callers must approve the exact proposal and structured arguments.
 
-### Verification Oracle Pipeline <a id="flow-oracle"></a>
+### Evidence of Findings <a id="flow-evidence"></a>
 
-Captured output and model-supplied finding metadata feed the verification helpers.
-The helpers match evidence against output and classify the proof kind; see the
-limitations above and [verification](agent/execution-provenance.md). An evidence label or
-confidence score is not a substitute for reproducing the finding.
+`agent.JudgeFindings` compares the quote of each claimed finding with the output
+the tools of the run returned; see [the task loop](agent/task-loop.md#finding-verification).
+A verdict is not a substitute for reproducing the finding.
 
 ### Proxy & Traffic Ingestion Bridge <a id="flow-proxy"></a>
 
@@ -256,13 +255,13 @@ See [proxy bridge](api-reference.md).
 ```text
 Parent Agent Task (Top-Level)
       |
-      +---> [HANDOFF] {"handoffs": [{"role": "api-hunter", ...}, {"role": "js-miner", ...}]}
+      +---> handoff {"handoffs": [{"role": "api-hunter", ...}, {"role": "js-miner", ...}]}
               |
-              +---> Child 1: api-hunter (Graph State Machine, Scoped to API skills)
+              +---> Child 1: api-hunter (own run, scoped to API skills)
               |       |---> Records findings -> Shares Knowledge Store
               |       +---> Emits brief summary -> Merged into Parent Observation
               |
-              +---> Child 2: js-miner (Graph State Machine, Scoped to JS mining)
+              +---> Child 2: js-miner (own run, scoped to JS mining)
                       |---> Extracts endpoints -> Updates ASM Asset Tree
                       +---> Emits brief summary -> Merged into Parent Observation
 ```

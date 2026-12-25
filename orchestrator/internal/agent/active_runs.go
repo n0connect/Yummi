@@ -6,7 +6,7 @@ import (
 )
 
 // ActiveRuns knows the task loops of one runner that are running, so that a stop
-// reaches them. Both engines use it.
+// reaches them.
 type ActiveRuns struct {
 	mu     sync.Mutex
 	cancel map[string]context.CancelFunc // keyed by taskID

@@ -93,14 +93,13 @@ var (
 	DelegationNotFound    = define("OR-AGT-008", http.StatusNotFound, Refused, "This delegation does not exist.")
 	DelegationFinished    = define("OR-AGT-009", http.StatusConflict, Refused, "This delegation has already ended.")
 	DelegationUnavailable = define("OR-AGT-010", http.StatusServiceUnavailable, Failed, "Specialist agents are not available.")
-	AgentGraphBroken      = define("OR-AGT-011", http.StatusInternalServerError, Failed, "The agent reached a state it does not know.")
 	AgentReplyInvalid     = define("OR-AGT-012", http.StatusBadGateway, Failed, "The model's answer could not be understood.")
-	SpecialistUnknown     = define("OR-AGT-013", http.StatusBadRequest, Refused, "There is no specialist with this role.")
 	ChatTurnFailed        = define("OR-AGT-014", http.StatusBadGateway, Failed, "The message could not be answered.")
 	TurnInProgress        = define("OR-AGT-015", http.StatusConflict, Refused, "The previous message is still being answered.")
 	TaskNotStopped        = define("OR-AGT-016", http.StatusNotFound, Refused, "The task could not be stopped.")
 	TaskNotStarted        = define("OR-AGT-017", http.StatusConflict, Refused, "The task could not be started.")
 	ApprovalUnanswered    = define("OR-AGT-018", http.StatusConflict, Refused, "Nobody answered the approval in time.")
+	ContextExhausted      = define("OR-AGT-019", http.StatusBadGateway, Failed, "The task no longer fits into the context window of the model. Start a new task with a narrower goal.")
 
 	// Proposals.
 	ProposalsUnavailable = define("OR-PRP-001", http.StatusServiceUnavailable, Failed, "Proposals are not available.")

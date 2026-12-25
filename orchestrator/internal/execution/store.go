@@ -188,10 +188,8 @@ func OutputSink(ctx context.Context) func(source, chunk string) {
 // rationaleFromContext use — same shape as chunkSinkKey/OutputSink above,
 // for the same reason: it lets a command's rationale reach Enqueue/
 // EnqueueMCP without agent.Execer/agent.MCPExecer's interface signatures
-// (shared by both the graph and Eino backends, many call sites each) ever
-// needing to carry an extra parameter. The caller already holds ctx at the
-// point it knows the rationale (node_tool.go, pentest_tools.go/tools.go);
-// wrapping it there is a one-line, purely additive change.
+// needing to carry an extra parameter. The caller already holds ctx at the point
+// it knows the rationale.
 type rationaleCtxKey struct{}
 
 // ContextWithRationale attaches a short, model-stated reason for the
@@ -757,8 +755,8 @@ func (s *Store) finishAndPublish(id, terminalStatus, terminalEvent, output, errT
 
 // finishOrHoldForThreat records an execution result and pauses the
 // single-command assistant loop when its target-controlled output is flagged.
-// Agent tasks have their own graph-level threat_hold node, so holding them here
-// would deadlock that graph while it waits for a terminal execution result.
+// Agent tasks hold flagged output themselves, so holding them here would deadlock
+// the task that waits for a terminal execution result.
 func (s *Store) finishOrHoldForThreat(id, finalStatus, output, errText string) (Record, bool) {
 	rec, ok := s.updateStatusIfIn(id, []string{StatusRunning}, finalStatus, output, errText)
 	if !ok || rec.Mode != "assistant_loop" || rec.SecurityBanner == "" {

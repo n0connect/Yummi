@@ -7,7 +7,9 @@ import (
 
 func TestResearchToolSpecsDoNotExposeProviderAuthority(t *testing.T) {
 	for _, spec := range []pentestToolSpec{webSearchSpec, webFetchSpec, browserSessionSpec} {
-		tool := newPentestTool(spec, pentestToolDeps{})
+		tool := newPentestTool(spec, &pipeline{
+			taskRef: taskRef{},
+		})
 		info, err := tool.Info(context.Background())
 		if err != nil || info.Name != spec.Name {
 			t.Fatalf("tool schema unavailable: %v", err)

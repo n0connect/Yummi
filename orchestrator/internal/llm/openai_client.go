@@ -15,12 +15,9 @@ import (
 
 // OpenAIClient speaks an OpenAI-compatible /v1/chat/completions endpoint —
 // OpenRouter, LM Studio, vLLM, llama.cpp server, or Ollama's own OpenAI-compat
-// surface. It exists so conductor.Engine (and, through it, the graph agent
-// backend, which reuses the same client — see cmd/orchestrator/main.go's
-// `primaryLLM := assistant.LLM()`) can run against a cloud model instead of
-// Ollama's native /api/chat protocol, without conductor's own code needing to
-// know which protocol is underneath: this type and *Client both satisfy
-// conductor.ChatBackend.
+// surface. With it conductor.Engine, and the agent's planning questions, can use a
+// cloud model instead of Ollama's native /api/chat: this type and *Client both
+// satisfy conductor.ChatBackend.
 //
 // Distinct from eino.OpenAIChatClient (internal/agent/eino/openai_llm.go),
 // which is deliberately narrower (agent.LLM's single Chat method only, no

@@ -18,14 +18,13 @@ docs/
   errors-and-logging.md     Error codes, the log module of each program, adding a code
 
   agent/                    Agent design and execution behavior
-    overview.md             Agent architecture: graph state machine vs. Eino ADK vs. Brain
+    overview.md             Agent architecture: the engine, approvals, events and the optional Brain
     browser-automation.md   Modern Chromium automation via Rod, 9 browser tools, accessibility trees
     web-research.md         Controlled sandbox-only web research, web_search/web_fetch, citations
     web-research-qc.md      Browser & research QC test suite, edge-cases and validation results
     execution-provenance.md Structural blacklist protecting runner-owned execution history
     sandbox-confinement.md  Sandbox security boundaries, network isolation, UID 1000, caps
-    graph-and-nodes.md      12-node state machine, routing table, active verification oracles
-    tag-protocol.md         Closed tag vocabulary for deterministic agent-LLM protocol
+    task-loop.md            One run of a task: pipeline, loop guard, finishing, evidence, limits
     memory-and-knowledge.md Targets, findings, procedural tactics, ASM hierarchical asset graph
     skills-and-subagents.md Declarative playbooks, specialist roles and depth-1 delegation
     quality-and-evaluation.md Objective quality metrics and assertion-bearing benchmarks
@@ -59,7 +58,7 @@ The `brain/` directory (located at the repository root) contains an optional Pyt
 - **Attack Surface Management (ASM)**: Automatic discovery and maintenance of hierarchical asset graphs (Domain -> Subdomain -> IP -> Port -> Endpoint -> Parameter, Cloud Buckets, Secrets). See [Memory & Knowledge](agent/memory-and-knowledge.md#asm-matrix) and [API Reference](api-reference.md#assets).
 - **Program Scope Rules & Report Gate**: Session-level bug-bounty scope directives (`include`/`exclude`), live hostname classifier, and report warnings for findings outside program scope; this does not filter them out or grant network access. See [Memory & Knowledge](agent/memory-and-knowledge.md#program-scope) and [API Reference](api-reference.md#scope-rules).
 - **Persistent Tmux Terminal Sessions**: First-class background terminal sessions (`term_open`, `term_run`, `term_read`, `term_wait`, `term_keys`, `term_list`, `term_close`) enabling long-running listeners, VPN connections, and interactive shells. See [Sandbox Execution](agent/sandbox-execution.md#tier-4).
-- **Active Exploit Verification**: Finding validation helpers using output markers and heuristics (`OracleActivePoC`, `OracleDOMExecution`, `OracleOOBInteraction`, `OracleDifferential`). See [Graph & Nodes](agent/graph-and-nodes.md#finding-verification).
+- **Evidence Rule for Findings**: A finding is `verified` only when its quote stands in the output of a command that succeeded. See [The Task Loop](agent/task-loop.md#finding-verification).
 - **Multi-Format Report Engine**: One-click generation of professional penetration testing and bug bounty reports in HackerOne Markdown, Bugcrowd VRT, Executive Summary, or structured JSON. See [Usage Guide](usage-guide.md#reports-usage) and [API Reference](api-reference.md#reports).
 - **HTTP Proxy Traffic Ingestion**: An HTTP flow ingestion endpoint for external proxy integrations; it extracts URL assets/parameters, and does not itself install a proxy or CA. See [API Reference](api-reference.md#proxy).
 - **Two-Stage Exploitation Lab**: Deliberately vulnerable target container (`198.51.100.10`) with Apache path-traversal RCE (CVE-2021-41773) and SUID privilege escalation for full-autonomy evaluation (`make lab-target-up`). See [Quality & Evaluation](agent/quality-and-evaluation.md#lab-target).
@@ -72,7 +71,7 @@ The `brain/` directory (located at the repository root) contains an optional Pyt
 - **Security & Architecture Review Path**:
   [Architecture](architecture.md) -> [Security Model](security-model.md) -> [Sandbox Execution](agent/sandbox-execution.md)
 - **Agent & AI Developer Path**:
-  [Agent Overview](agent/overview.md) -> [Graph & Nodes](agent/graph-and-nodes.md) -> [Tag Protocol](agent/tag-protocol.md) -> [Skills & Subagents](agent/skills-and-subagents.md)
+  [Agent Overview](agent/overview.md) -> [The Task Loop](agent/task-loop.md) -> [Skills & Subagents](agent/skills-and-subagents.md)
 - **Codebase Orientation Path**:
   [Development Guide](development.md) -> [Modules Map](modules/) (Go Orchestrator, Rust Gateway, CLI, UI)
 
@@ -92,7 +91,7 @@ Use these implementation sources when checking a document:
 | REST routes and JSON fields | [routes.go](../orchestrator/internal/api/routes.go) and its handler implementations |
 | WebSocket envelope and replay | [event_hub.go](../orchestrator/internal/api/event_hub.go), execution/task stores |
 | Gateway policy and kernel enforcement | [policy](../gateway/src/policy/mod.rs), [nftables](../gateway/src/network/nftables.rs); inspect both |
-| Graph protocol and nodes | [protocol.go](../orchestrator/internal/agent/protocol.go), [graph.go](../orchestrator/internal/agent/graph.go) |
+| Task loop and tool pipeline | [run.go](../orchestrator/internal/agent/eino/run.go), [pipeline.go](../orchestrator/internal/agent/eino/pipeline.go) |
 | Sandbox tools, roles and skills | MCP `tools/list`, `persona/v0.1/subagents/`, `persona/v0.1/skills/` |
 
 When modifying routes, schemas, security boundaries, UI flows or configuration, update the relevant maintained page in the same change. Distinguish source review, isolated testing and live deployment verification. Check local links/anchors, Make targets, JSON request fields and test identifiers against source. Do not replace a missing implementation with a documentation claim.

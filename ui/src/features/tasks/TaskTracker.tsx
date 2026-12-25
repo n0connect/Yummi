@@ -212,7 +212,7 @@ type Props = {
   onResume: (message: string) => void
   activities?: ActivityEvent[]
   // subTasks holds every currently-live sub-agent task delegated (via
-  // [HANDOFF]) from this one. A single HANDOFF can fan out to several
+  // handoff) from this one. A single handoff can fan out to several
   // specialists AT ONCE (MaxHandoffsPerStep, default 4) that run
   // concurrently — without tracking all of them, a sub-task's pending
   // approval was structurally invisible the moment a sibling's event

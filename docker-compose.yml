@@ -213,8 +213,8 @@ services:
       # (no override; a custom model still gets Standard's fixed 32K context/
       # no-thinking profile unless set here).
       YUMMI_OLLAMA_NUM_CTX: "${YUMMI_OLLAMA_NUM_CTX:-}"
-      # An explicit compatible endpoint supplies conductor/graph chat as well
-      # as Eino tool calling. Blank derives the local Ollama endpoint. Include
+      # An explicit compatible endpoint serves the conductor and the
+      # agent. Blank derives the local Ollama endpoint. Include
       # the endpoint path prefix, e.g. http://host.docker.internal:1234/v1.
       # Hosted endpoints receive the supplied context; they are opt-in.
       YUMMI_EINO_MODEL_BASE_URL: "${YUMMI_EINO_MODEL_BASE_URL:-}"
@@ -223,7 +223,6 @@ services:
       YUMMI_EINO_PROVIDER: "${YUMMI_EINO_PROVIDER:-}"
       YUMMI_EINO_MODEL_NUM_CTX: "${YUMMI_EINO_MODEL_NUM_CTX:-}"
       YUMMI_OLLAMA_THINKING: "${YUMMI_OLLAMA_THINKING:-}"
-      YUMMI_AGENT_BACKEND: "${YUMMI_AGENT_BACKEND:-graph}"
       YUMMI_SANDBOX_EXEC_TIMEOUT: "${YUMMI_SANDBOX_EXEC_TIMEOUT:-}"
       # Background pruning of old chat_messages/agent_activity/executions
       # rows — disabled (0) by default, see internal/retention's package doc

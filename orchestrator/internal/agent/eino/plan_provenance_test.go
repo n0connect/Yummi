@@ -34,7 +34,7 @@ func TestUpdatePlanCannotInventExecutedSteps(t *testing.T) {
 // Architectural invariant: a finish callback may store the model narrative,
 // but must not manufacture successful execution states for arbitrary steps.
 func TestFinishCannotManufactureDonePlanSteps(t *testing.T) {
-	f, err := parser.ParseFile(token.NewFileSet(), "runner.go", nil, 0)
+	f, err := parser.ParseFile(token.NewFileSet(), "run.go", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

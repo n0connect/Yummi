@@ -41,7 +41,7 @@ export YUMMI_OLLAMA_NUM_CTX
 export YUMMI_OLLAMA_THINKING
 export YUMMI_DATA_RETENTION_DAYS
 export YUMMI_SANDBOX_EXEC_TIMEOUT
-# Optional compatible endpoint for conductor/graph chat and Eino tool calling.
+# Optional compatible endpoint for the conductor and the agent.
 # Blank keeps Ollama. See docs/configuration.md for endpoint/model precedence.
 export YUMMI_EINO_MODEL_BASE_URL
 export YUMMI_EINO_MODEL_NAME
@@ -53,7 +53,7 @@ export YUMMI_WEB_SEARCH_MODEL
 export YUMMI_WEB_SEARCH_API_KEY
 # The LangGraph brain (brain/) is a fully separate Python process — see
 # brain/README.md. It never reads YUMMI_OLLAMA_*/YUMMI_EINO_* (those govern
-# the Go orchestrator's own conductor/eino backends); these are its own,
+# the Go orchestrator's own conductor and agent); these are its own,
 # independent model config, exported the same way for the same reason: so
 # `make conf` writing them to .yummi.conf is enough, no flag repeated by
 # hand on every `make brain-run`. All blank by default — brain-run fails
@@ -95,14 +95,6 @@ endif
 # which reads the same YUMMI_LANG from the environment/.yummi.conf.
 YUMMI_LANG ?= en
 export VITE_YUMMI_LANG := $(YUMMI_LANG)
-
-# YUMMI_AGENT_BACKEND: graph (default) or eino — which agentic engine the
-# orchestrator uses. graph is the tag-protocol state machine (best for
-# small/local models); eino is native-tool-calling (best for larger models
-# with reliable function-calling). Runtime env var, read by main.go — unlike
-# YUMMI_LANG this does not need a UI rebuild, just exported before `make start`.
-YUMMI_AGENT_BACKEND ?= graph
-export YUMMI_AGENT_BACKEND
 
 VERSION    ?= v1.1.1b
 GIT_SHA    := $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
@@ -315,7 +307,7 @@ _container-ensure:
 ##         actually need a human: container engine and UI language are
 ##         auto-detected and only asked about when detection genuinely can't
 ##         tell; picking a model is ONE path (local: a model name, cloud: an
-##         API key) with everything else — network mode, agent backend —
+##         API key) with everything else — network mode —
 ##         decided for you. Persists to .yummi.conf so `make build`/
 ##         `make start`/`make brain-run`/etc. never need those flags again.
 ##         Re-run anytime to change any of it.
@@ -374,7 +366,7 @@ conf:
 		2) lang=tr ;; \
 		*) printf "$(RED)[ERROR]$(RESET) $(BOLD)conf$(RESET) $(DIM)Invalid choice '%s' — expected 1-2.$(RESET)\n" "$$langchoice"; exit 1 ;; \
 	esac; \
-	backend=eino; model=""; einoprovider=""; einobaseurl=""; einomodel=""; einoapikey=""; \
+	model=""; einoprovider=""; einobaseurl=""; einomodel=""; einoapikey=""; \
 	printf "\n$(BOLD)Local model or a cloud model?$(RESET)\n\n"; \
 	printf "  $(CYAN)1)$(RESET) Local   $(DIM)— runs on your own machine via Ollama; just needs a model name$(RESET)\n"; \
 	printf "  $(CYAN)2)$(RESET) Cloud   $(DIM)— OpenRouter/OpenAI/any frontier model; just needs an API key$(RESET)\n"; \
@@ -432,7 +424,6 @@ conf:
 		printf "CONTAINER_ENGINE=%s\n" "$$engine"; \
 		printf "YUMMI_NETWORK_MODE=%s\n" "$$mode"; \
 		printf "YUMMI_LANG=%s\n" "$$lang"; \
-		printf "YUMMI_AGENT_BACKEND=%s\n" "$$backend"; \
 		printf "YUMMI_OLLAMA_MODEL=%s\n" "$$model"; \
 		if [ -n "$$einobaseurl" ]; then \
 			printf "YUMMI_EINO_MODEL_BASE_URL=%s\n" "$$einobaseurl"; \
@@ -447,7 +438,7 @@ conf:
 		fi; \
 	} > .yummi.conf; \
 	printf "\n$(GREEN)[PASS]$(RESET) $(BOLD)conf$(RESET) $(DIM)Saved to .yummi.conf$(RESET)\n"; \
-	printf "$(DIM)  engine=$$engine  network=$$mode  lang=$$lang  backend=$$backend$(RESET)\n"; \
+	printf "$(DIM)  engine=$$engine  network=$$mode  lang=$$lang$(RESET)\n"; \
 	if [ -n "$$model" ]; then printf "$(DIM)  local_model=$$model$(RESET)\n"; fi; \
 	if [ -n "$$einomodel" ]; then printf "$(DIM)  cloud=$$einoprovider/$$einomodel$(RESET)\n"; fi; \
 	if [ -n "$$brainmodel" ]; then printf "$(DIM)  brain=$$brainmodel @ $$brainbaseurl$(RESET)\n"; fi; \
@@ -644,7 +635,7 @@ test-agent-live: _check-deps _container-ensure
 	@# replays yesterday's cached PASS instead of re-executing at all, since Go's
 	@# cache doesn't know this test's outcome depends on live container state.
 	@set -o pipefail; cd orchestrator && YUMMI_LIVE=1 YUMMI_OLLAMA_URL=$(OLLAMA_URL) YUMMI_OLLAMA_MODEL=$(LIVE_TEST_MODEL) \
-		go test -count=1 ./internal/agent/ -run TestRunnerLive -v -timeout 15m 2>&1 | tee /tmp/yummi-test-agent-live.out | sed 's/^/  /' || { $(call log_error,agent live,Test failed.); exit 1; }
+		go test -count=1 ./internal/agent/eino/ -run TestRunnerLive -v -timeout 15m 2>&1 | tee /tmp/yummi-test-agent-live.out | sed 's/^/  /' || { $(call log_error,agent live,Test failed.); exit 1; }
 	@if grep -q '^--- SKIP' /tmp/yummi-test-agent-live.out; then \
 		$(call log_warn,agent live,Test was SKIPPED, not actually run against real infra — see the SKIP reason above.); \
 	else \
@@ -662,7 +653,7 @@ test-agent-eval: _check-deps _container-ensure
 	fi
 	@$(call log_info,go test,Running quality scenarios with $(LIVE_TEST_MODEL) + sandbox...)
 	@set -o pipefail; cd orchestrator && YUMMI_EVAL=1 YUMMI_OLLAMA_URL=$(OLLAMA_URL) YUMMI_OLLAMA_MODEL=$(LIVE_TEST_MODEL) \
-		go test -count=1 ./internal/agent/ -run TestLiveEval_Quality -v -timeout 45m 2>&1 | tee /tmp/yummi-test-agent-eval.out | sed 's/^/  /' || { $(call log_error,agent eval,Quality thresholds failed.); exit 1; }
+		go test -count=1 ./internal/agent/eino/ -run TestLiveEval_Quality -v -timeout 45m 2>&1 | tee /tmp/yummi-test-agent-eval.out | sed 's/^/  /' || { $(call log_error,agent eval,Quality thresholds failed.); exit 1; }
 	@if grep -q '^--- SKIP' /tmp/yummi-test-agent-eval.out; then \
 		$(call log_warn,agent eval,Test was SKIPPED, not actually run against real infra — see the SKIP reason above.); \
 	else \
@@ -708,7 +699,7 @@ test-agent-benchmark: _check-deps _container-ensure
 	fi
 	@$(call log_info,go test,Running the vulnerability-finding benchmark with $(LIVE_TEST_MODEL) + sandbox + eval-target...)
 	@set -o pipefail; cd orchestrator && YUMMI_BENCHMARK=1 YUMMI_OLLAMA_URL=$(OLLAMA_URL) YUMMI_OLLAMA_MODEL=$(LIVE_TEST_MODEL) \
-		go test -count=1 ./internal/agent/ -run TestBenchmark_FindsRealVulnerability -v -timeout 15m 2>&1 | tee /tmp/yummi-test-agent-benchmark.out | sed 's/^/  /' || { $(call log_error,agent benchmark,Test failed.); exit 1; }
+		go test -count=1 ./internal/agent/eino/ -run TestBenchmark_FindsRealVulnerability -v -timeout 15m 2>&1 | tee /tmp/yummi-test-agent-benchmark.out | sed 's/^/  /' || { $(call log_error,agent benchmark,Test failed.); exit 1; }
 	@if grep -q '^--- SKIP' /tmp/yummi-test-agent-benchmark.out; then \
 		$(call log_warn,agent benchmark,Test was SKIPPED, not actually run against real infra — see the SKIP reason above.); \
 	else \
@@ -981,8 +972,7 @@ help:
 	@printf "  $(CYAN)YUMMI_NETWORK_MODE=secure|insecure-bridge$(RESET)  $(DIM)default secure — insecure-bridge drops yummi_internal's\n"
 	@printf "    isolation as an engine-bug workaround, and requires typing a confirmation. Prefer OrbStack instead.$(RESET)\n"
 	@printf "  $(CYAN)YUMMI_LANG=en|tr$(RESET)  $(DIM)default en — build-time UI language, baked into the UI at build time (no runtime switch)$(RESET)\n"
-	@printf "  $(CYAN)YUMMI_AGENT_BACKEND=graph|eino$(RESET)  $(DIM)default graph — which agentic engine to run (no rebuild needed to change)$(RESET)\n"
-	@printf "  $(CYAN)YUMMI_EINO_MODEL_BASE_URL/_NAME/_API_KEY/_PROVIDER/_NUM_CTX$(RESET)  $(DIM)optional — configure conductor/graph and Eino\n"
+	@printf "  $(CYAN)YUMMI_EINO_MODEL_BASE_URL/_NAME/_API_KEY/_PROVIDER/_NUM_CTX$(RESET)  $(DIM)optional — configure the conductor and agent\n"
 	@printf "    model calls through an OpenAI-compatible server (local or hosted; with\n"
 	@printf "    _API_KEY as needed). An explicit _BASE_URL overrides Ollama for these model calls. 'make conf' sets all of these interactively.$(RESET)\n"
 	@printf "\n$(BOLD)  Brain$(RESET)  $(DIM)(brain/ — a separate Python/LangGraph agent driving Yummi over MCP; see brain/README.md)$(RESET)\n"

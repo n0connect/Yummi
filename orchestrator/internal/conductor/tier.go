@@ -34,7 +34,7 @@ type TierRegistry struct {
 // name, which is worse than just not pretending a finer distinction exists.
 //
 // `standard` (20B) is NOT recommended for autonomous agent use — live-tested
-// (2026-10-07, a gpt-oss-20b derivative, graph AND Eino backends, a real
+// (2026-10-07, a gpt-oss-20b derivative, a real
 // multi-stage CVE lab): it reliably lost track of the actual target IP
 // across turns, invented nonexistent CLI syntax instead of using the
 // agent's own tool-calling protocol, and on a SEPARATE run (a different
@@ -55,13 +55,13 @@ type TierRegistry struct {
 // Recommended OpenRouter override, if going that route:
 // YUMMI_EINO_MODEL_NAME=minimax/minimax-m2.1 (YUMMI_EINO_PROVIDER=openrouter).
 // Live-tested (2026-10-10) end to end against the same multi-stage CVE
-// lab on the Eino backend: completed the full chain for real in one run —
+// lab: completed the full chain for real in one run —
 // CVE-2021-41773 RCE, opened a persistent reverse-shell terminal session,
 // SUID-python3 GTFOBins privesc to root, read both flags, and saved them
 // via `remember` — plus a clean cross-task memory recall (1 step) and a
-// successful depth-1 sub-agent HANDOFF to a specialist role, all in the
+// successful depth-1 sub-agent handoff to a specialist role, all in the
 // same session. MiniMax built M2 specifically for long, many-small-tool-call
-// agent loops rather than general chat, which is exactly this backend's
+// agent loops rather than general chat, which is exactly the agent's
 // shape (recon/exploit/memory/skill/terminal verbs, not free-form
 // conversation) — and at $0.30/$1.20 per million input/output tokens
 // (OpenRouter pricing, 2026-10-10) it is dramatically cheaper than a

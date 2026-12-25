@@ -43,7 +43,7 @@ Then start the stack:
 make start             # builds missing images
 make start BUILD=1     # rebuild after source/config/language changes
 ```
-Open `http://localhost:3000` after the services are healthy. Every engagement is scoped to a **Session** that tracks conversation history, target scope, the hierarchical asset matrix, structured findings, and background tasks. Language (`YUMMI_LANG`) and model settings persist in `.yummi.conf`; API keys are plaintext in that gitignored file. The current wizard selects `eino`; Graph can be selected with `make start YUMMI_AGENT_BACKEND=graph`. An explicit `YUMMI_EINO_MODEL_BASE_URL` changes the conductor and graph loop as well as Eino. See [Installation](installation.md) for precedence and endpoint configuration.
+Open `http://localhost:3000` after the services are healthy. Every engagement is scoped to a **Session** that tracks conversation history, target scope, the hierarchical asset matrix, structured findings, and background tasks. Language (`YUMMI_LANG`) and model settings persist in `.yummi.conf`; API keys are plaintext in that gitignored file. An explicit `YUMMI_EINO_MODEL_BASE_URL` changes the model of the conductor as well as the agent. See [Installation](installation.md) for precedence and endpoint configuration.
 
 ---
 
@@ -68,7 +68,7 @@ Direct Yummi using natural language or initiate autonomous red-team tasks:
 - **Cited Research Source Cards**: Live and historical research actions render interactive source cards (`ResearchSources.tsx`) showing the source metadata returned by the tools, including URLs, titles, retrieval times, hashes where available, and security notices. Excerpts are safely escaped to protect operator context from untrusted remote text.
 - **Full Browser Automation**: Directs native Chromium inside the sandbox using token-efficient accessibility trees (`@eN` refs including semantic content elements `li`, `td`, `th`, `blockquote`, `code`). The agent can fill forms, click buttons, evaluate JavaScript for DOM XSS, capture screenshots with Set-of-Marks visual overlays, and manage multi-tab workflows.
 - **Single Command Proposals**: Narrow queries ("run nmap on 10.0.0.5") yield structured proposals with risk ratings.
-- **Autonomous Multi-Step Tasks**: Broad goals trigger the state machine graph, generating structured plans and executing steps.
+- **Autonomous Multi-Step Tasks**: Broad goals start a task that plans and works through them step by step.
 - **Command Rationale Surfacing**: Each command row in the execution timeline surfaces the model's explicit rationale explaining why this command was chosen right now.
 - **Persistent Task Summary Cards**: High-visibility terminal completion cards rendering status pills (`✓ COMPLETED`, `✕ FAILED`, `◼ STOPPED`), steps used/budget metrics, executive summary prose, and structured findings with automatic CTF/pentest flag highlighting, 1-click copy interaction, CVE tagging, and direct `Trace ›` navigation. Complete parity across live streaming, page refresh, and session reload.
 - **Approval Toggle**:

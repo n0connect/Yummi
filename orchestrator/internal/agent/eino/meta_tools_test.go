@@ -83,9 +83,10 @@ func TestRunPentestTool_HappyPath(t *testing.T) {
 	}
 
 	mcpExec := &fakeMCPExecer{result: agent.ToolResult{Content: "example.com found 3 subdomains"}}
-	rt := newRunPentestTool(pentestToolDeps{
-		taskID: task.ID, sessionID: "sess-1", store: store, mcpExec: mcpExec,
-		gate: agent.NewGate(), validator: nil,
+	rt := newRunPentestTool(&pipeline{
+		taskRef: taskRef{store: store, sessionID: "sess-1", taskID: task.ID},
+		mcpExec: mcpExec,
+		gate:    agent.NewGate(), validator: nil,
 		approvalMode: func() agent.ApprovalMode { return agent.ModeAuto },
 	})
 
@@ -111,9 +112,10 @@ func TestRunPentestTool_MissingToolName_Rejected(t *testing.T) {
 	store, _ := agent.NewStore(nil)
 	task, _ := store.CreateSubtask("sess-1", "x", 5, "")
 	mcpExec := &fakeMCPExecer{}
-	rt := newRunPentestTool(pentestToolDeps{
-		taskID: task.ID, sessionID: "sess-1", store: store, mcpExec: mcpExec,
-		gate: agent.NewGate(), validator: nil,
+	rt := newRunPentestTool(&pipeline{
+		taskRef: taskRef{store: store, sessionID: "sess-1", taskID: task.ID},
+		mcpExec: mcpExec,
+		gate:    agent.NewGate(), validator: nil,
 		approvalMode: func() agent.ApprovalMode { return agent.ModeAuto },
 	})
 
@@ -133,9 +135,10 @@ func TestRunPentestTool_EmptyTarget_Rejected(t *testing.T) {
 	store, _ := agent.NewStore(nil)
 	task, _ := store.CreateSubtask("sess-1", "x", 5, "")
 	mcpExec := &fakeMCPExecer{}
-	rt := newRunPentestTool(pentestToolDeps{
-		taskID: task.ID, sessionID: "sess-1", store: store, mcpExec: mcpExec,
-		gate: agent.NewGate(), validator: nil,
+	rt := newRunPentestTool(&pipeline{
+		taskRef: taskRef{store: store, sessionID: "sess-1", taskID: task.ID},
+		mcpExec: mcpExec,
+		gate:    agent.NewGate(), validator: nil,
 		approvalMode: func() agent.ApprovalMode { return agent.ModeAuto },
 	})
 

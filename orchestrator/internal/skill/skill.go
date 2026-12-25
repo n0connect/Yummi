@@ -19,9 +19,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/n0connect/yummi/orchestrator/internal/apperr"
-	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 	"gopkg.in/yaml.v3"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
+	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 )
 
 // Skill is one declarative playbook.
@@ -478,16 +480,10 @@ func RenderBody(s Skill) string {
 	return b.String()
 }
 
-// oneLine collapses whitespace and cuts s to at most maxRunes runes, ending
-// with an ellipsis when it had to cut. Rune-safe, so a multi-byte description
-// is never split mid-character.
+// oneLine collapses whitespace and cuts s to at most maxRunes characters, the
+// ellipsis of a cut included.
 func oneLine(s string, maxRunes int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	r := []rune(s)
-	if len(r) <= maxRunes {
-		return s
-	}
-	return string(r[:maxRunes-1]) + "…"
+	return modeltext.Truncate(strings.Join(strings.Fields(s), " "), maxRunes-1, "…")
 }
 
 // Render formats selected skills as a compact prompt block. Empty input yields

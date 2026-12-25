@@ -31,15 +31,12 @@ type Config struct {
 	// see sandbox.Bridge's defaultTimeout doc comment for why the default is
 	// generous (real pentest tooling routinely runs long).
 	SandboxExecTimeout time.Duration
-	// AgentBackend is "eino" (native tool calling) or anything else for the
-	// default "graph" (tag-protocol state machine).
-	AgentBackend string
-	PersonaDir   string
-	AutoSkillDir string // writable store for operator-approved generated skills
-	DockerSocket string
-	OllamaURL    string
-	OllamaModel  string
-	OllamaTier   string // "standard" | "expert"; selects a model only when no explicit model is set
+	PersonaDir         string
+	AutoSkillDir       string // writable store for operator-approved generated skills
+	DockerSocket       string
+	OllamaURL          string
+	OllamaModel        string
+	OllamaTier         string // "standard" | "expert"; selects a model only when no explicit model is set
 	// OllamaNumCtx overrides the resolved profile's context window when positive.
 	// Zero keeps the profile default (currently 32768 for both named tiers).
 	OllamaNumCtx int
@@ -49,7 +46,7 @@ type Config struct {
 	OllamaFallbackModel string // optional lighter LOCAL model the agent loop degrades to when the primary repeatedly fails (empty = no downgrade, breaker still trips)
 	OllamaEmbedModel    string // local Ollama embedding model for semantic retrieval (separate pull from OllamaModel); SemanticRetrieval degrades to StructuredRetrieval if this model isn't actually pulled
 	// EinoModelBaseURL selects an explicit OpenAI-compatible endpoint for
-	// the conductor/graph chat client as well as Eino's ReAct loop in main.go.
+	// the conductor's chat client as well as the agent's.
 	// With no override, Eino derives OllamaURL + "/v1" and inherits the
 	// configured model/profile. Hosted endpoints receive model context.
 	// Explicit URLs must contain the server's path prefix; no "/v1" is
@@ -105,7 +102,6 @@ func Load() *Config {
 		SandboxContainer:     envOr("YUMMI_SANDBOX_CONTAINER", "yummi-sandbox"),
 		SandboxDesktopAddr:   envOr("YUMMI_SANDBOX_DESKTOP_ADDR", "sandbox:6080"),
 		SandboxExecTimeout:   parseDuration(os.Getenv("YUMMI_SANDBOX_EXEC_TIMEOUT")), // 0 = use sandbox.Bridge's own default
-		AgentBackend:         strings.ToLower(strings.TrimSpace(os.Getenv("YUMMI_AGENT_BACKEND"))),
 		PersonaDir:           envOr("YUMMI_PERSONA_DIR", defaultPersonaDir()),
 		AutoSkillDir:         envOr("YUMMI_AUTO_SKILL_DIR", filepath.Join(home, "skills")),
 		DockerSocket:         envOr("YUMMI_DOCKER_SOCKET", defaultDockerSocket()),
@@ -241,14 +237,6 @@ func parseOptionalBool(v string) *bool {
 // never silently loosens the cloud path's own failure-detection latency.
 func (c *Config) usesCloudModel() bool {
 	return c.EinoModelBaseURL != ""
-}
-
-// UsesLocalModel is usesCloudModel's exported negation, for callers outside
-// this package (main.go's agent.Config.LocalModel wiring) that need the
-// same single source of truth rather than re-deriving it from the raw
-// EinoModelBaseURL field.
-func (c *Config) UsesLocalModel() bool {
-	return !c.usesCloudModel()
 }
 
 // RequestTimeout returns the router-wide non-WebSocket request timeout

@@ -1,6 +1,6 @@
 """Loads Yummi's own persona definitions (persona/v0.1/*.yaml) so the brain's
 supervisor and specialists share the SAME identity, tone, and reasoning
-framework as Yummi's Go backends (graph/eino) — instead of a hand-written
+framework as Yummi's Go agent — instead of a hand-written
 approximation baked into graph.py that silently drifts the moment an operator
 edits persona/v0.1 (a real gap: until this module existed, brain/ never
 parsed a persona YAML at all — its prompts were entirely separate prose,

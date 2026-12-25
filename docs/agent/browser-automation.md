@@ -7,7 +7,7 @@ The sandbox MCP server drives `/usr/bin/chromium` through Rod/CDP inside the uni
 ## Architecture <a id="architecture"></a>
 
 ```text
-Graph MCP_TOOL / Eino tool call
+Tool call of the agent
   -> execution.Store -> executor.processMCP
   -> persistent sandboxmcp Docker transport
   -> sandbox BrowserDriver / RodDriver
@@ -25,11 +25,10 @@ The proxy reads the fixed, read-only `http://172.20.0.3:9081/v1/hostname-policy`
 
 Refresh snapshots after navigation or DOM changes; references are ephemeral and can become stale. A successful click response is not enough to prove the intended application state. Observe a fresh post-action result before taking the evidence screenshot.
 
-Example graph actions (the same argument object is used in Eino tool calls):
+Example arguments of `browser_interact`:
 
-```text
-[MCP_TOOL]
-{"tool":"browser_interact","args":{"action":"fill","ref":"@e4","value":"OpenSSH"},"step_id":"s1","risk_level":"low"}
+```json
+{"action":"fill","ref":"@e4","value":"OpenSSH"}
 ```
 
 Use the real `@eN` from the most recent snapshot, not the illustrative reference above.
@@ -66,9 +65,9 @@ Headful Chromium can be watched and operated in the UI DESKTOP tab. Rod stealth 
 
 `browser_storage` can export an authenticated session for authorized sandbox CLI use. Cookies and state files are credentials: their presence is not permission for another target or role. The persistent MCP transport preserves browser state between completed calls; orchestrator shutdown closes it.
 
-## Graph and Eino <a id="dual-backend"></a>
+## Tool calls of the agent <a id="tool-calls"></a>
 
-Graph uses `[MCP_TOOL]` and the discovered tool names; Eino uses native wrappers or its schema discovery/dispatch tools. Both use the execution store, command/threat gates and persistent sandbox transport. A command gate and the gateway egress mode are independent. Missing catalog/client configuration must produce an unavailable-tool result, not host execution.
+The agent has native wrappers for the common tools and reaches the rest with `search_pentest_tools` and `run_pentest_tool`. All calls use the execution store, command/threat gates and persistent sandbox transport. A command gate and the gateway egress mode are independent. Missing catalog/client configuration must produce an unavailable-tool result, not host execution.
 
 See [QC evidence requirements](../../qa/README.md), [dated browser/research QC](web-research-qc.md) and the [17 October deployment snapshot](live-deployment-2026-10-17.md). The latter reports successful direct browser workflows and failed strict autonomous browser sequence cases separately; it is not a certification of every workflow or the current running image.
 

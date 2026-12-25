@@ -6,7 +6,7 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 )
 
-// The limits of the agent loop, for both engines. A Config field that is left at
+// The limits of the agent loop. A Config field that is left at
 // zero means the value here.
 const (
 	// DefaultStepBudget is how many steps a task may take.

@@ -24,10 +24,8 @@ thirdy-party/
 coverage.*
 
 # Compiled dev/integration harnesses (go build ./cmd/test_*) if built in place.
-/test_agent
 /test_engine
 /test_loop
-orchestrator/test_agent
 orchestrator/test_engine
 orchestrator/test_loop
 orchestrator/context_probe

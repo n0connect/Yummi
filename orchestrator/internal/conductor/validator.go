@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
 )
 
 // jsonArtifactPattern catches JSON key-value noise that qwen/llama models
@@ -98,26 +100,14 @@ func (v *Validator) ValidateChatResponse(resp ChatResponse) ChatResponse {
 	return resp
 }
 
-var (
-	thinkBlockPattern    = regexp.MustCompile(`(?is)<think\b[^>]*>.*?</think\s*>`)
-	unclosedThinkPattern = regexp.MustCompile(`(?is)<think\b[^>]*>.*$`)
-	internalTagPattern   = regexp.MustCompile(`(?m)^\s*\[(RUN_COMMAND|UPDATE_PLAN|FINISH|HANDOFF|REMEMBER|ASK_OPERATOR|SEND_FULL|CONTINUE|ABORT|STOP_TASK)\]\s*$`)
-)
+// maxVisibleModelText bounds one field, in characters.
+const maxVisibleModelText = 16 * 1024
 
 // sanitizeVisibleModelText is the final trust boundary for model-authored text
-// that may reach an operator UI. Structured agent protocol, hidden reasoning,
-// and pathological unbounded fields stay server-side.
+// that may reach an operator UI. Hidden reasoning and pathological unbounded
+// fields stay server-side.
 func sanitizeVisibleModelText(text string) string {
-	text = thinkBlockPattern.ReplaceAllString(text, "")
-	text = unclosedThinkPattern.ReplaceAllString(text, "")
-	text = internalTagPattern.ReplaceAllString(text, "")
-	text = strings.TrimSpace(text)
-	const maxVisibleModelText = 16 * 1024
-	runes := []rune(text)
-	if len(runes) > maxVisibleModelText {
-		text = string(runes[:maxVisibleModelText]) + "\n…"
-	}
-	return text
+	return modeltext.Truncate(modeltext.Clean(text), maxVisibleModelText, "\n…")
 }
 
 func firstToken(cmd string) string {
@@ -177,8 +167,7 @@ var simpleCommandPattern = regexp.MustCompile(
 // doesn't recognize at all — is "critical" by default.
 //
 // Note for callers: in ask_permission mode, approval gating is mode-driven,
-// not risk-driven (agent/node_tool.go, eino/pentest_tools.go's
-// runToolPipeline): every proposal there requires an operator click, whatever
+// not risk-driven (agent/eino/pipeline.go): every proposal there requires an operator click, whatever
 // this function returns. The exception is a task whose operator switched on
 // AutoApproveNonCritical. There "low" and "medium" run without a click, so
 // calling a chain "medium" that can start another program skips the approval.
@@ -204,8 +193,7 @@ func requiresApproval(risk string) bool {
 }
 
 // IsHighSeverity reports whether the given risk label is high or critical.
-// Exported: agent/node_tool.go and agent/eino's runToolPipeline both call
-// this to decide whether a task's per-task AutoApproveNonCritical toggle may
+// Exported: the agent's pipeline calls this to decide whether a task's per-task AutoApproveNonCritical toggle may
 // skip the approval gate for a given proposal — "high"/"critical" always
 // gate regardless of the toggle, matching this function's own definition of
 // severe exactly rather than a second, potentially-diverging copy of it.

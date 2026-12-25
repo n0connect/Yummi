@@ -22,7 +22,7 @@ import (
 //     floor and the operator's approval prompt operate on what actually runs
 //     inside the session — approval gating is identical to any other command.
 //
-// Every terminal read/wait result flows back through runToolPipeline's
+// Every terminal read/wait result flows back through the pipeline's
 // threatscan step, so target-controlled terminal output is scanned for
 // prompt-injection/exfiltration before it enters the model's context, exactly
 // like every scan tool's output.

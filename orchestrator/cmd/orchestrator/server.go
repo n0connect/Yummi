@@ -95,7 +95,7 @@ func apiServer(cfg *config.Config, svc *services, loop agentLoop, metrics *healt
 			Sessions: svc.sessions, Knowledge: svc.knowledge, Executions: svc.executions,
 			Assistant: svc.assistant, Approvals: svc.approvals, Ollama: svc.ollama,
 			Bridge: svc.bridge, Gateway: svc.gateway, Terminals: svc.sandboxMCP,
-			Tasks: svc.tasks, Runner: loop.runner, AgentLLM: loop.llm, SchemaHints: loop.schemaHints,
+			Tasks: svc.tasks, Runner: loop.runner, AgentLLM: loop.llm,
 			Skills: loop.skills, PendingSkills: svc.curator, SkillWorker: loop.curator,
 		}),
 		// Covers header and body; generous for any request.

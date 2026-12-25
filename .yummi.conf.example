@@ -37,12 +37,6 @@ YUMMI_NETWORK_MODE=secure
 # — either way it's one keypress (or Enter) to confirm, never silently forced.
 YUMMI_LANG=en
 
-# ── Agentic engine ──────────────────────────────────────────────────────────
-# graph — tag-protocol state machine. eino — native tool-calling ReAct loop.
-# The wizard writes eino; unconfigured Make/Compose defaults to graph.
-# Changing the runtime backend needs container recreation, not a UI rebuild.
-YUMMI_AGENT_BACKEND=eino
-
 # ── Model: pick ONE of the three shapes below ───────────────────────────────
 # `make conf`'s model question is exactly these three choices. Local asks
 # only a model name; Cloud/Custom asks only (plus a model name with a sane

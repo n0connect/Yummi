@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/n0connect/yummi/orchestrator/internal/agent"
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/llm"
 )
@@ -77,10 +76,10 @@ func (c *OpenAIChatClient) Chat(ctx context.Context, system, user string) (strin
 		},
 		"stream": false,
 	}
-	for k, v := range agent.OpenRouterCompressionOff(c.baseURL) {
+	provider := llm.DetectProvider(c.baseURL, c.apiKey)
+	for k, v := range provider.BodyFields() {
 		payload[k] = v
 	}
-	provider := llm.DetectProvider(c.baseURL, c.apiKey)
 	if c.numCtx > 0 && provider == llm.ProviderOllama {
 		payload["options"] = map[string]any{"num_ctx": c.numCtx}
 	}

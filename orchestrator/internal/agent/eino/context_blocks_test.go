@@ -2,10 +2,10 @@ package eino
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
-	"github.com/n0connect/yummi/orchestrator/internal/agent"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
 )
@@ -75,7 +75,9 @@ func TestSkillViewTool_ReturnsBodyAndUnknownNameIsRecoverable(t *testing.T) {
 		Name: "web-recon", Description: "web recon playbook",
 		Triggers: []string{"web"}, Knowledge: "start with whatweb, then gobuster",
 	}})
-	tl := newSkillViewTool(skillViewDeps{taskID: "t1", sessionID: "s1", skills: reg})
+	tl := newSkillViewTool(skillViewDeps{
+		taskRef: taskRef{sessionID: "s1", taskID: "t1"},
+		skills:  reg})
 
 	out, err := tl.InvokableRun(context.Background(), `{"name":"web-recon"}`)
 	if err != nil || !strings.Contains(out, "start with whatweb, then gobuster") {
@@ -88,27 +90,82 @@ func TestSkillViewTool_ReturnsBodyAndUnknownNameIsRecoverable(t *testing.T) {
 }
 
 func TestBuildDelegationBlock_EmptyWithNoSubAgents(t *testing.T) {
-	if got := buildDelegationBlock(nil, nil); got != "" {
+	if got := buildRolesBlock(nil, nil); got != "" {
 		t.Fatalf("no sub-agents should yield empty block, got %q", got)
 	}
 }
 
 func TestBuildDelegationBlock_ListsRoles(t *testing.T) {
-	subAgents := map[string]agent.SubAgentRunner{"web": &agent.Runner{}, "recon": &agent.Runner{}}
-	block := buildDelegationBlock(subAgents, nil)
+	subAgents := map[string]*Runner{"web": {}, "recon": {}}
+	block := buildRolesBlock(subAgents, nil)
 	if !strings.Contains(block, "web") || !strings.Contains(block, "recon") {
 		t.Fatalf("block missing configured roles: %q", block)
 	}
 }
 
 func TestBuildDelegationBlock_RendersHints(t *testing.T) {
-	subAgents := map[string]agent.SubAgentRunner{"web": &agent.Runner{}, "recon": &agent.Runner{}}
+	subAgents := map[string]*Runner{"web": {}, "recon": {}}
 	hints := map[string]string{"web": "probe HTTP(S) targets", "recon": ""}
-	block := buildDelegationBlock(subAgents, hints)
+	block := buildRolesBlock(subAgents, hints)
 	if !strings.Contains(block, "web: probe HTTP(S) targets") {
 		t.Fatalf("block missing rendered hint for web: %q", block)
 	}
 	if !strings.Contains(block, "recon\n") {
 		t.Fatalf("role with empty hint should render as a bare name: %q", block)
+	}
+}
+
+// The memory block frames notes as leads, keeps provenance sections in a fixed
+// order, states the <TARGET> rule only when a command shape is present, and
+// reports what the budget left out.
+func TestFormatMemoryFramingSectionsAndFooter(t *testing.T) {
+	out := formatMemory([]knowledge.MemoryItem{
+		{Kind: "tactic", Text: "gobuster dir -u <TARGET> (worked 2x)"},
+		{Kind: "finding", Text: "[high] SMB signing disabled — relay possible"},
+		{Kind: "context", Text: "[db] mysql on 10.0.0.5:3306"},
+	}, memoryBlockBudget)
+	if strings.Contains(out, "don't rediscover") {
+		t.Fatal("the block must not tell the model to trust memory blindly")
+	}
+	if !strings.Contains(out, "lead to verify") {
+		t.Fatalf("block must frame memory as leads to verify:\n%s", out)
+	}
+	ctxAt := strings.Index(out, "Notes you saved with remember")
+	findAt := strings.Index(out, "Findings recorded for this engagement")
+	tacAt := strings.Index(out, "Command shapes that worked")
+	if ctxAt < 0 || ctxAt >= findAt || findAt >= tacAt {
+		t.Fatalf("sections must be ordered context < finding < tactic:\n%s", out)
+	}
+	if !strings.Contains(out, "Never run a command that still contains <TARGET>") {
+		t.Fatalf("a tactic block must carry the <TARGET> rule:\n%s", out)
+	}
+
+	noTactic := formatMemory([]knowledge.MemoryItem{{Kind: "finding", Text: "x"}}, memoryBlockBudget)
+	if strings.Contains(noTactic, "<TARGET>") {
+		t.Fatal("the <TARGET> rule must appear only when a command shape is shown")
+	}
+}
+
+func TestFormatMemoryBudgetDropsLeastTrustedFirst(t *testing.T) {
+	var items []knowledge.MemoryItem
+	for i := range 50 {
+		items = append(items, knowledge.MemoryItem{Kind: "tactic", Text: fmt.Sprintf("nmap -sV -p%d <TARGET> (worked 1x)", i)})
+	}
+	items = append(items, knowledge.MemoryItem{Kind: "context", Text: "[keep] the operator's scope note"})
+
+	// 900: big enough to clear the header + the context section's own title
+	// line (both grew when the anti-injection sentence was added to
+	// memoryHeader), small enough that most of the 50 tactic lines still
+	// don't fit — the budget-dropping behavior this test exercises.
+	const budget = 900
+	out := formatMemory(items, budget)
+	if len(out) > budget {
+		t.Fatalf("block %d bytes exceeds its budget of %d", len(out), budget)
+	}
+	if !strings.Contains(out, "the operator's scope note") {
+		t.Fatalf("a saved note (higher trust) must survive a budget that drops command shapes:\n%s", out)
+	}
+	if !strings.Contains(out, "more memory items not shown") {
+		t.Fatalf("the omission must be reported, not silent:\n%s", out)
 	}
 }

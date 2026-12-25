@@ -11,14 +11,14 @@ description: >
   OpenAI's smaller open-weight model (MXFP4 quantization, ~90% of its
   parameters are MoE experts). The recommended default for most authorized
   engagements — runs on 16GB+ RAM without a dedicated GPU, and its native
-  function-calling is reliable enough that Yummi's Eino backend (structured
-  tool calls, not the tag-protocol graph engine) is the recommended pairing.
+  function-calling is reliable enough for Yummi's agent engine (structured
+  tool calls).
 
 capabilities:
   context_window: 32768
   thinking_mode: false
   strengths:
-    - "Native, reliable tool-calling — pairs well with the Eino backend's structured tool schemas"
+    - "Native, reliable tool-calling — pairs well with the agent's structured tool schemas"
     - "Runs on 16GB+ system RAM without a dedicated GPU (MXFP4 quantization)"
     - "Handles multi-part goals correctly with Yummi's complexity-scaled step budget"
     - "Consistent structured output for finish/findings summaries"
@@ -28,7 +28,7 @@ capabilities:
 
 behavior_adjustments:
   - "Suitable for multi-step, multi-part proposals within a single engagement"
-  - "Sub-agent delegation (HANDOFF) works reliably for splitting off a focused sub-task"
+  - "Sub-agent delegation (handoff) works reliably for splitting off a focused sub-task"
 
 recommended_for:
   - "Standard web and network assessments"

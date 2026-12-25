@@ -35,13 +35,8 @@ func openTestDB(t *testing.T) *sql.DB {
 	return db
 }
 
-// scriptedOllama serves a fixed sequence of canned replies against Ollama's
-// native /api/chat response shape ({"message":{...},"done":true}) — the
-// format agent.Runner's llm.Client expects, distinct from the OpenAI-shaped
-// endpoint EinoRunner's own ChatModel talks to. This is what lets this
-// package build a REAL graph sub-agent (agent.Runner) for the handoff tool
-// to delegate to, matching the project's own node_handoff_test.go pattern —
-// not a mock of Yummi's own code, just a scripted stand-in for Ollama itself.
+// scriptedOllama answers the planning questions (llm.Client, Ollama's native chat)
+// with a fixed sequence of replies.
 func scriptedOllama(t *testing.T, replies ...string) *llm.Client {
 	t.Helper()
 	var mu sync.Mutex
@@ -61,10 +56,31 @@ func scriptedOllama(t *testing.T, replies ...string) *llm.Client {
 	return llm.NewClient(srv.URL, "test-model")
 }
 
-func newGraphSubAgent(t *testing.T, store *agent.Store, execer agent.Execer, replies ...string) *agent.Runner {
+// scriptedCall is one tool call of a scripted model.
+type scriptedCall struct{ name, args string }
+
+// scriptedToolCalls is a model server that answers with one tool call after another
+// and repeats the last one. It returns its address.
+func scriptedToolCalls(t *testing.T, calls ...scriptedCall) string {
 	t.Helper()
-	cfg := agent.Config{StepBudget: 5, Retry: agent.RetryConfig{MaxAttempts: 1}}
-	return agent.NewRunner(store, scriptedOllama(t, replies...), nil, execer, cfg)
+	var mu sync.Mutex
+	next := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		call := calls[next]
+		next = min(next+1, len(calls)-1)
+		mu.Unlock()
+		toolCallResponse(w, "call", call.name, call.args)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func newSpecialist(t *testing.T, store *agent.Store, execer agent.Execer, calls ...scriptedCall) *Runner {
+	t.Helper()
+	return NewRunner(store, nil, execer, Config{
+		ModelBaseURL: scriptedToolCalls(t, calls...) + "/v1", ModelName: "test", StepBudget: 5, ApprovalMode: agent.ModeAuto,
+	})
 }
 
 func TestHandoffTool_DelegatesToSubAgentAndReturnsSummary(t *testing.T) {
@@ -74,11 +90,7 @@ func TestHandoffTool_DelegatesToSubAgentAndReturnsSummary(t *testing.T) {
 	}
 	execer := agent.NewStoreExecer(execution.NewStore(), 5*time.Second)
 
-	sub := newGraphSubAgent(t, store, execer,
-		`{"steps":[{"id":"s1","description":"assess"}]}`,
-		`[FINISH]
-{"summary":"web assessed, nothing critical","findings":["server: nginx 1.18"]}`,
-	)
+	sub := newSpecialist(t, store, execer, scriptedCall{"finish", `{"summary":"web assessed, nothing critical","findings":["server: nginx 1.18"]}`})
 
 	task, err := store.CreateSubtask("sess-1", "top-level goal", 5, "")
 	if err != nil {
@@ -86,8 +98,8 @@ func TestHandoffTool_DelegatesToSubAgentAndReturnsSummary(t *testing.T) {
 	}
 
 	ht := newHandoffTool(handoffDeps{
-		taskID: task.ID, sessionID: "sess-1", store: store,
-		subAgents:   map[string]agent.SubAgentRunner{"web": sub},
+		taskRef:     taskRef{store: store, sessionID: "sess-1", taskID: task.ID},
+		subAgents:   map[string]*Runner{"web": sub},
 		delegations: agent.NewDelegationCoordinator(3),
 		timeout:     5 * time.Second,
 	})
@@ -114,8 +126,8 @@ func TestHandoffTool_DelegatesToSubAgentAndReturnsSummary(t *testing.T) {
 	}
 }
 
-// A successful handoff must be visible to trace.pairs() — the regression this
-// closes: the premature-FINISH guard reads trace.pairs() to decide whether a
+// A successful handoff must be visible to trace.all() — the regression this
+// closes: the premature-FINISH guard reads trace.all() to decide whether a
 // turn did "zero tool calls," and handoff never recorded into it, so a turn
 // whose only action was a successful delegation was bounced as if nothing had
 // happened (live-observed 2026-10-09: one real handoff re-run three extra
@@ -126,19 +138,15 @@ func TestHandoffTool_RecordsIntoTraceOnSuccess(t *testing.T) {
 		t.Fatalf("NewStore: %v", err)
 	}
 	execer := agent.NewStoreExecer(execution.NewStore(), 5*time.Second)
-	sub := newGraphSubAgent(t, store, execer,
-		`{"steps":[{"id":"s1","description":"assess"}]}`,
-		`[FINISH]
-{"summary":"web assessed"}`,
-	)
+	sub := newSpecialist(t, store, execer, scriptedCall{"finish", `{"summary":"web assessed"}`})
 	task, err := store.CreateSubtask("sess-1", "top-level goal", 5, "")
 	if err != nil {
 		t.Fatalf("CreateSubtask: %v", err)
 	}
 	trace := &runTrace{}
 	ht := newHandoffTool(handoffDeps{
-		taskID: task.ID, sessionID: "sess-1", store: store,
-		subAgents:   map[string]agent.SubAgentRunner{"web": sub},
+		taskRef:     taskRef{store: store, sessionID: "sess-1", taskID: task.ID},
+		subAgents:   map[string]*Runner{"web": sub},
 		delegations: agent.NewDelegationCoordinator(3),
 		timeout:     5 * time.Second,
 		trace:       trace,
@@ -148,35 +156,36 @@ func TestHandoffTool_RecordsIntoTraceOnSuccess(t *testing.T) {
 		t.Fatalf("InvokableRun: %v", err)
 	}
 
-	pairs := trace.pairs()
+	pairs := trace.all()
 	if len(pairs) != 1 {
 		t.Fatalf("want exactly 1 recorded pair, got %d", len(pairs))
 	}
-	if pairs[0].Tool != "handoff" || !strings.Contains(pairs[0].Result, "web assessed") {
+	if pairs[0].tool() != "handoff" || !strings.Contains(pairs[0].Result, "web assessed") {
 		t.Fatalf("recorded pair = %+v, want tool=handoff and the sub-agent's summary", pairs[0])
 	}
 }
 
 // A FAILED handoff (sub-agent error, timeout) must also record — a genuine
-// attempt happened and produced a real (if unhappy) result, matching
-// runToolPipeline's own unconditional defer for pentest tools/run_command.
+// attempt happened and produced a real (if unhappy) result, like every
+// other call.
 func TestHandoffTool_RecordsIntoTraceOnSubAgentFailure(t *testing.T) {
 	store, err := agent.NewStore(openTestDB(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
-	// A sub-agent whose scripted model reply is invalid JSON makes CreateAndPlan
-	// fail inside RunSubtask — a real, if early, failure.
-	execer := agent.NewStoreExecer(execution.NewStore(), 5*time.Second)
-	sub := agent.NewRunner(store, failingLLM{}, nil, execer, agent.Config{StepBudget: 5})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"error":{"message":"the model is gone"}}`, http.StatusBadRequest)
+	}))
+	defer srv.Close()
+	sub := NewRunner(store, nil, nil, Config{ModelBaseURL: srv.URL + "/v1", ModelName: "test", StepBudget: 5})
 	task, err := store.CreateSubtask("sess-1", "top-level goal", 5, "")
 	if err != nil {
 		t.Fatalf("CreateSubtask: %v", err)
 	}
 	trace := &runTrace{}
 	ht := newHandoffTool(handoffDeps{
-		taskID: task.ID, sessionID: "sess-1", store: store,
-		subAgents:   map[string]agent.SubAgentRunner{"web": sub},
+		taskRef:     taskRef{store: store, sessionID: "sess-1", taskID: task.ID},
+		subAgents:   map[string]*Runner{"web": sub},
 		delegations: agent.NewDelegationCoordinator(3),
 		timeout:     5 * time.Second,
 		trace:       trace,
@@ -186,29 +195,21 @@ func TestHandoffTool_RecordsIntoTraceOnSubAgentFailure(t *testing.T) {
 		t.Fatalf("InvokableRun: %v", err)
 	}
 
-	pairs := trace.pairs()
+	pairs := trace.all()
 	if len(pairs) != 1 {
 		t.Fatalf("want exactly 1 recorded pair even on sub-agent failure, got %d", len(pairs))
 	}
-	if pairs[0].Tool != "handoff" || !strings.Contains(pairs[0].Result, "failed") {
+	if pairs[0].tool() != "handoff" || !strings.Contains(pairs[0].Result, "failed") {
 		t.Fatalf("recorded pair = %+v, want tool=handoff and a failure message", pairs[0])
 	}
-}
-
-// failingLLM always errors — enough to make a sub-agent's CreateAndPlan fail
-// without needing a real or scripted HTTP server for this one negative case.
-type failingLLM struct{}
-
-func (failingLLM) Chat(_ context.Context, _, _ string) (string, error) {
-	return "", fmt.Errorf("simulated LLM failure")
 }
 
 func TestHandoffTool_UnknownRoleRejected(t *testing.T) {
 	store, _ := agent.NewStore(nil)
 	task, _ := store.CreateSubtask("sess-1", "goal", 5, "")
 	ht := newHandoffTool(handoffDeps{
-		taskID: task.ID, sessionID: "sess-1", store: store,
-		subAgents:   map[string]agent.SubAgentRunner{"web": &agent.Runner{}},
+		taskRef:     taskRef{store: store, sessionID: "sess-1", taskID: task.ID},
+		subAgents:   map[string]*Runner{"web": {}},
 		delegations: agent.NewDelegationCoordinator(3),
 		timeout:     5 * time.Second,
 	})
@@ -222,8 +223,32 @@ func TestHandoffTool_UnknownRoleRejected(t *testing.T) {
 	}
 }
 
+// What a specialist's command printed can back a finding of the task that delegated.
+func TestHandoffTool_SpecialistOutputIsEvidenceForTheParent(t *testing.T) {
+	store := openTestStore(t)
+	sub := newSpecialist(t, store, agent.NewStoreExecer(realShellStore(t), 5*time.Second),
+		scriptedCall{"run_command", `{"command":"echo 22/tcp open ssh","rationale":"r","risk_level":"low"}`},
+		scriptedCall{"finish", `{"summary":"ssh is open"}`})
+	task, err := store.CreateSubtask("sess-1", "goal", 5, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trace := &runTrace{}
+	ht := newHandoffTool(handoffDeps{
+		taskRef: taskRef{store: store, sessionID: "sess-1", taskID: task.ID}, subAgents: map[string]*Runner{"recon": sub},
+		delegations: agent.NewDelegationCoordinator(3), timeout: 10 * time.Second, trace: trace,
+	})
+	if _, err := ht.InvokableRun(context.Background(), `{"role":"recon","subgoal":"look at ssh"}`); err != nil {
+		t.Fatal(err)
+	}
+	rec := agent.JudgeFindings([]agent.FindingClaim{{Title: "ssh", Evidence: "22/tcp open ssh"}}, trace.evidence())[0]
+	if rec.Verdict != agent.VerdictVerified {
+		t.Fatalf("record = %+v, want verified", rec)
+	}
+}
+
 func TestHandoffInfo_ListsConfiguredRoles(t *testing.T) {
-	ht := newHandoffTool(handoffDeps{subAgents: map[string]agent.SubAgentRunner{"web": &agent.Runner{}, "recon": &agent.Runner{}}})
+	ht := newHandoffTool(handoffDeps{subAgents: map[string]*Runner{"web": {}, "recon": {}}})
 	info, err := ht.Info(context.Background())
 	if err != nil {
 		t.Fatalf("Info: %v", err)

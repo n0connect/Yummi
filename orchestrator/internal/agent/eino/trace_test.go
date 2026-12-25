@@ -4,43 +4,48 @@ import "testing"
 
 func TestRunTrace_RecordAndSnapshot(t *testing.T) {
 	tr := &runTrace{}
-	tr.record("nmap -sV 10.0.0.5", "Nmap done: 1 host up")
-	tr.record("nmap -p- 10.0.0.6", "Nmap done: 2 hosts up")
-	tr.record("gobuster dir -u http://x -w common.txt", "found /admin")
+	tr.record("nmap -sV 10.0.0.5", "Nmap done: 1 host up", evidenceProven)
+	tr.record("nmap -p- 10.0.0.6", "Nmap done: 2 hosts up", evidenceProven)
+	tr.record("gobuster dir -u http://x -w common.txt", "found /admin", evidenceProven)
 
-	obs, tools := tr.snapshot()
-	if len(obs) != 3 {
-		t.Fatalf("observations = %v, want 3", obs)
+	tr.record("curl http://x", "TOOL_FAILED", evidenceFailed)
+	tr.record("rm -rf /", "COMMAND_BLOCKED", evidenceNone)
+	calls := tr.all()
+	if len(calls) != 5 || calls[0].tool() != "nmap" || calls[2].tool() != "gobuster" {
+		t.Fatalf("calls = %+v", calls)
 	}
-	// Distinct tool names only, keyed by first token of the recorded command.
-	if len(tools) != 2 || tools[0] != "nmap" || tools[1] != "gobuster" {
-		t.Fatalf("tools = %v, want [nmap gobuster]", tools)
+	// What never ran is no evidence, and what failed says so.
+	if e := tr.evidence(); len(e) != 4 || e[2].Failed || !e[3].Failed {
+		t.Fatalf("evidence = %+v", e)
 	}
 }
 
 func TestRunTrace_NilSafe(t *testing.T) {
 	var tr *runTrace
-	tr.record("nmap 10.0.0.5", "out") // must not panic
-	obs, tools := tr.snapshot()
-	if obs != nil || tools != nil {
-		t.Fatalf("nil trace snapshot should be nil, got obs=%v tools=%v", obs, tools)
+	tr.record("nmap 10.0.0.5", "out", evidenceProven) // must not panic
+	if tr.all() != nil || tr.evidence() != nil {
+		t.Fatal("a nil trace must be empty")
 	}
 }
 
 func TestFinishCapture_SetAndGet(t *testing.T) {
-	fc := &finishCapture{}
-	if _, _, called := fc.get(); called {
+	fc := &capture[report]{}
+	if _, called := fc.get(); called {
 		t.Fatal("fresh capture should report not called")
 	}
-	fc.set("done: found nothing", []string{"port 22 open"})
-	summary, findings, called := fc.get()
-	if !called || summary != "done: found nothing" || len(findings) != 1 || findings[0] != "port 22 open" {
-		t.Fatalf("unexpected capture state: summary=%q findings=%v called=%v", summary, findings, called)
+	fc.set(report{Summary: "done: found nothing", Findings: looseFindings{{Title: "port 22 open"}}})
+	rep, called := fc.get()
+	if !called || rep.Summary != "done: found nothing" || len(rep.Findings) != 1 || rep.Findings[0].Title != "port 22 open" {
+		t.Fatalf("unexpected capture state: %+v called=%v", rep, called)
+	}
+	fc.reset()
+	if _, called := fc.get(); called {
+		t.Fatal("a reset capture should report not called")
 	}
 }
 
 func TestAskCapture_SetAndGet(t *testing.T) {
-	ac := &askCapture{}
+	ac := &capture[string]{}
 	if _, called := ac.get(); called {
 		t.Fatal("fresh capture should report not called")
 	}

@@ -2,8 +2,11 @@ package eino
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/cloudwego/eino/adk"
 )
 
 func TestParseBudgetAnswer(t *testing.T) {
@@ -37,7 +40,7 @@ func TestGrantBudgetCapsAtTotal(t *testing.T) {
 }
 
 func TestIsBudgetExhausted(t *testing.T) {
-	if !isBudgetExhausted(errors.New("NodeRunError: exceeds max iterations")) {
+	if !isBudgetExhausted(fmt.Errorf("node run: %w", adk.ErrExceedMaxIterations)) {
 		t.Error("expected budget error to be recognised")
 	}
 	if isBudgetExhausted(errors.New("connection refused")) {

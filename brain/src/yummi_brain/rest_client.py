@@ -169,13 +169,13 @@ class YummiClient:
 
     # Deliberately NOT a raw knowledge write, unlike what the comment above
     # this section warns against: this submits to the exact same quarantined
-    # pending_skills queue graph/eino feed internally (skillcurator.Worker →
+    # pending_skills queue the Go agent feeds internally (skillcurator.Worker →
     # Curator.ProposeFromTask → sanitize + threatscan + operator-approval
     # gate, orchestrator/internal/api/handlers_skills.go's
     # HandleProposeSkillTrajectory). Nothing here ever becomes a live skill
-    # without the same explicit `POST .../approve` an auto-drafted graph/eino
+    # without the same explicit `POST .../approve` an auto-drafted Go agent
     # skill already requires — this closes brain's one real remaining gap
-    # (its tasks previously never grew the skill library the way graph/eino
+    # (its tasks previously never grew the skill library the way the Go agent
     # runs do), not a new unreviewed-write surface.
     async def propose_skill(
         self, task_id: str, session_id: str, goal: str, summary: str, observations: list[str] | None = None

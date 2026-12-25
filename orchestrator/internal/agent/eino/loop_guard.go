@@ -10,20 +10,10 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/scope"
 )
 
-// loop_guard.go: the Eino backend's own copy of graph.go's stuck/duplicate/
-// thrash detection (orchestrator/internal/agent's unexported commandHash/
-// pushWindow/isStuck/windowCount/toolThrash, guarding node_tool.go). The
-// graph backend has always had this; Eino never did — runToolPipeline's own
-// comment claimed commands pass "validation, stuck, and duplicate checks"
-// but no such check existed here, so a weak/distracted model (confirmed
-// live, via OpenRouter) could re-run the exact same command indefinitely
-// with no pushback, burning the step budget without making progress.
-//
-// A fresh, small, package-local copy rather than exporting and reusing the
-// graph package's helpers: the logic is ~30 lines of pure functions with no
-// dependency on GraphState, and duplicating it here keeps this fix isolated
-// to the Eino backend — zero risk of a rename/refactor regressing the
-// already-stable, more heavily relied-on graph backend.
+// The loop guard refuses commands that cannot teach the model anything new: the
+// same command again, the same few in a circle, one tool with trivially different
+// flags, or one route tried over and over. Without it a weak model spends its whole
+// step budget on repetition.
 
 const (
 	loopWindowSize   = 6
@@ -31,12 +21,8 @@ const (
 	loopToolThrashAt = 4
 )
 
-// loopGuard tracks one task's recent commands to catch repetition. One
-// instance is created per Run() call and shared (via a pointer field on
-// runCommandDeps/pentestToolDeps) across every tool call in that task — safe
-// without a mutex because runner.go pins Eino's ToolsNode to
-// ExecuteSequentially: true specifically so per-task state like this is
-// never touched concurrently.
+// loopGuard remembers the recent commands of one run. It needs no lock, because the
+// tools of a run are called one after another (ExecuteSequentially).
 type loopGuard struct {
 	hashes   []string // commandHash fingerprints, most recent last
 	cmds     []string // raw commands, same order, for thrash/display
@@ -55,8 +41,7 @@ func (g *loopGuard) check(command string) string {
 	if loopIsStuck(g.hashes) {
 		msg := "You are repeating the same commands. Recent: [" + strings.Join(g.cmds, ", ") +
 			"]. STOP repeating — choose a DIFFERENT command, update the plan, or finish if the goal is already met."
-		// Reset so a block doesn't re-trigger every single turn afterward —
-		// matches node_tool.go's own reset-to-just-the-current-command.
+		// Start over from this command, or every later turn would be blocked too.
 		g.hashes = []string{hash}
 		g.cmds = []string{command}
 		return msg

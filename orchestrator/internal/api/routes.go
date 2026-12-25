@@ -42,10 +42,9 @@ type Deps struct {
 	Gateway   *gateway.Client
 	Terminals agentTerminalCaller
 
-	Tasks       *agent.Store
-	Runner      agent.TaskRunner
-	AgentLLM    *llm.Resilient
-	SchemaHints map[string]string
+	Tasks    *agent.Store
+	Runner   agent.TaskRunner
+	AgentLLM *llm.Resilient
 
 	Skills        *skill.Registry
 	PendingSkills *skillcurator.Store
@@ -171,7 +170,7 @@ func NewRouter(d Deps) http.Handler {
 
 		// Chat
 		r.Post("/chat", HandleChat(d.Assistant, d.Approvals, d.Sessions, d.Runner, d.Tasks, d.Config.ChatTimeout()))
-		r.Post("/chat/approve", HandleChatApprove(d.Approvals, d.Executions, d.Sessions, d.SchemaHints))
+		r.Post("/chat/approve", HandleChatApprove(d.Approvals, d.Executions, d.Sessions))
 
 		// Agent approval mode
 		r.Get("/agent/mode", HandleGetApprovalMode(d.Runner))

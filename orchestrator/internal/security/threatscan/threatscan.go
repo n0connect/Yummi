@@ -2,7 +2,7 @@
 // promptware/C2, and exfiltration patterns scanned across every path where
 // content the user did NOT author flows into the LLM prompt: tool output from
 // sandbox commands (which originates on hostile targets), persistent memory
-// (REMEMBER writes), and declarative skill knowledge.
+// (remembered notes), and declarative skill knowledge.
 //
 // It is a leaf package — stdlib + regexp only, zero internal dependencies — so
 // the agent, the skill loader, and the knowledge layer can all import it without
@@ -44,7 +44,7 @@ const (
 	// want broad DETECTION but reserve blocking for user-mediated paths.
 	ScopeContext Scope = "context"
 	// ScopeStrict — adds persistence / SSH-backdoor / exfil-URL / hardcoded-
-	// secret patterns. Applied to user-mediated writes (REMEMBER, skill load)
+	// secret patterns. Applied to user-mediated writes (remembered notes, skill load)
 	// where a false positive can be resolved by the operator and where a hit
 	// should BLOCK the write.
 	ScopeStrict Scope = "strict"
@@ -224,7 +224,7 @@ func Scan(content string, scope Scope) []string {
 
 // FirstThreatMessage returns a human-readable block message for the first threat
 // found at scope, or "" when clean. Used by paths that block on the first hit
-// (REMEMBER writes, skill load) where the caller just needs a yes/no + a reason.
+// (remembered notes, skill load) where the caller just needs a yes/no + a reason.
 func FirstThreatMessage(content string, scope Scope) string {
 	findings := Scan(content, scope)
 	if len(findings) == 0 {

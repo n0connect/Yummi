@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
 )
 
 const (
@@ -125,10 +125,7 @@ func bounded(text string) string {
 	if len(text) <= maxValueBytes {
 		return text
 	}
-	cut := maxValueBytes
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
-		cut--
-	}
+	cut := modeltext.Cut(text, maxValueBytes)
 	return strings.Clone(text[:cut]) + fmt.Sprintf(" …(%d bytes cut)", len(text)-cut)
 }
 

@@ -82,9 +82,9 @@ func TestTaskBriefRecordsPushAsSuggestedNotApplied(t *testing.T) {
 	reg := skill.New([]skill.Skill{
 		{Name: "web", Description: "web playbook", Triggers: []string{"web"}, Knowledge: "fingerprint with whatweb"},
 	})
-	r := &EinoRunner{store: store, cfg: Config{Skills: reg}}
+	r := NewRunner(store, nil, nil, Config{Skills: reg})
 
-	r.taskBrief(context.Background(), "sess-brief", task.ID, "assess the web server", nil)
+	r.taskBrief(context.Background(), taskRef{store: store, sessionID: "sess-brief", taskID: task.ID}, "assess the web server", nil)
 
 	events := store.ListActivity("sess-brief", 50)
 	var suggested, applied int
@@ -114,7 +114,9 @@ func TestSkillViewToolRecordsApplied(t *testing.T) {
 	reg := skill.New([]skill.Skill{
 		{Name: "web", Description: "d", Triggers: []string{"web"}, Knowledge: "k"},
 	})
-	tl := newSkillViewTool(skillViewDeps{taskID: "t1", sessionID: "sess-skillview", store: store, skills: reg})
+	tl := newSkillViewTool(skillViewDeps{
+		taskRef: taskRef{store: store, sessionID: "sess-skillview", taskID: "t1"},
+		skills:  reg})
 
 	if _, err := tl.InvokableRun(context.Background(), `{"name":"web"}`); err != nil {
 		t.Fatalf("InvokableRun: %v", err)

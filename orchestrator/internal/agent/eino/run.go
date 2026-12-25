@@ -1,0 +1,402 @@
+package eino
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/cloudwego/eino/adk"
+	"github.com/cloudwego/eino/components/tool"
+	"github.com/cloudwego/eino/compose"
+	"github.com/cloudwego/eino/schema"
+
+	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/llm"
+	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
+	"github.com/n0connect/yummi/orchestrator/internal/skillcurator"
+)
+
+const (
+	// maxNudges is how often a run is sent back because its finish came too early.
+	// Every finish is audited, not only the first: some new activity does not mean
+	// that the missing parts were covered.
+	maxNudges = 3
+	// maxToolCallRetries is how often a garbled tool call restarts the conversation.
+	maxToolCallRetries = 1
+	// curatorTactics is how many proven tactics per tool go to the skill curator.
+	curatorTactics = 3
+)
+
+// claim is a task that was set running, with what the run needs to know of its past.
+type claim struct {
+	task    agent.Task // as it was before
+	answer  string
+	resumed bool
+	granted int // steps the operator added after a budget pause
+}
+
+// Start launches a planned or paused task. It is claimed before Start returns, so a
+// second start is refused instead of disturbing the first.
+func (r *Runner) Start(taskID, operatorMessage string) error {
+	c, err := r.claim(taskID, operatorMessage)
+	if err != nil || c == nil {
+		return err
+	}
+	go func() { _ = r.drive(context.Background(), *c) }() // drive has reported the error
+	return nil
+}
+
+// Run is Start for a caller that waits for the task to end or pause.
+func (r *Runner) Run(ctx context.Context, taskID string) error {
+	c, err := r.claim(taskID, "")
+	if err != nil || c == nil {
+		return err
+	}
+	return r.drive(ctx, *c)
+}
+
+// claim sets the task running. It returns nil when the operator's answer ended it.
+func (r *Runner) claim(taskID, answer string) (*claim, error) {
+	task, ok := r.store.Get(taskID)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", agent.ErrTaskNotFound, taskID)
+	}
+	c := &claim{task: task, answer: answer, resumed: task.Status == agent.StatusPaused}
+	if !c.resumed && task.Status != agent.StatusPlanned {
+		return nil, apperr.New(apperr.TaskStateConflict, "task %s is %s; can only start planned or paused tasks", taskID, task.Status)
+	}
+	if c.resumed && strings.HasPrefix(task.Question, budgetPausePrefix) {
+		extra, stop := parseBudgetAnswer(answer)
+		if stop {
+			return nil, r.store.Transition(taskID, agent.StatusStopped, func(t *agent.Task) {
+				t.Summary = "Stopped by operator at the step budget. " + task.Question
+			})
+		}
+		c.granted = extra
+	}
+	return c, r.store.Transition(taskID, agent.StatusRunning, func(t *agent.Task) { t.Question = "" })
+}
+
+// drive runs a claimed task. An error has failed the task when it returns.
+func (r *Runner) drive(ctx context.Context, c claim) error {
+	ctx, end := r.active.Begin(ctx, r.store, c.task.ID)
+	defer end()
+	run, opening, err := r.prepare(ctx, c)
+	if err == nil {
+		err = run.loop(ctx, opening)
+	}
+	if err != nil {
+		r.store.Fail(c.task.ID, err)
+	}
+	return err
+}
+
+// run is one run of a task, from its start or resume until it ends or pauses.
+type run struct {
+	taskRef
+	cfg    *Config
+	goal   string
+	parts  []string // empty for a goal that asks for one thing
+	budget int
+	brief  string // stands in front of every opening message
+	agent  *adk.Runner
+
+	trace    *runTrace
+	finish   capture[report]
+	question capture[string]
+
+	nudges, retries, compactions int
+}
+
+func (r *Runner) prepare(ctx context.Context, c claim) (*run, string, error) {
+	task := c.task
+	x := &run{
+		taskRef: taskRef{store: r.store, sessionID: task.SessionID, taskID: task.ID},
+		cfg:     &r.cfg, goal: task.Goal, trace: &runTrace{},
+		parts: goalParts(ctx, r.cfg.PlanLLM, task.Goal),
+	}
+	x.budget = max(task.StepBudget, scaledStepBudget(r.cfg.StepBudget, len(x.parts)))
+	if c.granted > 0 {
+		x.budget = grantBudget(task.StepBudget, c.granted)
+	}
+	if x.budget != task.StepBudget {
+		r.store.Amend(task.ID, func(t *agent.Task) { t.StepBudget = x.budget })
+	}
+
+	x.brief = r.taskBrief(ctx, x.taskRef, x.goal, x.parts)
+	opening := x.goal
+	if c.resumed {
+		answer, calls := answerOrDefault(c.answer), priorCalls(r.store, task.ID)
+		x.trace.seed(calls)
+		x.brief += "\n" + resumeBrief(task.Question, answer, calls)
+		opening = resumeMessage(x.goal, task.Question, answer)
+	}
+
+	chatModel, err := NewOllamaChatModel(ctx, r.cfg.ModelBaseURL, r.cfg.ModelName, r.cfg.ModelAPIKey,
+		r.cfg.ModelTimeout, r.cfg.ModelNumCtx, r.cfg.ModelMaxTokens, r.cfg.ModelThinking)
+	if err != nil {
+		return nil, "", err
+	}
+	loop, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
+		Name:          "yummi",
+		Description:   "an autonomous penetration-testing operator assistant",
+		Instruction:   r.instruction(x.goal),
+		Model:         chatModel,
+		MaxIterations: x.budget,
+		ToolsConfig: adk.ToolsConfig{
+			ToolsNodeConfig: compose.ToolsNodeConfig{
+				Tools: r.tools(x),
+				// The gate holds one approval per task, so its calls must not overlap.
+				ExecuteSequentially: true,
+				UnknownToolsHandler: unknownToolHandler,
+			},
+			ReturnDirectly: map[string]bool{finishInfo.Name: true, askOperatorInfo.Name: true},
+		},
+	})
+	if err != nil {
+		return nil, "", apperr.Wrap(apperr.ModelRequestInvalid, err, "eino: construct agent")
+	}
+	x.agent = adk.NewRunner(ctx, adk.RunnerConfig{Agent: loop})
+	return x, opening, nil
+}
+
+// tools lists what the model can call in this run.
+func (r *Runner) tools(x *run) []tool.BaseTool {
+	pipe := &pipeline{
+		taskRef: x.taskRef, exec: r.exec, mcpExec: r.cfg.MCPExec, gate: r.gate, validator: r.validator,
+		approvalMode: r.ApprovalMode, approvalTimeout: r.cfg.ApprovalTimeout, trace: x.trace, loop: &loopGuard{},
+	}
+	tools := []tool.BaseTool{
+		newRunCommandTool(pipe),
+		newRememberTool(rememberDeps{taskRef: x.taskRef, knowledge: r.cfg.Knowledge, origin: "agent"}),
+		newSkillViewTool(skillViewDeps{taskRef: x.taskRef, skills: r.cfg.Skills}),
+		newAskOperatorTool(&x.question),
+		newFinishTool(&x.finish),
+		newUpdatePlanTool(r.store, x.taskID),
+		newReportProgressTool(x.taskRef),
+	}
+	if r.cfg.MCPExec != nil {
+		for _, specs := range [][]pentestToolSpec{pentestToolSpecs, terminalToolSpecs} {
+			for _, spec := range specs {
+				tools = append(tools, newPentestTool(spec, pipe))
+			}
+		}
+		if r.cfg.MCPList != nil {
+			tools = append(tools, newSearchPentestToolsTool(r.cfg.MCPList), newRunPentestTool(pipe))
+		}
+	}
+	if len(r.cfg.SubAgents) > 0 {
+		tools = append(tools, newHandoffTool(handoffDeps{
+			taskRef: x.taskRef, subAgents: r.cfg.SubAgents, hints: r.cfg.SubAgentHints,
+			delegations: r.cfg.Delegations, timeout: r.cfg.SubAgentTimeout, trace: x.trace,
+		}))
+	}
+	return tools
+}
+
+// unknownToolHandler answers a call of a tool that does not exist. The framework would
+// end the whole task over one invented name.
+func unknownToolHandler(_ context.Context, name, _ string) (string, error) {
+	return fmt.Sprintf(
+		"UNKNOWN_TOOL: %q is not a directly-callable tool. If it's one of the cataloged "+
+			"sandbox pentest tools, call run_pentest_tool with tool=%q and the matching args "+
+			"instead — do not call %q as a function name. If you're not sure it exists or what "+
+			"arguments it takes, call search_pentest_tools first.",
+		name, name, name,
+	), nil
+}
+
+// loop starts attempts until one of them ends or pauses the task.
+func (x *run) loop(ctx context.Context, message string) error {
+	for {
+		last, err := x.attempt(ctx, message)
+		switch {
+		case ctx.Err() != nil:
+			return x.store.Stop(x.taskID) // no-op after an operator's stop
+		case errors.Is(err, agent.ErrApprovalTimeout):
+			return nil // the pipeline has paused the task
+		case isBudgetExhausted(err):
+			return x.store.Transition(x.taskID, agent.StatusPaused, func(t *agent.Task) { t.Question = budgetPauseQuestion(x.budget) })
+		case err != nil:
+			if message = x.recovery(ctx, err); message == "" {
+				return coded(err)
+			}
+			continue
+		}
+		if question, asked := x.question.get(); asked {
+			return x.pause(question)
+		}
+		rep := x.result(last)
+		if message = x.unfinished(ctx, rep.Summary); message == "" {
+			return x.complete(ctx, rep)
+		}
+	}
+}
+
+// attempt is one conversation with the model. It returns its last message.
+func (x *run) attempt(ctx context.Context, message string) (last *schema.Message, err error) {
+	x.finish.reset()
+	x.question.reset()
+	events := x.agent.Run(ctx, []*schema.Message{schema.UserMessage(prefixBrief(x.brief, message))})
+	for {
+		event, ok := events.Next()
+		if !ok {
+			return last, err
+		}
+		if event.Err != nil {
+			err = event.Err
+		}
+		if event.Output == nil || event.Output.MessageOutput == nil || event.Output.MessageOutput.IsStreaming {
+			continue
+		}
+		last = event.Output.MessageOutput.Message
+		// One answer of the model is one step, whatever tool it calls. Answers of
+		// tools arrive here too and do not count.
+		if event.Output.MessageOutput.Role == schema.Assistant {
+			x.store.Amend(x.taskID, func(t *agent.Task) { t.StepsUsed = min(t.StepsUsed+1, max(t.StepBudget, 1)) })
+		}
+	}
+}
+
+// recovery returns the message for another attempt after err, or "" when there is
+// none left.
+func (x *run) recovery(ctx context.Context, err error) string {
+	switch {
+	case isGarbledToolCall(err) && x.retries < maxToolCallRetries:
+		x.retries++
+		x.emit(agent.ActPlan, fmt.Sprintf("transient tool-call error, retrying (%d/%d)", x.retries, maxToolCallRetries), err.Error())
+		return retryMessage(x.goal, x.trace)
+	case llm.IsContextOverflow(err) && x.compactions < maxOverflowRecoveries:
+		x.compactions++
+		x.emit(agent.ActPlan, fmt.Sprintf("context window full — compacted prior work and continuing (%d/%d)", x.compactions, maxOverflowRecoveries), "")
+		return overflowMessage(x.goal, compactWork(ctx, x.cfg.PlanLLM, x.trace))
+	default:
+		return ""
+	}
+}
+
+// isGarbledToolCall recognises Ollama's refusal of a tool call whose arguments were
+// cut off while the model wrote them. The next attempt usually succeeds.
+func isGarbledToolCall(err error) bool {
+	return strings.Contains(err.Error(), "error parsing tool call")
+}
+
+// coded gives an error of the framework or the model server its code. One that comes
+// from a tool has its own.
+func coded(err error) error {
+	switch {
+	case llm.IsContextOverflow(err):
+		return apperr.Wrap(apperr.ContextExhausted, err, "context window exhausted")
+	case apperr.CodeOf(err) == apperr.Unclassified:
+		return apperr.Wrap(apperr.ModelRejected, err, "agent model call")
+	default:
+		return err
+	}
+}
+
+// pause stops the run with a question to the operator.
+func (x *run) pause(question string) error {
+	question = orElse(modeltext.Clean(question), "The agent needs operator input to continue.")
+	if notes := x.guidance(); len(notes) > 0 {
+		question += "\n\n[Operator guidance sent before this question was never seen by the agent — folding it in may help your answer]\n" + strings.Join(notes, "\n")
+	}
+	if err := x.store.Transition(x.taskID, agent.StatusPaused, func(t *agent.Task) { t.Question = question }); err != nil {
+		return err
+	}
+	x.emit(agent.ActAsk, question, "")
+	return nil
+}
+
+// result is the model's report: from its finish call, or from its last message when it
+// just stopped calling tools.
+func (x *run) result(last *schema.Message) report {
+	rep, called := x.finish.get()
+	if !called && last != nil {
+		var ok bool
+		if rep, ok = embeddedReport(last.Content); !ok {
+			rep = report{Summary: last.Content}
+		}
+	}
+	rep.Summary = modeltext.Clean(rep.Summary)
+	rep.Findings = agent.CleanClaims(rep.Findings)
+	return rep
+}
+
+// unfinished returns the message for another attempt when the finish came too early,
+// and "" when it stands.
+func (x *run) unfinished(ctx context.Context, summary string) string {
+	if missing := x.missingParts(ctx, summary); len(missing) > 0 {
+		return incompleteGoalMessage(x.goal, missing, x.trace)
+	}
+	if notes := x.guidance(); len(notes) > 0 {
+		x.emit(agent.ActPlan, "operator guidance arrived right before finish — continuing one more turn so the agent sees it", "")
+		return unseenGuidanceMessage(x.goal, notes, x.trace)
+	}
+	return ""
+}
+
+func (x *run) missingParts(ctx context.Context, summary string) []string {
+	if len(x.parts) < 2 || x.nudges >= maxNudges {
+		return nil
+	}
+	missing, problem := x.parts, fmt.Sprintf("with ZERO tool calls for a %d-part goal", len(x.parts))
+	// Without any call the model is not asked: it would audit its own invention.
+	if len(x.trace.all()) > 0 {
+		missing = auditFinishCoverage(ctx, x.cfg.PlanLLM, x.parts, summary, x.trace)
+		problem = fmt.Sprintf("with %d/%d goal parts uncovered", len(missing), len(x.parts))
+	}
+	if len(missing) > 0 {
+		x.nudges++
+		x.emit(agent.ActPlan, fmt.Sprintf("finish reached %s — continuing (%d/%d nudges)", problem, x.nudges, maxNudges), "")
+	}
+	return missing
+}
+
+// complete judges the findings, stores the report and hands the run to the curator.
+func (x *run) complete(ctx context.Context, rep report) error {
+	if rep.Summary == "" {
+		if log := workLog(x.trace.all()); log != "" {
+			rep.Summary = "(auto-generated: the model completed the task but did not provide a summary)\n" + strings.TrimSpace(log)
+		}
+	}
+	records := agent.JudgeFindings(rep.Findings, x.trace.evidence())
+	if err := x.store.Transition(x.taskID, agent.StatusCompleted, func(t *agent.Task) {
+		t.Summary = rep.Summary
+		for _, rec := range records {
+			t.Findings = append(t.Findings, rec.Title)
+		}
+		t.FindingRecords = append(t.FindingRecords, records...)
+	}); err != nil {
+		return err
+	}
+	agent.RecordFindings(ctx, x.cfg.Knowledge, x.sessionID, x.taskID, rep.Findings)
+	for _, rec := range records {
+		x.emit(agent.ActFinding, rec.Title, string(rec.Verdict))
+	}
+	x.emit(agent.ActFinish, rep.Summary, "")
+	x.curate(ctx, rep.Summary)
+	return nil
+}
+
+// curate offers the finished run as the source of a new skill.
+func (x *run) curate(ctx context.Context, summary string) {
+	if x.cfg.SkillCurator == nil {
+		return
+	}
+	traj := skillcurator.Trajectory{TaskID: x.taskID, SessionID: x.sessionID, Goal: x.goal, Summary: summary}
+	seen := map[string]bool{}
+	for _, c := range x.trace.all() {
+		traj.Observations = append(traj.Observations, c.Result)
+		if name := c.tool(); x.cfg.Knowledge != nil && !seen[name] {
+			seen[name] = true
+			for _, tactic := range x.cfg.Knowledge.ListTactics(name, curatorTactics) {
+				if tactic.Outcome == "worked" {
+					traj.Tactics = append(traj.Tactics, tactic)
+				}
+			}
+		}
+	}
+	x.cfg.SkillCurator(context.WithoutCancel(ctx), traj)
+}

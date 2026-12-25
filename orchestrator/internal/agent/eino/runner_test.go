@@ -18,11 +18,11 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/llm"
 )
 
-func TestEinoRunner_SatisfiesTaskRunner(t *testing.T) {
-	var _ agent.TaskRunner = (*EinoRunner)(nil)
+func TestRunner_SatisfiesTaskRunner(t *testing.T) {
+	var _ agent.TaskRunner = (*Runner)(nil)
 }
 
-func TestEinoRunner_StopClearsPendingApprovalFields(t *testing.T) {
+func TestRunner_StopClearsPendingApprovalFields(t *testing.T) {
 	store, _ := agent.NewStore(nil)
 	task, _ := store.Create("session-1", "stop pending task", 5)
 	_ = store.Transition(task.ID, agent.StatusPlanned, nil)
@@ -32,7 +32,7 @@ func TestEinoRunner_StopClearsPendingApprovalFields(t *testing.T) {
 		tk.PendingCommand = "hostname"
 		tk.PendingRisk = "low"
 	})
-	r := NewEinoRunner(store, nil, nil, Config{})
+	r := NewRunner(store, nil, nil, Config{})
 
 	if err := r.Stop(task.ID); err != nil {
 		t.Fatalf("Stop: %v", err)
@@ -46,9 +46,9 @@ func TestEinoRunner_StopClearsPendingApprovalFields(t *testing.T) {
 	}
 }
 
-func TestEinoRunner_CreateAndPlanPersistsRecoveryAnchor(t *testing.T) {
+func TestRunner_CreateAndPlanPersistsRecoveryAnchor(t *testing.T) {
 	store, _ := agent.NewStore(nil)
-	r := NewEinoRunner(store, nil, nil, Config{})
+	r := NewRunner(store, nil, nil, Config{})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "recoverable goal")
 	if err != nil {
 		t.Fatalf("CreateAndPlan: %v", err)
@@ -58,10 +58,10 @@ func TestEinoRunner_CreateAndPlanPersistsRecoveryAnchor(t *testing.T) {
 	}
 }
 
-func TestEinoRunner_SetApprovalModePropagatesAndReportsCapabilities(t *testing.T) {
+func TestRunner_SetApprovalModePropagatesAndReportsCapabilities(t *testing.T) {
 	store, _ := agent.NewStore(nil)
-	sub := agent.NewRunner(store, nil, nil, nil, agent.Config{})
-	r := NewEinoRunner(store, nil, nil, Config{SubAgents: map[string]agent.SubAgentRunner{"web": sub}})
+	sub := NewRunner(store, nil, nil, Config{})
+	r := NewRunner(store, nil, nil, Config{SubAgents: map[string]*Runner{"web": sub}})
 	if err := r.SetApprovalMode(agent.ModeAuto); err != nil {
 		t.Fatal(err)
 	}
@@ -74,12 +74,12 @@ func TestEinoRunner_SetApprovalModePropagatesAndReportsCapabilities(t *testing.T
 	}
 }
 
-func TestEinoRunner_ResumeRecoveredReconstructsNativeRun(t *testing.T) {
+func TestRunner_ResumeRecoveredReconstructsNativeRun(t *testing.T) {
 	srv := toolCallServer("finish", `{"summary":"recovered safely","findings":[]}`)
 	defer srv.Close()
 	db := openTestDB(t)
 	before, _ := agent.NewStore(db)
-	r1 := NewEinoRunner(before, nil, nil, Config{ModelBaseURL: srv.URL + "/v1", ModelName: "test"})
+	r1 := NewRunner(before, nil, nil, Config{ModelBaseURL: srv.URL + "/v1", ModelName: "test"})
 	task, err := r1.CreateAndPlan(context.Background(), "recover-session", "finish after restart")
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestEinoRunner_ResumeRecoveredReconstructsNativeRun(t *testing.T) {
 	if recovered.Status != agent.StatusPaused || !recovered.Checkpoint.ResumeAfterRestart {
 		t.Fatalf("task not recoverable: %+v", recovered)
 	}
-	r2 := NewEinoRunner(after, nil, nil, Config{ModelBaseURL: srv.URL + "/v1", ModelName: "test"})
+	r2 := NewRunner(after, nil, nil, Config{ModelBaseURL: srv.URL + "/v1", ModelName: "test"})
 	count, err := r2.ResumeRecovered()
 	if err != nil || count != 1 {
 		t.Fatalf("ResumeRecovered count=%d err=%v", count, err)
@@ -118,11 +118,11 @@ func TestEinoRunner_ResumeRecoveredReconstructsNativeRun(t *testing.T) {
 	t.Fatal("timed out waiting for recovered Eino task")
 }
 
-// TestEinoRunner_Run_CallsFinishAndCompletesTask scripts a single-turn
+// TestRunner_Run_CallsFinishAndCompletesTask scripts a single-turn
 // tool-calling response (finish, with no other tool calls) against a real
 // httptest server shaped like Ollama's OpenAI-compatible endpoint — no mock
 // of Yummi's own code, matching project convention.
-func TestEinoRunner_Run_CallsFinishAndCompletesTask(t *testing.T) {
+func TestRunner_Run_CallsFinishAndCompletesTask(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -149,7 +149,7 @@ func TestEinoRunner_Run_CallsFinishAndCompletesTask(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
-	r := NewEinoRunner(store, nil, nil, Config{
+	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
 
@@ -163,7 +163,7 @@ func TestEinoRunner_Run_CallsFinishAndCompletesTask(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -200,12 +200,12 @@ func toolCallServer(toolName, argsJSON string) *httptest.Server {
 	}))
 }
 
-func TestEinoRunner_Run_FindingsFromFinishArePersisted(t *testing.T) {
+func TestRunner_Run_FindingsFromFinishArePersisted(t *testing.T) {
 	srv := toolCallServer("finish", `{"summary":"done","findings":["port 22 open","nginx 1.18"]}`)
 	defer srv.Close()
 
 	store, _ := agent.NewStore(nil)
-	r := NewEinoRunner(store, nil, nil, Config{
+	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "test goal")
@@ -214,7 +214,7 @@ func TestEinoRunner_Run_FindingsFromFinishArePersisted(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	final, _ := store.Get(task.ID)
@@ -226,16 +226,16 @@ func TestEinoRunner_Run_FindingsFromFinishArePersisted(t *testing.T) {
 	}
 }
 
-// TestEinoRunner_Run_AskOperatorPausesTask proves ask_operator actually stops
+// TestRunner_Run_AskOperatorPausesTask proves ask_operator actually stops
 // the ReAct loop (via ReturnDirectly) and pauses the task, mirroring
 // graph.go's askNode — before this, ask_operator's result was just fed back
 // for another model turn with nothing distinguishing it from a normal tool.
-func TestEinoRunner_Run_AskOperatorPausesTask(t *testing.T) {
+func TestRunner_Run_AskOperatorPausesTask(t *testing.T) {
 	srv := toolCallServer("ask_operator", `{"question":"which credential set should I try?"}`)
 	defer srv.Close()
 
 	store, _ := agent.NewStore(nil)
-	r := NewEinoRunner(store, nil, nil, Config{
+	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "test goal")
@@ -244,7 +244,7 @@ func TestEinoRunner_Run_AskOperatorPausesTask(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	final, _ := store.Get(task.ID)
@@ -256,13 +256,13 @@ func TestEinoRunner_Run_AskOperatorPausesTask(t *testing.T) {
 	}
 }
 
-// TestEinoRunner_Start_ResumeCarriesOperatorAnswerIntoNextRun proves the
+// TestRunner_Start_ResumeCarriesOperatorAnswerIntoNextRun proves the
 // operator's answer (submitted via Start's message param, exactly like the
 // UI's resumeTask does against POST /tasks/{id}/start) reaches the model on
 // resume — Eino's ChatModelAgent keeps no persisted conversation state
 // between Run() calls, so without this a resumed task would restart from the
 // bare goal with no idea it ever asked a question.
-func TestEinoRunner_Start_ResumeCarriesOperatorAnswerIntoNextRun(t *testing.T) {
+func TestRunner_Start_ResumeCarriesOperatorAnswerIntoNextRun(t *testing.T) {
 	var mu sync.Mutex
 	var requestBodies []string
 	turn := 0
@@ -301,7 +301,7 @@ func TestEinoRunner_Start_ResumeCarriesOperatorAnswerIntoNextRun(t *testing.T) {
 	defer srv.Close()
 
 	store, _ := agent.NewStore(nil)
-	r := NewEinoRunner(store, nil, nil, Config{
+	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "assess the target")
@@ -310,7 +310,7 @@ func TestEinoRunner_Start_ResumeCarriesOperatorAnswerIntoNextRun(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	paused, _ := store.Get(task.ID)
@@ -345,19 +345,19 @@ func TestEinoRunner_Start_ResumeCarriesOperatorAnswerIntoNextRun(t *testing.T) {
 	}
 }
 
-// TestEinoRunner_Run_ExceedsMaxIterations_FailsTask proves StepBudget is now
+// TestRunner_Run_ExceedsMaxIterations_FailsTask proves StepBudget is now
 // really enforced (adk.ChatModelAgentConfig.MaxIterations previously stayed
 // at Eino's own hardcoded default of 20 regardless of StepBudget) and that a
 // run-time error from the ADK (adk.ErrExceedMaxIterations) fails the task
 // instead of silently completing it with a stale/empty summary.
-func TestEinoRunner_Run_ExceedsMaxIterations_PausesForOperator(t *testing.T) {
+func TestRunner_Run_ExceedsMaxIterations_PausesForOperator(t *testing.T) {
 	// remember never blocks on the exec pipeline, so this loops purely on
 	// LLM round-trips — deterministic and fast.
 	srv := toolCallServer("remember", `{"key":"k","value":"v"}`)
 	defer srv.Close()
 
 	store, _ := agent.NewStore(nil)
-	r := NewEinoRunner(store, nil, nil, Config{
+	r := NewRunner(store, nil, nil, Config{
 		StepBudget: 2, ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "test goal")
@@ -368,7 +368,7 @@ func TestEinoRunner_Run_ExceedsMaxIterations_PausesForOperator(t *testing.T) {
 	defer cancel()
 	// Exhausting the budget pauses with an evidence digest and asks the
 	// operator whether to grant more steps — it no longer fails the task.
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("Run: budget exhaustion should pause, not error: %v", err)
 	}
 	final, _ := store.Get(task.ID)
@@ -380,7 +380,7 @@ func TestEinoRunner_Run_ExceedsMaxIterations_PausesForOperator(t *testing.T) {
 	}
 }
 
-// TestEinoRunner_Instruction_RunCommandIsUnrestricted is a live-long-form-
+// TestRunner_Instruction_RunCommandIsUnrestricted is a live-long-form-
 // testing-found regression test: a real model reproducibly (2/2 identical
 // prompts) hallucinated a tool restriction that doesn't exist — "the
 // provided functions do not support running standard system commands like
@@ -389,8 +389,8 @@ func TestEinoRunner_Run_ExceedsMaxIterations_PausesForOperator(t *testing.T) {
 // only for things that aren't pentest tools at all") read as a narrow
 // allowlist rather than the preference-ordering it was meant to be. Locks
 // the corrected, unambiguous wording in place.
-func TestEinoRunner_Instruction_RunCommandIsUnrestricted(t *testing.T) {
-	r := &EinoRunner{cfg: Config{}}
+func TestRunner_Instruction_RunCommandIsUnrestricted(t *testing.T) {
+	r := &Runner{}
 	instr := r.instruction("list running processes")
 	if !strings.Contains(instr, "run_command executes ANY shell command in the sandbox and is always available") {
 		t.Fatalf("instruction does not state run_command is unrestricted:\n%s", instr)
@@ -400,7 +400,7 @@ func TestEinoRunner_Instruction_RunCommandIsUnrestricted(t *testing.T) {
 	}
 }
 
-// TestEinoRunner_Run_EmptyFinishSummaryFallsBackToTraceEvidence is a live-
+// TestRunner_Run_EmptyFinishSummaryFallsBackToTraceEvidence is a live-
 // long-form-testing-found regression test: a real 3-part task completed
 // every part (confirmed via the execution records — find, nproc, getent
 // passwd all ran and returned real data) yet finish was still called with an
@@ -409,7 +409,7 @@ func TestEinoRunner_Instruction_RunCommandIsUnrestricted(t *testing.T) {
 // model — this proves the code-level fallback: when summary is empty but
 // real tool results were recorded, the task's persisted Summary is
 // synthesized from that evidence instead of being left blank.
-func TestEinoRunner_Run_EmptyFinishSummaryFallsBackToTraceEvidence(t *testing.T) {
+func TestRunner_Run_EmptyFinishSummaryFallsBackToTraceEvidence(t *testing.T) {
 	var turn int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		turn++
@@ -440,7 +440,7 @@ func TestEinoRunner_Run_EmptyFinishSummaryFallsBackToTraceEvidence(t *testing.T)
 
 	store, _ := agent.NewStore(nil)
 	exec := &fakeExecer{ran: make(chan string, 1), content: "2"}
-	r := NewEinoRunner(store, nil, exec, Config{
+	r := NewRunner(store, nil, exec, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "count cpu cores")
@@ -449,7 +449,7 @@ func TestEinoRunner_Run_EmptyFinishSummaryFallsBackToTraceEvidence(t *testing.T)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -465,7 +465,7 @@ func TestEinoRunner_Run_EmptyFinishSummaryFallsBackToTraceEvidence(t *testing.T)
 	}
 }
 
-// TestEinoRunner_Instruction_FinishMustBeCalledAlone is a live-long-form-
+// TestRunner_Instruction_FinishMustBeCalledAlone is a live-long-form-
 // testing-found regression test: tasks were observed completing with an
 // EMPTY summary despite real evidence having just been gathered (~2 of 9
 // completed tasks in one testing session). Root cause: when the model
@@ -474,26 +474,17 @@ func TestEinoRunner_Run_EmptyFinishSummaryFallsBackToTraceEvidence(t *testing.T)
 // nothing real yet to cite, and the anti-fabrication instinct correctly (but
 // unhelpfully) leaves the summary empty. Locks the corrected instruction
 // telling the model to call finish alone, in its own turn.
-func TestEinoRunner_Instruction_FinishMustBeCalledAlone(t *testing.T) {
-	r := &EinoRunner{cfg: Config{}}
+func TestRunner_Instruction_FinishMustBeCalledAlone(t *testing.T) {
+	r := &Runner{}
 	instr := r.instruction("some goal")
 	if !strings.Contains(instr, "never call finish in the same turn as another tool") {
 		t.Fatalf("instruction does not tell the model to call finish alone:\n%s", instr)
 	}
 }
 
-// TestEinoRunner_Run_InstructionCarriesConfiguredPersona is a structural
-// regression test: unlike the graph backend (agent.Runner, which renders
-// AgentPersona via StepSystemPrompt), this backend previously had NO Persona
-// field at all — instruction() was a hardcoded string covering only tool-
-// routing mechanics, so none of agent.yaml's ORIENT/ACT/OBSERVE/CONCLUDE
-// epistemic-discipline principles (NO FABRICATION, EVIDENCE, TRUTH, ...) ever
-// reached the model here. This is very plausibly why live E2E runs against
-// this backend saw failure modes the graph backend's own persona explicitly
-// guards against (accepting an unverified premise as fact, inventing tool
-// output, denying an actual hallucination). Proves the configured Persona's
-// identity/principles text actually appears in the outbound LLM request.
-func TestEinoRunner_Run_InstructionCarriesConfiguredPersona(t *testing.T) {
+// The configured persona has to reach the model. Once it was loaded and never sent,
+// and the model showed the very failures its principles warn about.
+func TestRunner_Run_InstructionCarriesConfiguredPersona(t *testing.T) {
 	var reqBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -517,7 +508,7 @@ func TestEinoRunner_Run_InstructionCarriesConfiguredPersona(t *testing.T) {
 	defer srv.Close()
 
 	store, _ := agent.NewStore(nil)
-	r := NewEinoRunner(store, nil, nil, Config{
+	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 		Persona: agent.AgentPersona{
 			Identity:   "You are Yummi, distinctive-identity-marker-xyz.",
@@ -530,7 +521,7 @@ func TestEinoRunner_Run_InstructionCarriesConfiguredPersona(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if !strings.Contains(reqBody, "distinctive-identity-marker-xyz") {
@@ -541,7 +532,7 @@ func TestEinoRunner_Run_InstructionCarriesConfiguredPersona(t *testing.T) {
 	}
 }
 
-// TestEinoRunner_Run_SequentialToolDispatchAvoidsApprovalRace is a live-E2E-
+// TestRunner_Run_SequentialToolDispatchAvoidsApprovalRace is a live-E2E-
 // found regression test: eino's compose.ToolsNodeConfig defaults to running
 // every tool call in one model turn concurrently, but agent.Gate holds only
 // one pending approval per task. Two run_command calls emitted in the same
@@ -552,7 +543,7 @@ func TestEinoRunner_Run_InstructionCarriesConfiguredPersona(t *testing.T) {
 // approval". This proves ToolsNodeConfig.ExecuteSequentially keeps dispatch
 // (and therefore gating) one-at-a-time: an approver that resolves whatever is
 // currently pending, one at a time, never errors and both commands run.
-func TestEinoRunner_Run_SequentialToolDispatchAvoidsApprovalRace(t *testing.T) {
+func TestRunner_Run_SequentialToolDispatchAvoidsApprovalRace(t *testing.T) {
 	var mu sync.Mutex
 	reqN := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -594,7 +585,7 @@ func TestEinoRunner_Run_SequentialToolDispatchAvoidsApprovalRace(t *testing.T) {
 		t.Fatalf("NewStore: %v", err)
 	}
 	exec := &fakeExecer{ran: make(chan string, 2)}
-	r := NewEinoRunner(store, nil, exec, Config{
+	r := NewRunner(store, nil, exec, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAskPermission,
 	})
 
@@ -627,7 +618,7 @@ func TestEinoRunner_Run_SequentialToolDispatchAvoidsApprovalRace(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	runErr := r.Run(ctx, &task)
+	runErr := r.Run(ctx, task.ID)
 	close(done)
 	if runErr != nil {
 		t.Fatalf("Run: %v", runErr)
@@ -652,7 +643,7 @@ func TestEinoRunner_Run_SequentialToolDispatchAvoidsApprovalRace(t *testing.T) {
 	}
 }
 
-// TestEinoRunner_Run_StalledModelCallFailsRatherThanHangingForever is a
+// TestRunner_Run_StalledModelCallFailsRatherThanHangingForever is a
 // live-long-form-testing-found regression test: NewOllamaChatModel's
 // underlying openai.ChatModelConfig left Timeout at its zero value, which
 // openai-ext turns into &http.Client{Timeout: 0} — Go's convention for NO
@@ -664,7 +655,7 @@ func TestEinoRunner_Run_SequentialToolDispatchAvoidsApprovalRace(t *testing.T) {
 // explicit Stop() or process shutdown). Proves a short configured
 // ModelTimeout turns that permanent hang into a bounded, visible task
 // failure instead.
-func TestEinoRunner_Run_StalledModelCallFailsRatherThanHangingForever(t *testing.T) {
+func TestRunner_Run_StalledModelCallFailsRatherThanHangingForever(t *testing.T) {
 	block := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		<-block // never respond — simulates a stalled/hung upstream call
@@ -679,7 +670,7 @@ func TestEinoRunner_Run_StalledModelCallFailsRatherThanHangingForever(t *testing
 	defer close(block)
 
 	store, _ := agent.NewStore(nil)
-	r := NewEinoRunner(store, nil, nil, Config{
+	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 		ModelTimeout: 500 * time.Millisecond,
 	})
@@ -691,7 +682,7 @@ func TestEinoRunner_Run_StalledModelCallFailsRatherThanHangingForever(t *testing
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	start := time.Now()
-	runErr := r.Run(ctx, &task)
+	runErr := r.Run(ctx, task.ID)
 	elapsed := time.Since(start)
 
 	if runErr == nil {
@@ -723,30 +714,22 @@ func realShellStore(t *testing.T) *execution.Store {
 	return es
 }
 
-// TestEinoRunner_Approve_ResolvesSubAgentGate is a live-E2E-found regression
-// test: a delegated sub-agent runs its own task loop against its own private
-// *agent.Gate (it's a graph Runner — see RunSubtask's doc), but the only API
-// path (HandleApproveTask -> the top-level TaskRunner.Approve) originally
-// called only EinoRunner's own (empty) gate, so a delegated sub-agent's
-// RUN_COMMAND could never be approved through the API — it would always
-// time out. Found running a real handoff against a real qwen3:14b model:
-// the sub-agent correctly reached StatusAwaitingApproval, but approving
-// through the top-level Eino task silently did nothing. This proves the
-// fix (mirroring graph.Runner.Approve's own sub-agent fallback loop).
-func TestEinoRunner_Approve_ResolvesSubAgentGate(t *testing.T) {
+// A specialist's approval is answered through the top-level runner, the only one
+// the API holds. It once had a gate of its own that no answer could reach, and every
+// delegated command timed out.
+func TestRunner_Approve_ResolvesSubAgentGate(t *testing.T) {
 	store, err := agent.NewStore(openTestDB(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
 	execer := realShellStore(t)
 
-	sub := agent.NewRunner(store, scriptedOllama(t,
-		`{"steps":[{"id":"s1","description":"do a risky thing"}]}`,
-		`[RUN_COMMAND]
-{"command":"echo risky","step_id":"s1","rationale":"test","risk_level":"medium"}`,
-		`[FINISH]
-{"summary":"sub done"}`,
-	), nil, agent.NewStoreExecer(execer, 5*time.Second), agent.Config{StepBudget: 5, ApprovalMode: agent.ModeAskPermission})
+	subSrv := scriptedToolCalls(t,
+		scriptedCall{"run_command", `{"command":"echo risky","rationale":"test","risk_level":"medium"}`},
+		scriptedCall{"finish", `{"summary":"sub done"}`})
+	sub := NewRunner(store, nil, agent.NewStoreExecer(execer, 5*time.Second), Config{
+		ModelBaseURL: subSrv + "/v1", ModelName: "test", StepBudget: 5,
+	})
 
 	// First call hands off; every call after (the handoff tool's own result
 	// feeds back for another turn) finishes — the fake model doesn't need to
@@ -780,9 +763,9 @@ func TestEinoRunner_Approve_ResolvesSubAgentGate(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	r := NewEinoRunner(store, nil, nil, Config{
-		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
-		SubAgents: map[string]agent.SubAgentRunner{"web": sub},
+	r := NewRunner(store, nil, nil, Config{
+		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAskPermission,
+		SubAgents: map[string]*Runner{"web": sub},
 	})
 
 	task, err := r.CreateAndPlan(context.Background(), "sess-sub-approve", "delegate risky work")
@@ -791,7 +774,7 @@ func TestEinoRunner_Approve_ResolvesSubAgentGate(t *testing.T) {
 	}
 
 	runErrCh := make(chan error, 1)
-	go func() { runErrCh <- r.Run(context.Background(), &task) }()
+	go func() { runErrCh <- r.Run(context.Background(), task.ID) }()
 
 	var subTask agent.Task
 	deadline := time.Now().Add(5 * time.Second)
@@ -842,7 +825,7 @@ func TestAuditFinishCoverage_ParsesUncoveredPartNumbers(t *testing.T) {
 	parts := []string{"scan ports", "grab banner", "check credentials"}
 	llm := scriptedOllama(t, "2\n3")
 	tr := &runTrace{}
-	tr.record("nmap -sV 10.0.0.1", "22/tcp open ssh")
+	tr.record("nmap -sV 10.0.0.1", "22/tcp open ssh", evidenceProven)
 
 	got := auditFinishCoverage(context.Background(), llm, parts, "found ssh open", tr)
 	want := []string{"grab banner", "check credentials"}
@@ -895,9 +878,9 @@ func TestAuditFinishCoverage_NilLLMReturnsNil(t *testing.T) {
 
 func TestBuildIncompleteGoalsMessage_CarriesPartsAndWorkForward(t *testing.T) {
 	tr := &runTrace{}
-	tr.record("nmap -sV 10.0.0.1", "22/tcp open ssh")
+	tr.record("nmap -sV 10.0.0.1", "22/tcp open ssh", evidenceProven)
 	parts := []string{"scan the ports", "grab the http banner"}
-	msg := buildIncompleteGoalsMessage("1) scan the ports 2) grab the http banner", parts, tr)
+	msg := incompleteGoalMessage("1) scan the ports 2) grab the http banner", parts, tr)
 
 	for _, want := range []string{"scan the ports", "grab the http banner", "nmap", "22/tcp open ssh", "finish"} {
 		if !strings.Contains(msg, want) {
@@ -908,8 +891,8 @@ func TestBuildIncompleteGoalsMessage_CarriesPartsAndWorkForward(t *testing.T) {
 
 func TestBuildGuidanceBeforeFinishMessage_CarriesNotesAndWorkForward(t *testing.T) {
 	tr := &runTrace{}
-	tr.record("nmap -sV 198.51.100.10", "80/tcp open http")
-	msg := buildGuidanceBeforeFinishMessage("compromise the target", []string{"focus on port 80 only"}, tr)
+	tr.record("nmap -sV 198.51.100.10", "80/tcp open http", evidenceProven)
+	msg := unseenGuidanceMessage("compromise the target", []string{"focus on port 80 only"}, tr)
 
 	for _, want := range []string{"compromise the target", "focus on port 80 only", "nmap", "80/tcp open http", "finish"} {
 		if !strings.Contains(msg, want) {
@@ -918,16 +901,16 @@ func TestBuildGuidanceBeforeFinishMessage_CarriesNotesAndWorkForward(t *testing.
 	}
 }
 
-// TestEinoRunner_Run_GuidanceQueuedBeforeFinish_ForcesAnotherTurn is the
+// TestRunner_Run_GuidanceQueuedBeforeFinish_ForcesAnotherTurn is the
 // regression test for a gap found live: finish (like ask_operator) is a
-// ReturnDirectly tool, so it never reaches runToolPipeline's own guidance
+// ReturnDirectly tool, so it never reaches the pipeline's own guidance
 // drain (see d9221ff). An operator message queued on Task.PendingGuidance
 // right before the model called finish would previously be silently
 // discarded — the task just ended, guidance unseen. The model here finishes
 // on its very first turn, before any tool pipeline call could ever have
 // drained anything; Run() must still notice the queued guidance and force
 // one more turn instead of completing immediately.
-func TestEinoRunner_Run_GuidanceQueuedBeforeFinish_ForcesAnotherTurn(t *testing.T) {
+func TestRunner_Run_GuidanceQueuedBeforeFinish_ForcesAnotherTurn(t *testing.T) {
 	var calls int
 	reactSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -959,7 +942,7 @@ func TestEinoRunner_Run_GuidanceQueuedBeforeFinish_ForcesAnotherTurn(t *testing.
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
-	r := NewEinoRunner(store, nil, nil, Config{
+	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: reactSrv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "scan the target")
@@ -974,7 +957,7 @@ func TestEinoRunner_Run_GuidanceQueuedBeforeFinish_ForcesAnotherTurn(t *testing.
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if calls < 2 {
@@ -989,7 +972,7 @@ func TestEinoRunner_Run_GuidanceQueuedBeforeFinish_ForcesAnotherTurn(t *testing.
 	}
 }
 
-// TestEinoRunner_Run_NaturalLanguageMultiPartGoal_AuditedAndNudged proves the
+// TestRunner_Run_NaturalLanguageMultiPartGoal_AuditedAndNudged proves the
 // AuditGoalParts fallback wired via PlanLLM: a goal with NO numbered markers
 // ("check the OS ... and also list the open ports" — real operator phrasing)
 // must still be recognized as multi-part and trigger the premature-FINISH
@@ -1005,7 +988,7 @@ func TestEinoRunner_Run_GuidanceQueuedBeforeFinish_ForcesAnotherTurn(t *testing.
 // result (kept anyway: it documents what the now-bypassed auditFinishCoverage
 // call would have said, and covers it if the deterministic floor's condition
 // ever narrows).
-func TestEinoRunner_Run_NaturalLanguageMultiPartGoal_AuditedAndNudged(t *testing.T) {
+func TestRunner_Run_NaturalLanguageMultiPartGoal_AuditedAndNudged(t *testing.T) {
 	reactSrv := toolCallServer("finish", `{"summary":"the OS is Linux","findings":["Linux kernel 5.x"]}`)
 	defer reactSrv.Close()
 
@@ -1013,7 +996,7 @@ func TestEinoRunner_Run_NaturalLanguageMultiPartGoal_AuditedAndNudged(t *testing
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
-	r := NewEinoRunner(store, nil, nil, Config{
+	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: reactSrv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 		// First scripted PlanLLM reply decomposes the unmarked goal into two
 		// parts (AuditGoalParts, at Run() start). The second ("1\n2") would
@@ -1029,7 +1012,7 @@ func TestEinoRunner_Run_NaturalLanguageMultiPartGoal_AuditedAndNudged(t *testing
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -1049,7 +1032,7 @@ func TestEinoRunner_Run_NaturalLanguageMultiPartGoal_AuditedAndNudged(t *testing
 	}
 }
 
-// TestEinoRunner_Run_SanitizesRawSpecialTokensInFallbackSummary is the
+// TestRunner_Run_SanitizesRawSpecialTokensInFallbackSummary is the
 // regression test for a live-observed leak: when a model's "finish" intent
 // isn't cleanly routed into a tool_calls entry, Run() falls back to the raw
 // assistant message content (lastMessage.Content). Found running gpt-oss-20b
@@ -1059,7 +1042,7 @@ func TestEinoRunner_Run_NaturalLanguageMultiPartGoal_AuditedAndNudged(t *testing
 // Task.Summary unsanitized. The graph backend has sanitized every
 // model-authored string since day one (agent.SanitizeAgentText); this
 // backend never did until now.
-func TestEinoRunner_Run_SanitizesRawSpecialTokensInFallbackSummary(t *testing.T) {
+func TestRunner_Run_SanitizesRawSpecialTokensInFallbackSummary(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -1078,7 +1061,7 @@ func TestEinoRunner_Run_SanitizesRawSpecialTokensInFallbackSummary(t *testing.T)
 	defer srv.Close()
 
 	store, _ := agent.NewStore(nil)
-	r := NewEinoRunner(store, nil, nil, Config{
+	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "count cpu cores")
@@ -1087,7 +1070,7 @@ func TestEinoRunner_Run_SanitizesRawSpecialTokensInFallbackSummary(t *testing.T)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -1100,14 +1083,14 @@ func TestEinoRunner_Run_SanitizesRawSpecialTokensInFallbackSummary(t *testing.T)
 	}
 }
 
-// TestEinoRunner_Run_RecoversEmbeddedFinishJSONWithoutPipeTokens locks in the
+// TestRunner_Run_RecoversEmbeddedFinishJSONWithoutPipeTokens locks in the
 // SECOND leak shape observed live: gpt-oss-20b via LM Studio sometimes emits
 // its channel-routing preamble WITHOUT the "<|...|>" pipe delimiters at all
 // ("final to=functions.finishjson{...}" as bare text) — a shape
 // SanitizeAgentText's token stripper cannot recognize since there's no
 // delimiter to match. tryParseEmbeddedFinishJSON must recover the real
 // summary/findings from the embedded JSON object regardless.
-func TestEinoRunner_Run_RecoversEmbeddedFinishJSONWithoutPipeTokens(t *testing.T) {
+func TestRunner_Run_RecoversEmbeddedFinishJSONWithoutPipeTokens(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -1126,7 +1109,7 @@ func TestEinoRunner_Run_RecoversEmbeddedFinishJSONWithoutPipeTokens(t *testing.T
 	defer srv.Close()
 
 	store, _ := agent.NewStore(nil)
-	r := NewEinoRunner(store, nil, nil, Config{
+	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "who are we and how many cores")
@@ -1135,7 +1118,7 @@ func TestEinoRunner_Run_RecoversEmbeddedFinishJSONWithoutPipeTokens(t *testing.T
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -1148,14 +1131,14 @@ func TestEinoRunner_Run_RecoversEmbeddedFinishJSONWithoutPipeTokens(t *testing.T
 	}
 }
 
-// TestEinoRunner_Run_NudgesWhenModelStopsWithoutCallingFinish is the
+// TestRunner_Run_NudgesWhenModelStopsWithoutCallingFinish is the
 // regression test for the gap found live against gpt-oss-20b: a model can
 // end its ReAct turn WITHOUT ever calling the finish tool — just a plain
 // assistant message and no more tool calls — which the original guard
 // (gated on capture.called) completely missed, since nothing marked the
 // model as "believing it's done". A multi-part goal answered only 1/2 ways
 // this way must still get bounced once.
-func TestEinoRunner_Run_NudgesWhenModelStopsWithoutCallingFinish(t *testing.T) {
+func TestRunner_Run_NudgesWhenModelStopsWithoutCallingFinish(t *testing.T) {
 	var turn int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		turn++
@@ -1216,7 +1199,7 @@ func TestEinoRunner_Run_NudgesWhenModelStopsWithoutCallingFinish(t *testing.T) {
 		t.Fatalf("NewStore: %v", err)
 	}
 	exec := &fakeExecer{ran: make(chan string, 4), content: "pentester"}
-	r := NewEinoRunner(store, nil, exec, Config{
+	r := NewRunner(store, nil, exec, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 		// Two scripted PlanLLM replies: the first decomposes the goal
 		// (AuditGoalParts); the second is auditFinishCoverage's judgment at
@@ -1231,7 +1214,7 @@ func TestEinoRunner_Run_NudgesWhenModelStopsWithoutCallingFinish(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -1251,7 +1234,7 @@ func TestEinoRunner_Run_NudgesWhenModelStopsWithoutCallingFinish(t *testing.T) {
 	}
 }
 
-// TestEinoRunner_Run_ReauditsCoverageEveryFinishAttempt is the regression
+// TestRunner_Run_ReauditsCoverageEveryFinishAttempt is the regression
 // test for a real live-observed gap that survived a first attempted fix.
 // Attempt 1 gated the nudge only once (nudged bool): live-observed nudged
 // once, the model called finish again one turn later having run zero new
@@ -1268,7 +1251,7 @@ func TestEinoRunner_Run_NudgesWhenModelStopsWithoutCallingFinish(t *testing.T) {
 // the first), up to maxNudges, so a finish preceded by some-but-insufficient
 // new tool activity is caught exactly like one preceded by none — and once
 // genuinely covered, or the cap is hit, it goes through.
-func TestEinoRunner_Run_ReauditsCoverageEveryFinishAttempt(t *testing.T) {
+func TestRunner_Run_ReauditsCoverageEveryFinishAttempt(t *testing.T) {
 	var turn int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		turn++
@@ -1310,7 +1293,7 @@ func TestEinoRunner_Run_ReauditsCoverageEveryFinishAttempt(t *testing.T) {
 		t.Fatalf("NewStore: %v", err)
 	}
 	exec := &fakeExecer{ran: make(chan string, 8), content: "pentester"}
-	r := NewEinoRunner(store, nil, exec, Config{
+	r := NewRunner(store, nil, exec, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 		// decompose(idx0), audit-at-turn2="2" uncovered, audit-at-turn4="2"
 		// STILL uncovered (the whole point — re-audited, not skipped just
@@ -1323,7 +1306,7 @@ func TestEinoRunner_Run_ReauditsCoverageEveryFinishAttempt(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -1349,12 +1332,12 @@ func TestEinoRunner_Run_ReauditsCoverageEveryFinishAttempt(t *testing.T) {
 	}
 }
 
-// TestEinoRunner_Run_RetriesTransientToolCallError proves the bounded retry:
+// TestRunner_Run_RetriesTransientToolCallError proves the bounded retry:
 // a "error parsing tool call: ... unexpected end of JSON input" failure
 // (live-observed against Ollama-served gpt-oss:20b — a truncated tool-call
 // arguments JSON) must NOT fail the task outright. The first attempt errors,
 // the second (identical setup) succeeds, and the task must end up completed.
-func TestEinoRunner_Run_RetriesTransientToolCallError(t *testing.T) {
+func TestRunner_Run_RetriesTransientToolCallError(t *testing.T) {
 	var attempt int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		attempt++
@@ -1381,7 +1364,7 @@ func TestEinoRunner_Run_RetriesTransientToolCallError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
-	r := NewEinoRunner(store, nil, nil, Config{
+	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "check the spool directory")
@@ -1390,7 +1373,7 @@ func TestEinoRunner_Run_RetriesTransientToolCallError(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("Run: %v (expected the transient error to be retried and recovered)", err)
 	}
 
@@ -1406,10 +1389,10 @@ func TestEinoRunner_Run_RetriesTransientToolCallError(t *testing.T) {
 	}
 }
 
-// TestEinoRunner_Run_GivesUpAfterRepeatedTransientToolCallErrors proves the
+// TestRunner_Run_GivesUpAfterRepeatedTransientToolCallErrors proves the
 // retry is bounded: a persistent (not one-off) tool-call error must still
 // fail the task rather than retry forever.
-func TestEinoRunner_Run_GivesUpAfterRepeatedTransientToolCallErrors(t *testing.T) {
+func TestRunner_Run_GivesUpAfterRepeatedTransientToolCallErrors(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`error parsing tool call: raw='{"broken` + `', err=unexpected end of JSON input`))
@@ -1420,7 +1403,7 @@ func TestEinoRunner_Run_GivesUpAfterRepeatedTransientToolCallErrors(t *testing.T
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
-	r := NewEinoRunner(store, nil, nil, Config{
+	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "check the spool directory")
@@ -1429,7 +1412,7 @@ func TestEinoRunner_Run_GivesUpAfterRepeatedTransientToolCallErrors(t *testing.T
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := r.Run(ctx, &task); err == nil {
+	if err := r.Run(ctx, task.ID); err == nil {
 		t.Fatal("expected Run to fail after exhausting the retry budget, got nil error")
 	}
 
@@ -1439,19 +1422,19 @@ func TestEinoRunner_Run_GivesUpAfterRepeatedTransientToolCallErrors(t *testing.T
 	}
 }
 
-// TestEinoRunner_Run_StepsUsedMatchesRealChatModelTurns is the replacement
+// TestRunner_Run_StepsUsedMatchesRealChatModelTurns is the replacement
 // coverage for the old per-tool-call StepsUsed test (moved out of
-// runToolPipeline — see TestPentestTool_InvokeDoesNotItselfIncrementStepsUsed).
-// Live-observed bug: steps_used was only bumped inside runToolPipeline, so a
+// the pipeline — see TestPentestTool_InvokeDoesNotItselfIncrementStepsUsed).
+// Live-observed bug: steps_used was only bumped inside the pipeline, so a
 // turn whose tool call never reached that pipeline still consumed a real
 // Eino ReAct iteration invisibly — an operator saw e.g. "9/15" while Eino's
 // own MaxIterations had already hit 15 and failed the task, with no way to
 // see the real ceiling approaching. This script has THREE real ChatModel
-// turns (two tool calls + finish), all reaching runToolPipeline normally, so
+// turns (two tool calls + finish), all reaching the pipeline normally, so
 // StepsUsed must land on exactly 3 — proving the new choke point (Run()'s
 // own event loop) counts real turns accurately, not just successfully-
 // dispatched tool calls.
-func TestEinoRunner_Run_StepsUsedMatchesRealChatModelTurns(t *testing.T) {
+func TestRunner_Run_StepsUsedMatchesRealChatModelTurns(t *testing.T) {
 	var turn int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		turn++
@@ -1488,7 +1471,7 @@ func TestEinoRunner_Run_StepsUsedMatchesRealChatModelTurns(t *testing.T) {
 		t.Fatalf("NewStore: %v", err)
 	}
 	exec := &fakeExecer{ran: make(chan string, 4), content: "ok"}
-	r := NewEinoRunner(store, nil, exec, Config{
+	r := NewRunner(store, nil, exec, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "check who we are and how many cores")
@@ -1497,7 +1480,7 @@ func TestEinoRunner_Run_StepsUsedMatchesRealChatModelTurns(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -1510,7 +1493,7 @@ func TestEinoRunner_Run_StepsUsedMatchesRealChatModelTurns(t *testing.T) {
 	}
 }
 
-// TestEinoRunner_Run_ScalesStepBudgetForMultiPartGoals is the regression
+// TestRunner_Run_ScalesStepBudgetForMultiPartGoals is the regression
 // test for the fix that followed three separate LIVE runs against a real
 // target with real cataloged pentest tools: a multi-part goal repeatedly
 // exhausted the flat 15-step default — once with only TWO requested parts —
@@ -1520,7 +1503,7 @@ func TestEinoRunner_Run_StepsUsedMatchesRealChatModelTurns(t *testing.T) {
 // scaling this task would fail at iteration 2 — with a 4-part enumerated
 // goal, scaling must give it enough real room (6 + 12*4 = 54) to finish a
 // script that takes 6 real iterations.
-func TestEinoRunner_Run_ScalesStepBudgetForMultiPartGoals(t *testing.T) {
+func TestRunner_Run_ScalesStepBudgetForMultiPartGoals(t *testing.T) {
 	var turn int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		turn++
@@ -1550,7 +1533,7 @@ func TestEinoRunner_Run_ScalesStepBudgetForMultiPartGoals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
-	r := NewEinoRunner(store, nil, nil, Config{
+	r := NewRunner(store, nil, nil, Config{
 		StepBudget: 2, ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
 	goal := "1) do part one 2) do part two 3) do part three 4) do part four"
@@ -1560,7 +1543,7 @@ func TestEinoRunner_Run_ScalesStepBudgetForMultiPartGoals(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("Run: %v (a 4-part goal should have been scaled well past the configured StepBudget of 2)", err)
 	}
 
@@ -1573,16 +1556,16 @@ func TestEinoRunner_Run_ScalesStepBudgetForMultiPartGoals(t *testing.T) {
 	}
 }
 
-// TestEinoRunner_Run_DoesNotScaleSingleIntentGoals proves the negative case:
+// TestRunner_Run_DoesNotScaleSingleIntentGoals proves the negative case:
 // a goal with no detected multiple parts must NOT have its budget inflated —
 // scaling only when there's a real, evidenced reason to expect more work is
 // what keeps MaxIterations meaningful as a runaway-loop backstop.
-func TestEinoRunner_Run_DoesNotScaleSingleIntentGoals(t *testing.T) {
+func TestRunner_Run_DoesNotScaleSingleIntentGoals(t *testing.T) {
 	srv := toolCallServer("remember", `{"key":"k","value":"v"}`)
 	defer srv.Close()
 
 	store, _ := agent.NewStore(nil)
-	r := NewEinoRunner(store, nil, nil, Config{
+	r := NewRunner(store, nil, nil, Config{
 		StepBudget: 2, ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "find the largest file under /var")
@@ -1594,7 +1577,7 @@ func TestEinoRunner_Run_DoesNotScaleSingleIntentGoals(t *testing.T) {
 	// Budget exhaustion now pauses for an operator decision (with an evidence
 	// digest) instead of failing; the unscaled 2-step budget must still be the
 	// limit that triggers it.
-	if err := r.Run(ctx, &task); err != nil {
+	if err := r.Run(ctx, task.ID); err != nil {
 		t.Fatalf("budget exhaustion should pause, not error: %v", err)
 	}
 	final, _ := store.Get(task.ID)

@@ -111,7 +111,7 @@ def main():
             'YUMMI_SANDBOX_CONTAINER':names['sandbox'], 'YUMMI_DB_PATH':'/tmp/orchestrator.db',
             'YUMMI_HOME':'/tmp/yummi', 'YUMMI_AUTO_SKILL_DIR':'/tmp/skills', 'YUMMI_PERSONA_DIR':'/persona/v0.1',
             'YUMMI_OLLAMA_URL':'', 'YUMMI_EINO_MODEL_BASE_URL':'', 'YUMMI_EINO_MODEL_NAME':'',
-            'YUMMI_EINO_MODEL_API_KEY':'', 'YUMMI_EINO_PROVIDER':'', 'YUMMI_AGENT_BACKEND':'graph',
+            'YUMMI_EINO_MODEL_API_KEY':'', 'YUMMI_EINO_PROVIDER':'',
             'DOCKER_HOST':'tcp://docker-proxy:2375',
         }
         env_args = [piece for key,value in environment.items() for piece in ['--env', key+'='+value]]

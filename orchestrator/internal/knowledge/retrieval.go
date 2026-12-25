@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+
+	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
 )
 
 // Query asks for memory relevant to the current step.
@@ -61,7 +63,7 @@ func (r *StructuredRetrieval) Retrieve(_ context.Context, q Query) ([]MemoryItem
 
 	// Persistent context is the explicit "remember this" layer. Rank by goal
 	// relevance, falling back to recency, and bound each value before it enters
-	// a prompt. This closes the write-only REMEMBER gap: RecordContext data is
+	// a prompt. This closes the write-only note gap: RecordContext data is
 	// now actually recalled on later turns and after a process restart.
 	for _, pc := range relevantContexts(r.store.ListContexts(q.SessionID), q.Goal, limit) {
 		items = append(items, MemoryItem{
@@ -109,7 +111,7 @@ func (r *StructuredRetrieval) Retrieve(_ context.Context, q Query) ([]MemoryItem
 // relevantContexts ranks session-scoped persistent contexts by lexical overlap
 // with the goal. Recent contexts still remain recallable when the goal is too
 // short or uses different terminology, which is important for explicit
-// REMEMBER entries such as code maps and engagement constraints.
+// remembered notes such as code maps and engagement constraints.
 func relevantContexts(contexts []PersistentContext, goal string, limit int) []PersistentContext {
 	if limit <= 0 {
 		limit = 5
@@ -160,10 +162,5 @@ func memoryTerms(s string) map[string]struct{} {
 }
 
 func boundedMemoryText(s string, maxRunes int) string {
-	s = strings.TrimSpace(s)
-	r := []rune(s)
-	if len(r) <= maxRunes {
-		return s
-	}
-	return string(r[:maxRunes]) + "…"
+	return modeltext.Truncate(strings.TrimSpace(s), maxRunes, "…")
 }

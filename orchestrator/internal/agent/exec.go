@@ -8,6 +8,26 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 )
 
+// ToolResult is the outcome of one command or tool call. IsError means that it
+// ran and failed, and the model reads why. A Go error next to it means that the
+// sandbox itself failed, which ends the task.
+type ToolResult struct {
+	Content  string
+	IsError  bool
+	Duration time.Duration
+}
+
+// Execer runs a shell command in the sandbox and waits for its end.
+type Execer interface {
+	Run(ctx context.Context, sessionID, command string) (ToolResult, error)
+}
+
+// MCPExecer is Execer for the cataloged tools of the sandbox-resident MCP server,
+// which take structured arguments.
+type MCPExecer interface {
+	RunMCPTool(ctx context.Context, sessionID, tool string, args map[string]any, displayCommand string) (ToolResult, error)
+}
+
 // StoreExecer runs agent commands through the execution.Store pipeline so they
 // appear in the UI and audit trail exactly like chat-approved commands.
 type StoreExecer struct {
@@ -24,35 +44,17 @@ func NewStoreExecer(store *execution.Store, hardCap time.Duration) *StoreExecer 
 	return &StoreExecer{store: store, hardCap: hardCap}
 }
 
-// Start enqueues the command and returns a handle to supervise it.
-func (e *StoreExecer) Start(ctx context.Context, sessionID, command string) (ExecHandle, error) {
-	h, err := e.start(ctx, sessionID, command)
-	if err != nil {
-		return nil, err
-	}
-	return h, nil
-}
-
-func (e *StoreExecer) start(ctx context.Context, sessionID, command string) (*storeHandle, error) {
+// Run enqueues the command and waits for it once, up to hardCap. A command that is
+// still running then is reported as an error.
+func (e *StoreExecer) Run(ctx context.Context, sessionID, command string) (ToolResult, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return ToolResult{}, err
 	}
 	rec, err := e.store.Enqueue(ctx, sessionID, "", command, "agent_task")
 	if err != nil {
-		return nil, apperr.Wrap(apperr.SandboxExecFailed, err, "enqueue")
+		return ToolResult{}, apperr.Wrap(apperr.SandboxExecFailed, err, "enqueue")
 	}
-	return superviseRecord(ctx, e.store, rec.ID), nil
-}
-
-// Run is a convenience helper: Start + a single bounded wait. It preserves the
-// simple path for callers/tests that do not need mid-run supervision.
-// A non-done result within hardCap is reported as an infrastructure error.
-func (e *StoreExecer) Run(ctx context.Context, sessionID, command string) (ToolResult, error) {
-	h, err := e.start(ctx, sessionID, command)
-	if err != nil {
-		return ToolResult{}, err
-	}
-	return h.finish(ctx, e.hardCap, "command")
+	return superviseRecord(ctx, e.store, rec.ID).finish(ctx, e.hardCap, "command")
 }
 
 // storeHandle supervises one running execution, a shell command or an MCP tool
@@ -77,31 +79,16 @@ func superviseRecord(ctx context.Context, store *execution.Store, recID string) 
 // finish waits once, up to limit. An execution that is still running then is
 // canceled. what names it in the error.
 func (h *storeHandle) finish(ctx context.Context, limit time.Duration, what string) (ToolResult, error) {
-	res, done := h.Wait(limit)
+	final, waitErr := h.store.WaitForTerminal(h.recID, limit)
 	if err := ctx.Err(); err != nil {
 		return ToolResult{}, err
 	}
-	if !done {
+	if waitErr != nil {
 		h.Cancel()
 		return ToolResult{}, apperr.New(apperr.ExecutionWaitTimeout, "wait timeout: %s did not finish within %s", what, limit)
 	}
-	return res, nil
-}
-
-// Wait blocks up to soft; returns (result, true) when the command reaches a
-// terminal state, or (zero, false) if soft elapsed while it is still running.
-// Each call starts a fresh bounded poll, so callers may Wait repeatedly to
-// keep supervising a long-running command.
-func (h *storeHandle) Wait(soft time.Duration) (ToolResult, bool) {
-	final, err := h.store.WaitForTerminal(h.recID, soft)
-	dur := time.Since(h.start)
-	if err != nil {
-		// Soft window elapsed while the command is still running.
-		// (WaitForTerminal returns a timeout error rather than blocking.)
-		return ToolResult{}, false
-	}
 	h.release()
-	return toolResultFromRecord(final, dur), true
+	return toolResultFromRecord(final, time.Since(h.start)), nil
 }
 
 // toolResultFromRecord converts a terminal execution.Record into the
@@ -119,17 +106,6 @@ func toolResultFromRecord(final execution.Record, dur time.Duration) ToolResult 
 			Duration: dur,
 		}
 	}
-}
-
-// EgressHold reports whether this execution is currently held awaiting operator
-// egress approval, and the target it's blocked on. Returns ("", false) for any
-// other state.
-func (h *storeHandle) EgressHold() (string, bool) {
-	rec, ok := h.store.Get(h.recID)
-	if !ok || rec.Status != execution.StatusAwaitingEgressApproval {
-		return "", false
-	}
-	return rec.EgressTarget, true
 }
 
 // Cancel requests cancellation of the running command. The store refuses it only
@@ -161,9 +137,7 @@ func NewStoreMCPExecer(store *execution.Store, hardCap time.Duration) *StoreMCPE
 	return &StoreMCPExecer{store: store, hardCap: hardCap}
 }
 
-// RunMCPTool enqueues the tool call and blocks for a single bounded wait —
-// the same simple synchronous shape StoreExecer.Run offers for the shell
-// path (no mid-run supervision needed for these bounded pentest-tool calls).
+// RunMCPTool is StoreExecer.Run for a tool call.
 func (e *StoreMCPExecer) RunMCPTool(ctx context.Context, sessionID, tool string, args map[string]any, displayCommand string) (ToolResult, error) {
 	if err := ctx.Err(); err != nil {
 		return ToolResult{}, err

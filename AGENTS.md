@@ -88,7 +88,7 @@ make _test-sandbox-mcp   # real installed MCP/tools in isolated Kali Docker
 make _test-brain         # optional Python tests, skips when uv is absent
 make _test-qc            # Python evidence-validator tests
 make test-agent-live     # real qwen3:8b + live sandbox container e2e (self-skips if sandbox isn't running; start it with `make start` first)
-make test-agent-eval     # assertion-bearing multi-scenario quality gate (agent/evaluation.go's QualitySpec/QualityReport)
+make test-agent-eval     # assertion-bearing multi-scenario quality gate (agent/eino/live_eval_test.go)
                           # against the real model + sandbox — not print-only, fails the build on a threshold miss
 ```
 
@@ -131,8 +131,8 @@ cd gateway && cargo test policy::tests::test_allow_in_scope
 
 2. **orchestrator module** (`orchestrator/go.mod`, `github.com/n0connect/yummi/orchestrator`): everything AI/API/execution-related.
    - `cmd/orchestrator` — server binary, wires all packages: `services.go` (storage, gateway, sandbox), `models.go`, `agent.go`, `server.go` (listeners; the router takes one `api.Deps`)
-   - `internal/agent` — agentic task engine, structured as an explicit **graph state machine** (not a flat loop). `task_runner.go` defines the `TaskRunner` interface — the full lifecycle surface (`CreateAndPlan`/`Start`/`Stop`/`Approve`/`ApprovalMode`/`SetApprovalMode`/`ResumeRecovered`/`Gate`/`Roles`/`DelegationRuns`/`InterruptDelegation`, plus `Agent`'s `Name`/`Handoffs`/`Run`) that `internal/api` depends on. `graph.go` holds the node set (`step`/`tool`/`consult`/`retry`/`summarize`/`approval`/`finish`/`ask`/`handoff`/`remember`/`skill_view`/`threat_hold`) and the `graphEdges` routing table. Supporting files: `store.go`, `task.go`, `gate.go`, `exec.go`, `prompts.go`/`protocol.go`, `memory.go`, `retry.go`, `verify.go`, `delegation.go`, `evaluation.go`.
-   - `internal/agent/eino` — a second `TaskRunner` implementation on [CloudWeGo's Eino ADK](https://github.com/cloudwego/eino) for native tool-calling against larger/more capable local models (selected via `YUMMI_AGENT_BACKEND=eino`, default `graph`). Reuses the graph engine's own `Execer`/`Verify`/`threatscan`/`Gate`/`conductor.Validator` unchanged. Sandbox MCP discovery is the source of truth for tool names/schemas; it covers typed/cataloged tools, utilities, persistent tmux, browser and research tools, alongside the orchestrator's separate `run_command` fallback.
+   - `internal/agent` — what a task is. `task_runner.go` defines the `TaskRunner` interface that `internal/api` depends on (`CreateAndPlan`/`Start`/`Stop`/`Approve`/`ApprovalMode`/`SetApprovalMode`/`ResumeRecovered`/`Roles`/`DelegationRuns`/`InterruptDelegation`). Supporting files: `store.go`, `task.go`, `gate.go`, `exec.go`, `findings.go` (the evidence rule), `notes.go`, `delegation.go`, `limits.go`.
+   - `internal/agent/eino` — the agent engine, on [CloudWeGo's Eino ADK](https://github.com/cloudwego/eino) with native tool calling. `run.go` is one run of a task, `pipeline.go` the only way from a tool call to the sandbox. Sandbox MCP discovery is the source of truth for tool names/schemas; it covers typed/cataloged tools, utilities, persistent tmux, browser and research tools, alongside the orchestrator's separate `run_command` fallback.
    - `internal/apperr` — the error module: registered codes, `New`/`Wrap`, and what a client may see.
    - `internal/logging` — the log module: the only log sink, with error codes, redaction and the LOGS tab's ring buffer.
    - `internal/migrate` — additive schema changes for databases of earlier releases.
@@ -163,7 +163,7 @@ Root `go test ./...` skips the other Go modules. Run orchestrator tests from `or
 
 ### Conductor: LLM is required, there is no rule-based fallback
 
-`conductor.Engine` uses Ollama by default. An explicit `YUMMI_EINO_MODEL_BASE_URL` selects an OpenAI-compatible chat client for the conductor and graph planning/chat as well as Eino. Hosted endpoints send model input to that provider; they are opt-in. With neither an Ollama URL nor an override client, or on a failed call, chat declines with a Turkish/English explanation. There is no rule-based intent fallback.
+`conductor.Engine` uses Ollama by default. An explicit `YUMMI_EINO_MODEL_BASE_URL` selects an OpenAI-compatible chat client for the conductor as well as the agent. Hosted endpoints send model input to that provider; they are opt-in. With neither an Ollama URL nor an override client, or on a failed call, chat declines with a Turkish/English explanation. There is no rule-based intent fallback.
 
 - Persona YAML in `persona/v0.1/` is loaded once at startup (`persona.go`); a load failure logs a warning and continues with an empty persona rather than failing engine construction.
 - Per-session chat history is capped at `maxHistoryPerSession = 20` turns, kept in an in-memory map keyed by session ID.
@@ -195,12 +195,12 @@ UI → POST /api/v1/chat → conductor.Engine.ChatWithHistory()
 **Chat → agentic task:**
 ```
 UI → POST /api/v1/chat → conductor detects start_task intent
-  → agent.Runner.CreateAndPlan() (LLM produces numbered plan)
-  → agent.Runner.Start() → r.loop() → graph.Execute(state, nodeStep)
-  → state machine walks nodes via graphEdges until a terminal node (finish/ask)
+  → eino.Runner.CreateAndPlan() → Start()
+  → run.loop: model turn → tool call → pipeline (validate, approve, execute, threat scan) → observation
+  → finish is audited against the goal's parts, or ask_operator pauses the task
   → WS /ws/events fires task.status events; completion summary is persisted to session chat
 ```
-`graph.Execute` drives the node walk: `step` asks the LLM for the next action, routes to `tool` (run a command), `consult`/`retry` (recover), `approval` (risk gate), `summarize` (context compaction), or the terminal `finish`/`ask`. Each `step` re-renders full task state (plan, observations, findings) into the prompt — it never relies on conversation history, to avoid context loss on small models like qwen3:8b.
+See [the task loop](docs/agent/task-loop.md).
 
 **Approval flow:** single-command proposals gate on risk; agent tasks in
 `ask_permission` gate every command unless the operator's per-task override
@@ -212,12 +212,12 @@ agent command requires approval → gate.Request() blocks the loop goroutine
   → operator: POST /api/v1/tasks/{id}/approve (agent) or /api/v1/chat/approve (single command)
   → gate.Resolve(verdict) → loop resumes
 ```
-The gate is a plain Go channel, and `Gate.Wait` is the only place that waits on it: both engines end there on a verdict, a stop or a timeout. Proposals separately expire via a 20-minute TTL purger in `ApprovalStore`.
+The gate is a plain Go channel, and `Gate.Wait` is the only place that waits on it, until a verdict, a stop or a timeout. Proposals separately expire via a 20-minute TTL purger in `ApprovalStore`.
 Tasks also expose ephemeral `pending_approval_kind` (`command` or `threat`),
 `pending_mcp_tool` and JSON-encoded `pending_mcp_args`. Automated operator clients
 must validate exact structured arguments and proposal identity; display labels
-are not executable authority. Graph MCP arguments are frozen before approval,
-and approval dispatches through `MCPExec`, preserving output threat quarantine.
+are not executable authority. The arguments that were approved are the ones that
+run, and their output passes the same threat hold.
 
 **Gateway management API/UI:** the React UI has a GATEWAY tab (between LOGS and HEALTH) showing gateway status, active rules, and the audit log, and letting operators add/remove temporary rules. Backed by orchestrator REST endpoints: `GET /api/v1/gateway/rules`, `POST /api/v1/gateway/rules` (body `{network, ttl_secs, reason}`), `DELETE /api/v1/gateway/rules/{id}`, `GET /api/v1/gateway/audit?limit=N`, `GET /api/v1/gateway/fingerprint`. A `gateway.status` event type is broadcast over the existing `/ws/events` WebSocket. Gateway's `PolicyRule` carries a `source: config|agent|manual` tag, and rule add/remove events are recorded in gateway's tamper-evident SHA-256 audit chain (previously it logged only network connection decisions).
 
@@ -289,7 +289,6 @@ YUMMI_GATEWAY_TLS=false                  YUMMI_TLS_DIR=~/.yummi/tls
 YUMMI_OLLAMA_URL=http://localhost:11434  # empty + no endpoint override = no model backend
 YUMMI_OLLAMA_MODEL=gpt-oss:20b           # explicit model wins; tier selects model only when model is unset
 YUMMI_OLLAMA_TIER=standard               # standard | expert
-YUMMI_AGENT_BACKEND=graph                # graph (graph state machine) | eino (ReAct loop)
 YUMMI_EINO_PROVIDER=ollama               # name shown in logs; requests follow llm.DetectProvider (endpoint + key)
 YUMMI_EINO_MODEL_BASE_URL=               # custom OpenAI-compatible / OpenRouter base URL
 YUMMI_EINO_MODEL_NAME=                   # custom model tag (e.g., anthropic/claude-3.5-sonnet, gpt-4o)

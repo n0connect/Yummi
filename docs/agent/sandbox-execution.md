@@ -2,12 +2,12 @@
 
 # Sandbox execution and MCP tooling
 
-Graph/Eino task commands and approved chat proposals enter `execution.Store`; the executor selects shell execution or a structured MCP call. Agent code never executes a process on the developer machine. The operator `/api/v1/sandbox/exec` endpoint directly uses the same scoped shell executor without creating an agent task or execution-store record.
+Task commands and approved chat proposals enter `execution.Store`; the executor selects shell execution or a structured MCP call. Agent code never executes a process on the developer machine. The operator `/api/v1/sandbox/exec` endpoint directly uses the same scoped shell executor without creating an agent task or execution-store record.
 
 ## Execution pipeline <a id="pipeline"></a>
 
 ```text
-Graph / Eino / approved chat proposal
+Agent task / approved chat proposal
   -> execution.Store.Enqueue
   -> executor.ProcessFunc
      -> shell: RunScopedCommandStream -> sandbox.Bridge.ExecStream

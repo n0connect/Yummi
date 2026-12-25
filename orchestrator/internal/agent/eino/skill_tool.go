@@ -2,7 +2,6 @@ package eino
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -13,17 +12,12 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
 )
 
-// skill_tool.go is the Eino counterpart of the graph engine's [SKILL_VIEW]
-// action (node_skill.go). The SKILLS index in the instruction names every
-// playbook; this native tool returns one playbook's full text on demand. Both
-// engines render the same skill.RenderBody and record the same ActSkill
-// activity, so the TRACE view reads the same whichever engine ran the task.
+// skill_tool.go gives the model one playbook in full. The SKILLS index in the task
+// brief names them all.
 
 type skillViewDeps struct {
-	taskID    string
-	sessionID string
-	store     *agent.Store
-	skills    *skill.Registry
+	taskRef
+	skills *skill.Registry
 }
 
 type skillViewArgs struct {
@@ -47,18 +41,14 @@ func (st *skillViewTool) Info(_ context.Context) (*schema.ToolInfo, error) { ret
 
 func (st *skillViewTool) InvokableRun(_ context.Context, argumentsInJSON string, _ ...tool.Option) (string, error) {
 	var args skillViewArgs
-	if err := json.Unmarshal([]byte(argumentsInJSON), &args); err != nil {
-		return fmt.Sprintf("invalid tool call arguments: %v", err), nil
+	if problem := decodeArgs(argumentsInJSON, &args); problem != "" {
+		return problem, nil
 	}
 	name := strings.TrimSpace(args.Name)
 	sk, ok := st.deps.skills.Lookup(name)
 	if !ok {
 		return fmt.Sprintf("no playbook named %q — use an exact name from the SKILLS index", name), nil
 	}
-	if st.deps.store != nil {
-		st.deps.store.RecordActivity(agent.ActivityEvent{
-			SessionID: st.deps.sessionID, TaskID: st.deps.taskID, Kind: agent.ActSkill, Summary: sk.Name,
-		})
-	}
+	st.deps.emit(agent.ActSkill, sk.Name, "")
 	return skill.RenderBody(sk), nil
 }

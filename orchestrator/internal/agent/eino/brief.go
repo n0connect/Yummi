@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
 )
 
@@ -46,10 +47,7 @@ func buildPlaybookBlock(skills *skill.Registry, goal string) (block string, name
 	b.WriteString("PLAYBOOKS for this goal (their method; follow them unless the operator says otherwise):\n")
 	for _, top := range sel {
 		body := skill.RenderBody(top)
-		if runes := []rune(body); len(runes) > playbookCharCap {
-			body = string(runes[:playbookCharCap]) + "\n…(playbook truncated; load the rest with skill_view)\n"
-		}
-		b.WriteString(body)
+		b.WriteString(modeltext.Truncate(body, playbookCharCap, "\n…(playbook truncated; load the rest with skill_view)\n"))
 		names = append(names, top.Name)
 	}
 	return b.String(), names
@@ -95,36 +93,19 @@ func prefixBrief(brief, msg string) string {
 // ActMemory when notes were applied, ActSkillSuggested when the system pushed
 // a playbook (NOT the model's own choice — see ActSkillSuggested's doc
 // comment), and ActPlan when the goal was split into parts.
-func (r *EinoRunner) taskBrief(ctx context.Context, sessionID, taskID, goal string, parts []string) string {
-	memory := buildMemoryBlock(ctx, r.cfg.Retrieval, sessionID, goal)
+func (r *Runner) taskBrief(ctx context.Context, ref taskRef, goal string, parts []string) string {
+	memory := buildMemoryBlock(ctx, r.cfg.Retrieval, ref.sessionID, goal)
 	skillIndex := buildSkillsBlock(r.cfg.Skills, goal)
 	playbook, playbookNames := buildPlaybookBlock(r.cfg.Skills, goal)
 
 	if memory != "" {
-		r.store.RecordActivity(agent.ActivityEvent{
-			SessionID: sessionID, TaskID: taskID, Kind: agent.ActMemory, Summary: "Relevant session context applied",
-		})
+		ref.emit(agent.ActMemory, "Relevant session context applied", "")
 	}
 	for _, name := range playbookNames {
-		r.store.RecordActivity(agent.ActivityEvent{
-			SessionID: sessionID, TaskID: taskID, Kind: agent.ActSkillSuggested, Summary: name,
-		})
+		ref.emit(agent.ActSkillSuggested, name, "")
 	}
 	if len(parts) >= 2 {
-		r.store.RecordActivity(agent.ActivityEvent{
-			SessionID: sessionID, TaskID: taskID, Kind: agent.ActPlan,
-			Summary: fmt.Sprintf("%d goal parts detected — tracking each in the task brief", len(parts)),
-		})
+		ref.emit(agent.ActPlan, fmt.Sprintf("%d goal parts detected — tracking each in the task brief", len(parts)), "")
 	}
 	return composeTaskBrief(goal, parts, memory, skillIndex, playbook)
-}
-
-// resumeNoteBrief states, in the brief, that this run is a continuation and
-// what the operator answered. It lives in the brief, not only the first
-// message, so the continuation context survives nudges and retries too.
-func resumeNoteBrief(priorQuestion, answer string) string {
-	if priorQuestion == "" {
-		return "RESUMED: this run continues an earlier one that paused. Operator's guidance: " + answer
-	}
-	return fmt.Sprintf("RESUMED: this run continues an earlier one that paused and asked the operator: %q. Operator's answer: %s", priorQuestion, answer)
 }

@@ -147,7 +147,7 @@ export type FindingRecord = {
 export type AgentTask = {
   id: string
   session_id: string
-  // Set when this task is a sub-agent run delegated via [HANDOFF] from
+  // Set when this task is a sub-agent run delegated by the handoff tool from
   // another task; empty for a top-level task. Lets the UI surface a
   // sub-task's own pending approval nested under the parent it watches.
   parent_task_id?: string
@@ -179,7 +179,7 @@ export type AgentTask = {
 }
 
 export type AgentCapabilities = {
-  backend: 'graph' | 'eino' | string
+  backend: string
   execution_model: string
   recovery_model: string
   resumable: boolean

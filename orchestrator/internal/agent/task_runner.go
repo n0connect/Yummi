@@ -2,55 +2,55 @@ package agent
 
 import "context"
 
-// TaskRunner is the full surface internal/api needs from an agentic backend —
-// a superset of Agent (Name/Handoffs/Run) covering task lifecycle, approval,
-// and delegation management. *Runner (the graph engine) and any future
-// backend (e.g. the Eino-based one in internal/agent/eino) both implement
-// this, so internal/api never depends on which backend is wired at
-// cmd/orchestrator/main.go's build-time YUMMI_AGENT_BACKEND selection.
-type TaskRunner interface {
-	Agent
+// LLM is a plain chat call, for the small questions around the tool-calling loop.
+type LLM interface {
+	Chat(ctx context.Context, system, user string) (string, error)
+}
 
-	// CreateAndPlan creates a top-level task and runs the planning LLM call
-	// synchronously.
+// ApprovalMode controls when the agent pauses for operator approval. There are
+// exactly two modes.
+type ApprovalMode string
+
+const (
+	// ModeAskPermission: every command waits for the operator's approval.
+	ModeAskPermission ApprovalMode = "ask_permission"
+	// ModeAuto: commands run without prompting. Destructive commands and output
+	// that trips the threat scan still wait for the operator.
+	ModeAuto ApprovalMode = "auto"
+)
+
+// TaskRunner is what the API needs from the engine that drives the tasks.
+type TaskRunner interface {
+	// CreateAndPlan creates a top-level task that is ready to start.
 	CreateAndPlan(ctx context.Context, sessionID, goal string) (Task, error)
-	// Start launches the step loop for a planned or paused task asynchronously.
-	// operatorMessage is optional operator input for a task paused via ask_operator.
+	// Start launches a planned or paused task. operatorMessage is the operator's
+	// answer to a paused task, and may be empty.
 	Start(taskID string, operatorMessage string) error
 	// Stop cancels a task's loop and marks it stopped.
 	Stop(taskID string) error
-	// Approve resolves the pending gate verdict for a task (or one of its
-	// sub-agents').
+	// Approve answers the pending approval of a task or of one of its specialists.
 	Approve(taskID, proposalID string, approved bool, reason string) error
-	// ApprovalMode returns the mode new task states are built with.
 	ApprovalMode() ApprovalMode
-	// SetApprovalMode changes the mode applied to tasks started from this
-	// point on, propagating to configured sub-agents.
+	// SetApprovalMode changes the mode for every command from now on, those of the
+	// specialists included.
 	SetApprovalMode(mode ApprovalMode) error
-	// SetTaskAutoApprove flips one already-running task's own
-	// AutoApproveNonCritical override (see Task's own doc comment) — unlike
-	// SetApprovalMode, this targets a single in-flight task by ID, not the
-	// runner-wide default for future tasks.
+	// SetTaskAutoApprove sets one task's own AutoApproveNonCritical (see Task).
 	SetTaskAutoApprove(taskID string, enable bool) error
-	// ResumeRecovered starts top-level tasks the store's startup recovery
-	// converted to a safe checkpoint. Returns the count started.
+	// ResumeRecovered starts the top-level tasks that a restart interrupted, and
+	// returns how many.
 	ResumeRecovered() (int, error)
-	// Gate exposes the approval gate for the API layer's pending-approval read.
-	Gate() *Gate
-	// Roles returns the sorted sub-agent role names available for delegation
-	// (empty when the backend has none configured).
+	// Roles returns the sorted specialist roles a task can delegate to.
 	Roles() []string
-	// DelegationRuns exposes the bounded specialist lifecycle history for the
-	// TRACE view.
+	// DelegationRuns lists the recent specialist runs.
 	DelegationRuns() []DelegationRun
-	// InterruptDelegation cancels one addressable specialist without
-	// stopping its parent or siblings.
+	// InterruptDelegation cancels one specialist, not its parent or siblings.
 	InterruptDelegation(id string) error
-	// Capabilities is the truthful, operator-visible contract for the selected
-	// backend. It prevents UI/docs from inferring parity from a backend name.
+	// Capabilities describes the engine to the operator, so that no client has to
+	// guess.
 	Capabilities() BackendCapabilities
 }
 
+// BackendCapabilities is the operator-visible contract of the engine.
 type BackendCapabilities struct {
 	Backend                string       `json:"backend"`
 	ExecutionModel         string       `json:"execution_model"`
@@ -65,10 +65,8 @@ type BackendCapabilities struct {
 	RetrievalModel         string       `json:"retrieval_model"`
 	SkillsEnabled          bool         `json:"skills_enabled"`
 	SkillCount             int          `json:"skill_count"`
-	// ContextWindow is the model's actual resolved num_ctx (tokens) for the
-	// currently running backend — graph derives it from TokenBudget*2 (see
-	// main.go's resolvedNumCtx/2 assignment), eino reports its ModelNumCtx
-	// directly. Lets the UI show a real budget instead of a hardcoded guess.
+	// ContextWindow is the model's real context size in tokens, so that the UI
+	// shows a real budget and no guess.
 	ContextWindow   int    `json:"context_window"`
 	SkillGovernance string `json:"skill_governance"`
 }

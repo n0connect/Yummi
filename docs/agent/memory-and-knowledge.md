@@ -173,9 +173,9 @@ When ranking tactics, the system applies an outcome multiplier (successful tacti
 
 ## Persistent Context: The Never-Forget Layer <a id="persistent-context"></a>
 
-`PersistentContext` entries are written via the `REMEMBER` control tag during task execution:
+`PersistentContext` entries are written with the `remember` tool during task execution:
 - Limits: 200 Unicode code points per key and 65,536 per value (not 64 KiB in UTF-8 bytes).
 - Capped at 200 entries per session.
 - Scanned at `ScopeStrict` to prevent prompt injection persistence.
-- Saves/updates by key; `REMEMBER` with an empty value deletes the note through shared `ApplyNote`.
+- Saves/updates by key; an empty value deletes the note through shared `ApplyNote`.
 - Survives compaction/restarts and participates in later session prompt memory within retrieval/output bounds. The 200-note cap rejects new entries until a stale note is forgotten; updates to existing keys remain possible.

@@ -12,9 +12,9 @@ v0.1/
   methodology.yaml         How it approaches pentest tasks — recon -> exploit -> report
   safety_boundaries.yaml   Hard stops — what the assistant will never do
   output_schema.json       JSON schema for conductor ChatResponse validation
-  agent.yaml               Agent-task identity and graph-loop instructions
+  agent.yaml               Agent-task identity and instructions
   skills/                  Declarative playbooks loaded by the skill registry
-  subagents/               Specialist roles available to HANDOFF
+  subagents/               Specialist roles available to the handoff tool
   tier_capabilities/       Reference docs for each tier's profile (NOT loaded by Go — see note below)
     standard.yaml / expert.yaml
   golden_tests/            Regression fixtures — input -> expected intent

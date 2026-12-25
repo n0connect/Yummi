@@ -2,7 +2,7 @@
 
 > For the full, kept-current reference, see [docs/modules/orchestrator.md](../docs/modules/orchestrator.md) and [docs/agent/](../docs/agent/).
 
-The orchestrator owns everything AI/API/execution-related: the LLM **conductor**, the agentic **graph engine**, the **knowledge store** (world model, ASM matrix, learning loop), the **reporting engine**, and the REST + WebSocket API. It bridges commands to the Kali sandbox **only** through the gateway trust boundary — it never touches nftables directly and never shells out to the host on behalf of the model.
+The orchestrator owns everything AI/API/execution-related: the LLM **conductor**, the **agent engine**, the **knowledge store** (world model, ASM matrix, learning loop), the **reporting engine**, and the REST + WebSocket API. It bridges commands to the Kali sandbox **only** through the gateway trust boundary — it never touches nftables directly and never shells out to the host on behalf of the model.
 
 > Separate Go module: `github.com/n0connect/yummi/orchestrator`. Tests under `internal/*` must run from this directory (or with the `orchestrator/` prefix) — a different module than the repo-root CLI.
 
@@ -40,22 +40,17 @@ trusted subnet. See [network topology](../docs/architecture.md#network-topology)
 ```text
 cmd/orchestrator/        Binary entrypoint — wires every package, starts the HTTP server
 internal/
-  agent/                 Agentic GRAPH STATE MACHINE (not a flat loop)
-    graph.go               Node set + graphEdges routing table + Execute() walk
-    node_step.go           Ask the LLM for the next action; build SKILLS/MEMORY/DELEGATION preamble
-    node_tool.go           Validate, gate, execute; duplicate / stuck / tool-thrash detection
-    node_consult.go        Mid-command consult ([CONTINUE]/[ABORT])
-    node_lifecycle.go      retry, approval, summarize, finish, ask nodes
-    node_handoff.go        Delegate one or more subtasks concurrently (depth-1)
-    node_remember.go       Persist a structured memory ([REMEMBER]); threat-scanned
-    protocol.go            Closed agent-LLM tag vocabulary (Registry) + parser
-    prompts.go             Prompt templates and observation compression
+  agent/                 What a task is: TaskRunner interface, store, gate, evidence
     store.go, task.go      SQLite task store + pub/sub; Task struct & status
-    gate.go                Blocking operator-approval channel
+    gate.go                The only place that waits for the operator
+    findings.go            Evidence rule: verdict of every claimed finding
+    delegation.go          Bookkeeping of specialist runs
     activity.go            Typed TRACE ActivityEvents
-    oracle.go, verdict.go  Output-based evidence heuristics (ActivePoC, DOM, OOB, Diff)
-    evaluation.go          Objective quality metrics and assertion gates
-    eino/                  Local or configured remote Eino tool-calling backend; discovers sandbox schemas
+    eino/                  The agent engine (Eino ADK, native tool calling)
+      run.go                 One run: attempts, finish audit, recovery
+      pipeline.go            Validate, gate, execute, threat scan, verdict
+      loop_guard.go          Refuses repetition
+      handoff_tool.go        Delegate one or more subtasks concurrently (depth-1)
   knowledge/             World model (LEAF pkg) — single owner of all structured knowledge
     store.go               targets, findings, procedural_memory, persistent_context, assets, scope_rules
     assets.go              Hierarchical Attack Surface Management (ASM) tree matrix
@@ -91,27 +86,17 @@ internal/
 
 ## Key Data Flows
 
-### Chat -> Agentic Task (The Graph Engine):
+### Chat -> Agentic Task:
 
 ```text
-   UI --- POST /api/v1/chat ---> conductor
-                                     |
-                                     | (detects start_task intent)
-                                     v
-                               agent.Runner.CreateAndPlan()
-                                     |
-                                     | Start() -> Execute(state, nodeStep)
-                                     v
-            +-------------------------------------------------------------+
-            | Graph State Machine Loop (until finish / ask):              |
-            |   step -> tool -> step                                      |
-            |   (validate -> scope check -> exec -> oracle verify)        |---> Knowledge Store
-            |                                                             |     (Findings, Assets, Memory)
-            +-------------------------------------------------------------+
-                                     |
-                                     v
-         task.status events over /ws/events; summary persisted in session chat
+UI -> POST /api/v1/chat -> conductor (detects start_task)
+   -> eino.Runner.CreateAndPlan() -> Start()
+   -> loop until finish or ask_operator:
+        model turn -> tool call -> validate -> approval -> executor (scope check) -> threat scan -> observation
+   -> task.status events over /ws/events; summary persisted in session chat
 ```
+
+See [the task loop](../docs/agent/task-loop.md).
 
 ### Chat -> Single Command:
 `conductor.ChatWithHistory()` returns `suggest_command` proposals -> `POST /chat/approve` -> `execution.Store.Enqueue()` -> `executor` (`scope.ExtractTargets` -> hostname policy + DNS -> gateway egress verdict for every address of every target -> `sandbox.Bridge.Exec`) -> `execution.status` events.
@@ -126,7 +111,6 @@ internal/
 | `YUMMI_DB_PATH` | `~/.yummi/sessions.db` | SQLite database |
 | `YUMMI_OLLAMA_URL` | _(empty)_ | Ollama endpoint; empty + no compatible endpoint override = conductor declines |
 | `YUMMI_OLLAMA_MODEL` | `gpt-oss:20b` | Explicit model tag; takes precedence over a tier |
-| `YUMMI_AGENT_BACKEND` | `graph` | Execution engine (`graph` state machine or `eino` tool calling) |
 | `YUMMI_DATA_RETENTION_DAYS` | `0` | Auto-pruning retention horizon for historical executions |
 
 See the [configuration reference](../docs/configuration.md) for model routing, native versus Compose defaults, settings not forwarded into containers and generated-skill storage.

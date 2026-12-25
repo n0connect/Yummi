@@ -61,15 +61,15 @@ func newSearchPentestToolsTool(lister mcpLister) *searchPentestToolsTool {
 	return &searchPentestToolsTool{lister: lister}
 }
 
-func (searchPentestToolsTool) Info(_ context.Context) (*schema.ToolInfo, error) {
+func (searchPentestToolsTool) Info(context.Context) (*schema.ToolInfo, error) {
 	return searchPentestToolsInfo, nil
 }
 
 func (st *searchPentestToolsTool) InvokableRun(ctx context.Context, argumentsInJSON string, _ ...tool.Option) (string, error) {
 	var args searchPentestToolsArgs
 	if argumentsInJSON != "" {
-		if err := json.Unmarshal([]byte(argumentsInJSON), &args); err != nil {
-			return fmt.Sprintf("invalid tool call arguments: %v", err), nil
+		if problem := decodeArgs(argumentsInJSON, &args); problem != "" {
+			return problem, nil
 		}
 	}
 	tools, err := st.lister.ListTools(ctx)
@@ -96,14 +96,8 @@ func (st *searchPentestToolsTool) InvokableRun(ctx context.Context, argumentsInJ
 
 // ── run_pentest_tool ─────────────────────────────────────────────────────
 //
-// The dispatch half: invokes any tool discovered via search_pentest_tools
-// (or one of the individually-typed tools too, though those are more
-// reliable called directly). Goes through the exact same
-// validate/gate/approve/mcp-exec/verify pipeline as every individually-typed
-// pentestTool via the shared runPentestCall helper — rationale/risk_level
-// are top-level fields here, structurally separate from args, so they can
-// never leak into the sandbox-mcp server's strict per-tool schema the way
-// they briefly did for the typed tools (see the fix in pentest_tools.go).
+// The dispatch half: runs any tool that search_pentest_tools lists. Its rationale and
+// risk level stand next to args, so they cannot end up in the tool's own schema.
 
 type runPentestToolArgs struct {
 	Tool      string         `json:"tool"`
@@ -115,30 +109,24 @@ type runPentestToolArgs struct {
 var runPentestToolInfo = &schema.ToolInfo{
 	Name: "run_pentest_tool",
 	Desc: "Run a sandbox pentest tool discovered via search_pentest_tools, using the exact argument names from its schema.",
-	ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
-		"tool":       {Type: "string", Desc: "The tool name, e.g. as returned by search_pentest_tools", Required: true},
-		"args":       {Type: "object", Desc: "Arguments matching the tool's own schema (must include its target field)", Required: true},
-		"rationale":  {Type: "string", Desc: "One sentence: why this command, right now", Required: true},
-		"risk_level": {Type: "string", Desc: "Your own risk assessment: low, medium, high, or critical", Required: true},
+	ParamsOneOf: withCallParams(map[string]*schema.ParameterInfo{
+		"tool": {Type: "string", Desc: "The tool name, e.g. as returned by search_pentest_tools", Required: true},
+		"args": {Type: "object", Desc: "Arguments matching the tool's own schema (must include its target field)", Required: true},
 	}),
 }
 
-type runPentestTool struct {
-	deps pentestToolDeps
-}
+type runPentestTool struct{ pipe *pipeline }
 
-func newRunPentestTool(deps pentestToolDeps) *runPentestTool {
-	return &runPentestTool{deps: deps}
-}
+func newRunPentestTool(pipe *pipeline) *runPentestTool { return &runPentestTool{pipe: pipe} }
 
-func (runPentestTool) Info(_ context.Context) (*schema.ToolInfo, error) {
+func (runPentestTool) Info(context.Context) (*schema.ToolInfo, error) {
 	return runPentestToolInfo, nil
 }
 
 func (rt *runPentestTool) InvokableRun(ctx context.Context, argumentsInJSON string, _ ...tool.Option) (string, error) {
 	var args runPentestToolArgs
-	if err := json.Unmarshal([]byte(argumentsInJSON), &args); err != nil {
-		return fmt.Sprintf("invalid tool call arguments: %v", err), nil
+	if problem := decodeArgs(argumentsInJSON, &args); problem != "" {
+		return problem, nil
 	}
 	if strings.TrimSpace(args.Tool) == "" {
 		return "tool is required", nil
@@ -146,5 +134,5 @@ func (rt *runPentestTool) InvokableRun(ctx context.Context, argumentsInJSON stri
 	if _, ok := sandboxmcp.Target(args.Tool, args.Args); !ok {
 		return fmt.Sprintf("%s needs a non-empty target (call search_pentest_tools to check its schema)", args.Tool), nil
 	}
-	return runPentestCall(ctx, rt.deps, args.Tool, args.Args, args.Rationale, args.RiskLevel)
+	return rt.pipe.run(ctx, catalogCall(args.Tool, args.Args, args.Rationale, args.RiskLevel))
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/llm"
 	"github.com/n0connect/yummi/orchestrator/internal/logging"
+	"github.com/n0connect/yummi/orchestrator/internal/sandboxmcp"
 	"github.com/n0connect/yummi/orchestrator/internal/session"
 )
 
@@ -30,7 +31,7 @@ type taskCreatorFunc func(ctx context.Context, sessionID, goal string) (string, 
 // which is a different, already-correct path).
 func steerableTaskStatus(status agent.TaskStatus) bool {
 	switch status {
-	case agent.StatusRunning, agent.StatusAwaitingApproval, agent.StatusRetryingLLM, agent.StatusSummarizing:
+	case agent.StatusRunning, agent.StatusAwaitingApproval:
 		return true
 	default:
 		return false
@@ -411,12 +412,8 @@ func persistChatTurn(sm *session.Manager, sessionID, userMessage string, resp co
 	}
 }
 
-// mcpToolHints maps a cataloged MCP tool name to its comma-joined argument
-// field names (main.go's mcpSchemaHints, the same map agent.Config.
-// MCPSchemaHints carries for the graph loop) — nil-safe, so a deployment
-// with no sandbox-mcp catalog available just keeps today's shell-only
-// behavior.
-func HandleChatApprove(approvals *conductor.ApprovalStore, executions *execution.Store, sm *session.Manager, mcpToolHints map[string]string) http.HandlerFunc {
+// HandleChatApprove runs a command the operator approved in the chat.
+func HandleChatApprove(approvals *conductor.ApprovalStore, executions *execution.Store, sm *session.Manager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if approvals == nil {
 			writeError(w, apperr.ProposalsUnavailable, nil)
@@ -466,15 +463,11 @@ func HandleChatApprove(approvals *conductor.ApprovalStore, executions *execution
 		assistantMessage := "Proposal approved. Run in terminal."
 		if executions != nil {
 			ctx := execution.ContextWithRationale(r.Context(), item.Proposal.Rationale)
-			// The conductor's single-command suggestion flow has no [MCP_TOOL]
-			// concept at all — if the model suggested a cataloged tool name
-			// (e.g. "term_open --label check1"), approving it would otherwise
-			// always shell-exec and 127-fail, exactly the failure the graph
-			// loop's own InferMCPToolFromShellGuess already corrects. Same
-			// detection, reused rather than re-implemented.
+			// The conductor suggests plain commands, and a tool it names in one
+			// is not a program that a shell could find.
 			var rec execution.Record
 			var err error
-			if tool, args, ok := agent.InferMCPToolFromShellGuess(item.Proposal.Command, mcpToolHints); ok {
+			if tool, args, ok := sandboxmcp.CallFromShell(item.Proposal.Command); ok {
 				rec, err = executions.EnqueueMCP(ctx, sessionID, item.Proposal.ID, tool, args, item.Proposal.Command, "assistant_loop")
 			} else {
 				rec, err = executions.Enqueue(ctx, sessionID, item.Proposal.ID, item.Proposal.Command, "assistant_loop")

@@ -1,9 +1,12 @@
 package eino
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/cloudwego/eino/adk"
 )
 
 // budget.go: what happens when a task exhausts its step budget.
@@ -24,8 +27,21 @@ const (
 )
 
 // isBudgetExhausted reports whether a run error is the step-budget limit.
-func isBudgetExhausted(err error) bool {
-	return err != nil && strings.Contains(strings.ToLower(err.Error()), "max iterations")
+func isBudgetExhausted(err error) bool { return errors.Is(err, adk.ErrExceedMaxIterations) }
+
+// budgetNotice tells the model that its steps run out, and is empty while there are
+// enough. A model that only sees a number keeps exploring instead of converging.
+func budgetNotice(remaining, budget int) string {
+	switch {
+	case budget <= 0:
+		return ""
+	case remaining <= max(1, budget/10):
+		return "\n\nBUDGET CRITICAL: essentially no steps left. Finish now with whatever evidence you have — do not start new exploration."
+	case remaining <= max(2, budget/4):
+		return "\n\nBUDGET LOW: few steps remain. Converge toward finishing — prefer the most direct remaining action over further exploration."
+	default:
+		return ""
+	}
 }
 
 // budgetPauseQuestion is the operator-facing pause text. It stays short on

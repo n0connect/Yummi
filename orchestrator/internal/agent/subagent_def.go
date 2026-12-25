@@ -12,9 +12,9 @@ import (
 )
 
 // SubAgentDef is a declarative specialist definition loaded from
-// persona/<v>/subagents/*.yaml. Each becomes a sub-agent Runner: the same graph
-// state machine, specialized by this persona and scoped to these skills, and
-// (in wiring) sharing the orchestrator's Store + Knowledge.
+// persona/<v>/subagents/*.yaml. Each becomes a runner of its own: the same
+// loop, specialized by this persona and scoped to these skills, sharing the
+// orchestrator's Store and Knowledge.
 type SubAgentDef struct {
 	Role       string   `yaml:"role"`
 	Identity   string   `yaml:"identity"`
