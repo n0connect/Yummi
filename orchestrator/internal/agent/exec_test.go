@@ -2,9 +2,11 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 )
 
@@ -162,5 +164,65 @@ func TestStoreMCPExecer_StubCompletion(t *testing.T) {
 	}
 	if result.IsError {
 		t.Fatal("expected non-error result from stub execution")
+	}
+}
+
+// executionRunners are the two ways a tool result is awaited. slow is a real
+// process that would run for half a minute.
+func executionRunners(es *execution.Store, limit time.Duration) map[string]func(context.Context) error {
+	const slow = "exec sleep 30"
+	return map[string]func(context.Context) error{
+		"shell command": func(ctx context.Context) error {
+			_, err := NewStoreExecer(es, limit).Run(ctx, "sess-1", slow)
+			return err
+		},
+		"mcp tool": func(ctx context.Context) error {
+			_, err := NewStoreMCPExecer(es, limit).RunMCPTool(ctx, "sess-1", "nmap_scan", map[string]any{"target": "10.0.0.5"}, slow)
+			return err
+		},
+	}
+}
+
+func requireOnlyExecutionCanceled(t *testing.T, es *execution.Store) {
+	t.Helper()
+	recs := es.ListBySession("sess-1", 10)
+	if len(recs) != 1 {
+		t.Fatalf("want 1 execution, got %d", len(recs))
+	}
+	if recs[0].Status != execution.StatusCanceled {
+		t.Fatalf("the execution is %s, want canceled", recs[0].Status)
+	}
+}
+
+func TestExecutionIsCanceledWhenItsTaskIsStopped(t *testing.T) {
+	for _, name := range []string{"shell command", "mcp tool"} {
+		t.Run(name, func(t *testing.T) {
+			es := realShellStore(t)
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			time.AfterFunc(100*time.Millisecond, stop)
+			start := time.Now()
+			err := executionRunners(es, time.Minute)[name](ctx)
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("err = %v, want context.Canceled", err)
+			}
+			if took := time.Since(start); took > 5*time.Second {
+				t.Fatalf("the stop took %s to arrive", took)
+			}
+			requireOnlyExecutionCanceled(t, es)
+		})
+	}
+}
+
+func TestExecutionIsCanceledAtTheHardLimit(t *testing.T) {
+	for _, name := range []string{"shell command", "mcp tool"} {
+		t.Run(name, func(t *testing.T) {
+			es := realShellStore(t)
+			err := executionRunners(es, 100*time.Millisecond)[name](context.Background())
+			if apperr.CodeOf(err) != apperr.ExecutionWaitTimeout {
+				t.Fatalf("err = %v, want %s", err, apperr.ExecutionWaitTimeout.ID())
+			}
+			requireOnlyExecutionCanceled(t, es)
+		})
 	}
 }

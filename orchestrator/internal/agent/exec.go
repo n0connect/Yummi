@@ -26,6 +26,14 @@ func NewStoreExecer(store *execution.Store, hardCap time.Duration) *StoreExecer 
 
 // Start enqueues the command and returns a handle to supervise it.
 func (e *StoreExecer) Start(ctx context.Context, sessionID, command string) (ExecHandle, error) {
+	h, err := e.start(ctx, sessionID, command)
+	if err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+
+func (e *StoreExecer) start(ctx context.Context, sessionID, command string) (*storeHandle, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -33,41 +41,51 @@ func (e *StoreExecer) Start(ctx context.Context, sessionID, command string) (Exe
 	if err != nil {
 		return nil, apperr.Wrap(apperr.SandboxExecFailed, err, "enqueue")
 	}
-	return &storeHandle{
-		store:   e.store,
-		recID:   rec.ID,
-		command: command,
-		start:   time.Now(),
-		hardCap: e.hardCap,
-	}, nil
+	return superviseRecord(ctx, e.store, rec.ID), nil
 }
 
 // Run is a convenience helper: Start + a single bounded wait. It preserves the
 // simple path for callers/tests that do not need mid-run supervision.
 // A non-done result within hardCap is reported as an infrastructure error.
 func (e *StoreExecer) Run(ctx context.Context, sessionID, command string) (ToolResult, error) {
-	h, err := e.Start(ctx, sessionID, command)
+	h, err := e.start(ctx, sessionID, command)
 	if err != nil {
 		return ToolResult{}, err
 	}
-	res, done := h.Wait(e.hardCap)
-	if !done {
-		h.Cancel()
-		if ctx.Err() != nil {
-			return ToolResult{}, ctx.Err()
-		}
-		return ToolResult{}, apperr.New(apperr.ExecutionWaitTimeout, "wait timeout: command did not finish within %s", e.hardCap)
-	}
-	return res, nil
+	return h.finish(ctx, e.hardCap, "command")
 }
 
-// storeHandle supervises one running command via the execution store.
+// storeHandle supervises one running execution, a shell command or an MCP tool
+// call, via the execution store.
 type storeHandle struct {
-	store   *execution.Store
-	recID   string
-	command string
-	start   time.Time
-	hardCap time.Duration
+	store *execution.Store
+	recID string
+	start time.Time
+	// release ends the tie between the task and the execution.
+	release func() bool
+}
+
+// superviseRecord ties an execution to ctx, the context of the task that started
+// it: when the task is stopped, the execution is canceled too. Nobody is left to
+// read its result.
+func superviseRecord(ctx context.Context, store *execution.Store, recID string) *storeHandle {
+	h := &storeHandle{store: store, recID: recID, start: time.Now()}
+	h.release = context.AfterFunc(ctx, h.Cancel)
+	return h
+}
+
+// finish waits once, up to limit. An execution that is still running then is
+// canceled. what names it in the error.
+func (h *storeHandle) finish(ctx context.Context, limit time.Duration, what string) (ToolResult, error) {
+	res, done := h.Wait(limit)
+	if err := ctx.Err(); err != nil {
+		return ToolResult{}, err
+	}
+	if !done {
+		h.Cancel()
+		return ToolResult{}, apperr.New(apperr.ExecutionWaitTimeout, "wait timeout: %s did not finish within %s", what, limit)
+	}
+	return res, nil
 }
 
 // Wait blocks up to soft; returns (result, true) when the command reaches a
@@ -82,13 +100,12 @@ func (h *storeHandle) Wait(soft time.Duration) (ToolResult, bool) {
 		// (WaitForTerminal returns a timeout error rather than blocking.)
 		return ToolResult{}, false
 	}
+	h.release()
 	return toolResultFromRecord(final, dur), true
 }
 
 // toolResultFromRecord converts a terminal execution.Record into the
-// ToolResult shape the agent loop consumes — shared by storeHandle.Wait
-// (shell commands) and StoreMCPExecer.RunMCPTool (MCP tool calls), which
-// otherwise duplicated this exact completed/canceled/failed classification.
+// ToolResult shape the agent loop consumes.
 func toolResultFromRecord(final execution.Record, dur time.Duration) ToolResult {
 	switch final.Status {
 	case execution.StatusCompleted:
@@ -115,7 +132,8 @@ func (h *storeHandle) EgressHold() (string, bool) {
 	return rec.EgressTarget, true
 }
 
-// Cancel requests cancellation of the running command.
+// Cancel requests cancellation of the running command. The store refuses it only
+// when the execution has already ended, which is what the caller wants.
 func (h *storeHandle) Cancel() { _, _ = h.store.Cancel(h.recID) }
 
 func orDefault(s, d string) string {
@@ -154,14 +172,5 @@ func (e *StoreMCPExecer) RunMCPTool(ctx context.Context, sessionID, tool string,
 	if err != nil {
 		return ToolResult{}, apperr.Wrap(apperr.SandboxExecFailed, err, "enqueue mcp")
 	}
-	start := time.Now()
-	final, err := e.store.WaitForTerminal(rec.ID, e.hardCap)
-	dur := time.Since(start)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ToolResult{}, ctx.Err()
-		}
-		return ToolResult{}, apperr.New(apperr.ExecutionWaitTimeout, "wait timeout: mcp tool %s did not finish within %s", tool, e.hardCap)
-	}
-	return toolResultFromRecord(final, dur), nil
+	return superviseRecord(ctx, e.store, rec.ID).finish(ctx, e.hardCap, "mcp tool "+tool)
 }
