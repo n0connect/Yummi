@@ -91,7 +91,8 @@ func StripANSI(s string) string {
 // KeepOnlySGR preserves well-formed 7-bit SGR (color and text styling) escape
 // sequences for terminal display and strips all other escape sequences: OSC
 // window titles/hyperlinks, cursor movement/erase CSI, DCS/APC/PM/SOS strings,
-// 8-bit C1 controls, and truncated/malformed escape prefixes.
+// 8-bit C1 controls, truncated/malformed escape prefixes, and SGR 8 (conceal,
+// which hides terminal text from the operator).
 //
 // Do NOT pass its return value to threat scanning or LLM context; use StripANSI
 // for those paths.
@@ -136,7 +137,7 @@ func consumeEscForDisplay(s string, i int) (string, int) {
 	switch s[i+1] {
 	case '[':
 		if loc := sgrPrefix.FindStringIndex(rest); loc != nil {
-			return rest[:loc[1]], i + loc[1]
+			return filterSGR(rest[:loc[1]]), i + loc[1]
 		}
 		if loc := csiPrefix.FindStringIndex(rest); loc != nil {
 			return "", i + loc[1]
@@ -198,4 +199,71 @@ func consumeC1ForDisplay(s string, i int, r rune, size int) int {
 		return j
 	}
 	return i + size
+}
+
+// filterSGR strips SGR 8 (conceal / invisible text) from a well-formed 7-bit
+// SGR sequence (including zero-padded, combined, and colon-subparameter forms)
+// while preserving color arguments inside 38/48/58 extended color tuples.
+// Returns "" when removing conceal leaves no parameters behind.
+func filterSGR(seq string) string {
+	params := seq[2 : len(seq)-1] // strip leading "\x1b[" and trailing "m"
+	if params == "" {
+		return seq // ESC[m == reset
+	}
+	tokens := strings.Split(params, ";")
+	kept := make([]string, 0, len(tokens))
+	removed := false
+
+	for i := 0; i < len(tokens); i++ {
+		tok := tokens[i]
+		base, hasColon := sgrBaseCode(tok)
+		if !hasColon && (base == 38 || base == 48 || base == 58) && i+1 < len(tokens) {
+			mode, modeColon := sgrBaseCode(tokens[i+1])
+			if !modeColon && mode == 5 && i+2 < len(tokens) {
+				kept = append(kept, tokens[i], tokens[i+1], tokens[i+2])
+				i += 2
+				continue
+			}
+			if !modeColon && mode == 2 && i+4 < len(tokens) {
+				kept = append(kept, tokens[i], tokens[i+1], tokens[i+2], tokens[i+3], tokens[i+4])
+				i += 4
+				continue
+			}
+		}
+		if base == 8 {
+			removed = true
+			continue
+		}
+		kept = append(kept, tok)
+	}
+	if !removed {
+		return seq
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	return "\x1b[" + strings.Join(kept, ";") + "m"
+}
+
+// sgrBaseCode parses the leading numeric SGR code before any ':' subparameter.
+// Returns -1 when empty (SGR empty param == 0, not 8) or non-numeric.
+func sgrBaseCode(tok string) (code int, hasColon bool) {
+	if idx := strings.IndexByte(tok, ':'); idx >= 0 {
+		hasColon = true
+		tok = tok[:idx]
+	}
+	if tok == "" {
+		return -1, hasColon
+	}
+	n := 0
+	for i := 0; i < len(tok); i++ {
+		c := tok[i]
+		if c < '0' || c > '9' {
+			return -1, hasColon
+		}
+		if n < 10000 {
+			n = n*10 + int(c-'0')
+		}
+	}
+	return n, hasColon
 }

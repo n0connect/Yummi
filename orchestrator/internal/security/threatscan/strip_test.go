@@ -109,6 +109,16 @@ func TestKeepOnlySGR(t *testing.T) {
 			in:   "\x1b[36mTarama bitti: şğüöçıİ\x1b[0m",
 			want: "\x1b[36mTarama bitti: şğüöçıİ\x1b[0m",
 		},
+		{
+			name: "strips SGR 8 conceal standalone, zero-padded, combined, and subparam forms",
+			in:   "\x1b[8mhidden\x1b[0m \x1b[08mpad\x1b[0m \x1b[1;8;31mcombo\x1b[0m \x1b[8;32mlead\x1b[0m \x1b[33;8mtail\x1b[0m \x1b[1;8:1;34msub\x1b[0m",
+			want: "hidden\x1b[0m pad\x1b[0m \x1b[1;31mcombo\x1b[0m \x1b[32mlead\x1b[0m \x1b[33mtail\x1b[0m \x1b[1;34msub\x1b[0m",
+		},
+		{
+			name: "preserves color index 8 inside 256-color and truecolor SGR while stripping separate SGR 8",
+			in:   "\x1b[38;5;8mgray\x1b[0m \x1b[48;2;8;16;24mbg\x1b[0m \x1b[38;5;8;8mboth\x1b[0m \x1b[38:5:8mcolon\x1b[0m",
+			want: "\x1b[38;5;8mgray\x1b[0m \x1b[48;2;8;16;24mbg\x1b[0m \x1b[38;5;8mboth\x1b[0m \x1b[38:5:8mcolon\x1b[0m",
+		},
 	}
 
 	for _, tc := range cases {

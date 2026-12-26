@@ -186,9 +186,14 @@ func defaultShell() string {
 
 // capturePane returns the pane contents. When full is true the entire
 // scrollback is returned (bounded afterwards by the caller); otherwise only
-// the last `lines` visible/history lines.
-func capturePane(ctx context.Context, id string, full bool, lines int) (string, error) {
+// the last `lines` visible/history lines. color adds tmux's -e flag to include
+// ANSI escape sequences — requested only by the operator UI read path; model
+// reads, term_run, and term_wait stay colorless.
+func capturePane(ctx context.Context, id string, full bool, lines int, color bool) (string, error) {
 	args := []string{"capture-pane", "-t", tmuxName(id), "-p", "-J"}
+	if color {
+		args = append(args, "-e")
+	}
 	if full {
 		args = append(args, "-S", "-")
 	} else {
@@ -216,6 +221,7 @@ type termReadArgs struct {
 	ID    string `json:"id" jsonschema:"session id"`
 	Lines int    `json:"lines,omitempty" jsonschema:"how many trailing lines to return (default 200)"`
 	Full  bool   `json:"full,omitempty" jsonschema:"return the entire scrollback instead of just the tail"`
+	Color bool   `json:"color,omitempty" jsonschema:"operator UI only: include ANSI color escape sequences via tmux capture-pane -e. Omit for model reads."`
 }
 
 type termWaitArgs struct {
@@ -345,7 +351,7 @@ func termRunHandler(ctx context.Context, _ *mcp.CallToolRequest, args termRunArg
 	timeout := resolveTimeout(args.TimeoutSecs, defaultRunTimeout)
 	deadline := time.Now().Add(timeout)
 	for {
-		pane, err := capturePane(ctx, id, true, 0)
+		pane, err := capturePane(ctx, id, true, 0, false)
 		if err != nil {
 			return failResult(err)
 		}
@@ -370,7 +376,7 @@ func termRunHandler(ctx context.Context, _ *mcp.CallToolRequest, args termRunArg
 				return failResult(newFailure(codeInterrupted, "context cancelled while waiting for command"))
 			case <-time.After(settleDelay):
 			}
-			settled, err := capturePane(ctx, id, true, 0)
+			settled, err := capturePane(ctx, id, true, 0, false)
 			if err != nil {
 				return failResult(err)
 			}
@@ -403,7 +409,7 @@ func termReadHandler(ctx context.Context, _ *mcp.CallToolRequest, args termReadA
 	if lines <= 0 {
 		lines = defaultReadLines
 	}
-	pane, err := capturePane(ctx, id, args.Full, lines)
+	pane, err := capturePane(ctx, id, args.Full, lines, args.Color)
 	if err != nil {
 		return failResult(err)
 	}
@@ -434,7 +440,7 @@ func termWaitHandler(ctx context.Context, _ *mcp.CallToolRequest, args termWaitA
 	var lastPane string
 	var lastChange time.Time
 	for {
-		pane, err := capturePane(ctx, id, false, defaultReadLines)
+		pane, err := capturePane(ctx, id, false, defaultReadLines, false)
 		if err != nil {
 			return failResult(err)
 		}
@@ -916,12 +922,103 @@ func tailAfter(pane, begMark, nonce string) string {
 
 // capString bounds returned text to the same 1 MiB ceiling capture.go uses,
 // keeping the TAIL (most recent output is what matters when truncating a live
-// terminal screen).
+// terminal screen) without cutting an ANSI escape sequence or UTF-8 rune in half.
 func capString(s string) string {
-	if len(s) <= maxOutputBytes {
+	return capStringTo(s, maxOutputBytes)
+}
+
+func capStringTo(s string, maxBytes int) string {
+	if maxBytes <= 0 || len(s) <= maxBytes {
 		return s
 	}
-	return truncationMark + "\n" + s[len(s)-maxOutputBytes:]
+	cut := len(s) - maxBytes
+	cut = advancePastSplitEscape(s, cut)
+	// Avoid starting on a UTF-8 continuation byte (10xxxxxx).
+	for cut < len(s) && (s[cut]&0xC0) == 0x80 {
+		cut++
+	}
+	return truncationMark + "\n" + s[cut:]
+}
+
+// advancePastSplitEscape checks whether cut lands inside an ANSI escape sequence
+// that started earlier on the same line, and if so advances cut past that
+// sequence's end so truncation never emits a broken escape tail.
+func advancePastSplitEscape(s string, cut int) int {
+	escIdx := -1
+	for i := cut - 1; i >= 0 && s[i] != '\n'; i-- {
+		if s[i] == 0x1b {
+			escIdx = i
+			break
+		}
+	}
+	if escIdx < 0 {
+		return cut
+	}
+	end := escapeSequenceEnd(s, escIdx)
+	if end > cut {
+		return end
+	}
+	return cut
+}
+
+// escapeSequenceEnd returns the exclusive end index of an ESC sequence starting
+// at escIdx (s[escIdx] == 0x1b). For an unterminated sequence it returns the
+// end of its parameter run (or line/string) so no half-sequence leaks through.
+func escapeSequenceEnd(s string, escIdx int) int {
+	if escIdx+1 >= len(s) {
+		return len(s)
+	}
+	switch s[escIdx+1] {
+	case '[':
+		return csiSequenceEnd(s, escIdx+2)
+	case ']':
+		return stringSequenceEnd(s, escIdx+2, true)
+	case 'P', 'X', '^', '_':
+		return stringSequenceEnd(s, escIdx+2, false)
+	default:
+		if s[escIdx+1] >= 0x20 && s[escIdx+1] <= 0x2f {
+			return nfSequenceEnd(s, escIdx+2)
+		}
+		return escIdx + 2
+	}
+}
+
+func csiSequenceEnd(s string, i int) int {
+	for i < len(s) && s[i] >= 0x30 && s[i] <= 0x3f {
+		i++
+	}
+	for i < len(s) && s[i] >= 0x20 && s[i] <= 0x2f {
+		i++
+	}
+	if i < len(s) && s[i] >= 0x40 && s[i] <= 0x7e {
+		return i + 1
+	}
+	return i
+}
+
+func stringSequenceEnd(s string, start int, allowBEL bool) int {
+	for i := start; i < len(s); i++ {
+		if allowBEL && s[i] == 0x07 {
+			return i + 1
+		}
+		if s[i] == 0x1b && i+1 < len(s) && s[i+1] == '\\' {
+			return i + 2
+		}
+		if s[i] == '\n' {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func nfSequenceEnd(s string, i int) int {
+	for i < len(s) && s[i] >= 0x20 && s[i] <= 0x2f {
+		i++
+	}
+	if i < len(s) && s[i] >= 0x30 && s[i] <= 0x7e {
+		return i + 1
+	}
+	return i
 }
 
 // textResult wraps a successful text payload, mirroring runCaptured's success

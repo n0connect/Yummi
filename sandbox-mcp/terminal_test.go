@@ -348,3 +348,70 @@ func TestTerminal_IsTmuxKeyAndSegments(t *testing.T) {
 		t.Errorf("unexpected parseKeySegments on command: %+v", segs2)
 	}
 }
+
+// Real tmux verification: term_read preserves ANSI colors only when color=true
+// (operator UI path); default term_read, term_run, and term_wait stay colorless.
+func TestTerminal_ReadColorOptionCapturesANSIAndDefaultsPlain(t *testing.T) {
+	skipIfNoTmux(t)
+	ctx := context.Background()
+	id := openTempSession(t, ctx)
+
+	runRes, _, err := termRunHandler(ctx, nil, termRunArgs{
+		ID:      id,
+		Command: `printf '\033[31mKIRMIZI\033[0m\n'`,
+	})
+	runOut := resultText(t, runRes, err)
+	if !strings.Contains(runOut, "KIRMIZI") {
+		t.Fatalf("term_run missing expected text: %q", runOut)
+	}
+	if strings.Contains(runOut, "\x1b[") {
+		t.Fatalf("term_run must remain colorless, got %q", runOut)
+	}
+
+	plainRes, _, err := termReadHandler(ctx, nil, termReadArgs{ID: id, Lines: 50})
+	plainOut := resultText(t, plainRes, err)
+	if !strings.Contains(plainOut, "KIRMIZI") {
+		t.Fatalf("default term_read missing expected text: %q", plainOut)
+	}
+	if strings.Contains(plainOut, "\x1b[") {
+		t.Fatalf("default term_read (model path) must remain colorless, got %q", plainOut)
+	}
+
+	colorRes, _, err := termReadHandler(ctx, nil, termReadArgs{ID: id, Lines: 50, Color: true})
+	colorOut := resultText(t, colorRes, err)
+	if !strings.Contains(colorOut, "\x1b[31mKIRMIZI") {
+		t.Fatalf("color=true term_read must preserve tmux -e ANSI color, got %q", colorOut)
+	}
+
+	waitRes, _, err := termWaitHandler(ctx, nil, termWaitArgs{ID: id, Pattern: "KIRMIZI", TimeoutSecs: 5})
+	waitOut := resultText(t, waitRes, err)
+	if strings.Contains(waitOut, "\x1b[") {
+		t.Fatalf("term_wait must remain colorless, got %q", waitOut)
+	}
+}
+
+func TestTerminal_CapStringDoesNotSplitEscapeSequence(t *testing.T) {
+	prefix := strings.Repeat("a", 30)
+	// Cut at 14 bytes from the end lands inside "\x1b[38;5;208m" (len 11 + "HELLO!" len 6 = 17).
+	s := prefix + "\x1b[38;5;208mHELLO!"
+	got := capStringTo(s, 14)
+	body := strings.TrimPrefix(got, truncationMark+"\n")
+	if body != "HELLO!" {
+		t.Fatalf("capStringTo split escape sequence: got body %q, want %q", body, "HELLO!")
+	}
+
+	// Cut landing right on ESC starts cleanly at the complete sequence.
+	gotExact := capStringTo(s, len("\x1b[38;5;208mHELLO!"))
+	bodyExact := strings.TrimPrefix(gotExact, truncationMark+"\n")
+	if bodyExact != "\x1b[38;5;208mHELLO!" {
+		t.Fatalf("capStringTo dropped complete escape at boundary: got %q", bodyExact)
+	}
+
+	// Cut landing inside an OSC sequence advances cleanly past ST/BEL.
+	osc := prefix + "\x1b]0;long-window-title\x07TAIL"
+	gotOSC := capStringTo(osc, 12)
+	bodyOSC := strings.TrimPrefix(gotOSC, truncationMark+"\n")
+	if bodyOSC != "TAIL" {
+		t.Fatalf("capStringTo split OSC sequence: got %q, want %q", bodyOSC, "TAIL")
+	}
+}

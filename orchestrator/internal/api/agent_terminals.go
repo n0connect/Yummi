@@ -122,10 +122,20 @@ func HandleListAgentTerminals(c agentTerminalCaller) http.HandlerFunc {
 	}
 }
 
+// formatAgentTerminalRead prepares raw tmux output for the operator view:
+// display keeps only safe SGR styling (no OSC, cursor moves, or conceal),
+// while threat scanning runs on completely ANSI-stripped text.
+func formatAgentTerminalRead(raw string) (display, flagReason string) {
+	display = threatscan.KeepOnlySGR(raw)
+	clean := threatscan.StripANSI(raw)
+	flagReason = threatscan.FirstThreatMessage(clean, threatscan.ScopeAll)
+	return display, flagReason
+}
+
 // HandleReadAgentTerminal returns the tail of one agent terminal's screen.
-// Display output keeps only SGR color/style sequences and strips all other
-// escape sequences (OSC, cursor moves, DCS, C1, truncated escapes). Threat
-// scanning runs on fully ANSI-stripped text so split injections cannot evade it.
+// Requests color escapes from tmux (color=true) solely for this operator view;
+// display output keeps only safe SGR sequences and threat scanning runs on
+// fully ANSI-stripped text so split injections cannot evade it.
 func HandleReadAgentTerminal(c agentTerminalCaller) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
@@ -145,14 +155,12 @@ func HandleReadAgentTerminal(c agentTerminalCaller) http.HandlerFunc {
 			}
 			lines = n
 		}
-		out, err := agentTerminalCall(r.Context(), c, "term_read", map[string]any{"id": id, "lines": lines})
+		out, err := agentTerminalCall(r.Context(), c, "term_read", map[string]any{"id": id, "lines": lines, "color": true})
 		if err != nil {
 			writeError(w, apperr.TerminalFailed, err)
 			return
 		}
-		display := threatscan.KeepOnlySGR(out)
-		clean := threatscan.StripANSI(out)
-		flag := threatscan.FirstThreatMessage(clean, threatscan.ScopeAll)
+		display, flag := formatAgentTerminalRead(out)
 		writeJSON(w, http.StatusOK, map[string]any{"id": id, "output": display, "flagged": flag != "", "flag_reason": flag})
 	}
 }
