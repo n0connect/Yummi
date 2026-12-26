@@ -160,7 +160,7 @@ func HandleRejectPendingSkill(store *skillcurator.Store) http.HandlerFunc {
 		if !decodeOptional(w, r, &req) {
 			return
 		}
-		if _, err := store.Resolve(r.Context(), id, false, req.Reason); err != nil {
+		if _, err := store.Reject(r.Context(), id, req.Reason); err != nil {
 			writeError(w, apperr.PendingSkillNotFound, err)
 			return
 		}

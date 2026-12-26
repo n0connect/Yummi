@@ -27,7 +27,7 @@ func (s *Store) scrubStoredTactics(ctx context.Context) error {
 	if err != nil {
 		return apperr.Wrap(apperr.StoreRead, err, operation)
 	}
-	stored, err := readRows(rows, operation, func(rows *sql.Rows, _ ...any) (storedTactic, error) {
+	stored, err := ReadRows(rows, operation, func(rows *sql.Rows, _ ...any) (storedTactic, error) {
 		var t storedTactic
 		err := rows.Scan(&t.id, &t.tool, &t.pattern, &t.outcome, &t.hits, &t.lastUsed)
 		return t, err

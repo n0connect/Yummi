@@ -9,20 +9,20 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
-// rowReader reads one record. extra takes the columns a query selects after
+// RowReader reads one record. extra takes the columns a query selects after
 // the record's own.
-type rowReader[T any] func(rows *sql.Rows, extra ...any) (T, error)
+type RowReader[T any] func(rows *sql.Rows, extra ...any) (T, error)
 
-// readRows reads all rows and closes them. A damaged row is logged and left
+// ReadRows reads all rows and closes them. A damaged row is logged and left
 // out, so that it does not hide the others. An error means that reading
 // stopped early and the result is incomplete.
-func readRows[T any](rows *sql.Rows, operation string, read rowReader[T]) ([]T, error) {
+func ReadRows[T any](rows *sql.Rows, operation string, read RowReader[T]) ([]T, error) {
 	defer func() { _ = rows.Close() }()
 	out := make([]T, 0)
 	for rows.Next() {
 		record, err := read(rows)
 		if err != nil {
-			slog.Warn("knowledge: a damaged row was skipped", "error", apperr.Wrap(apperr.StoreRead, err, "%s", operation))
+			slog.Warn("store: a damaged row was skipped", "error", apperr.Wrap(apperr.StoreRead, err, "%s", operation))
 			continue
 		}
 		out = append(out, record)
@@ -36,12 +36,12 @@ func readRows[T any](rows *sql.Rows, operation string, read rowReader[T]) ([]T, 
 // listRows completes a query for a caller that has no error to return: the
 // failure is logged, and the caller gets what could be read. It is nil when the
 // query itself failed.
-func listRows[T any](rows *sql.Rows, err error, operation string, read rowReader[T]) []T {
+func listRows[T any](rows *sql.Rows, err error, operation string, read RowReader[T]) []T {
 	if err != nil {
 		slog.Error("knowledge: list failed", "error", apperr.Wrap(apperr.StoreRead, err, "%s", operation))
 		return nil
 	}
-	out, err := readRows(rows, operation, read)
+	out, err := ReadRows(rows, operation, read)
 	if err != nil {
 		slog.Error("knowledge: list is incomplete", "error", err)
 	}

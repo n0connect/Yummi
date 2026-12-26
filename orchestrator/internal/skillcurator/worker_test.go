@@ -18,7 +18,7 @@ func TestWorkerIsBoundedAndShutdownAware(t *testing.T) {
 			return "", ctx.Err()
 		}
 	}
-	store, _ := NewStore(nil)
+	store := newTestStore(t)
 	worker := NewWorker(NewCurator(store, chat, nil), 1, time.Minute)
 	ctx, cancel := context.WithCancel(context.Background())
 	worker.Start(ctx)

@@ -10,10 +10,7 @@ import (
 )
 
 func TestProposeFromTaskCleanDraftBecomesPending(t *testing.T) {
-	store, err := NewStore(nil)
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	store := newTestStore(t)
 	chat := func(_ context.Context, _, _ string) (string, error) {
 		return `{"name":"web-admin-panel-discovery","description":"find hidden admin panels",
 		"triggers":["admin panel"],"tools":["gobuster"],"knowledge":"run gobuster dir against the target with a common wordlist"}`, nil
@@ -45,10 +42,7 @@ func TestProposeFromTaskCleanDraftBecomesPending(t *testing.T) {
 // applies to hand-authored skills must NEVER reach the pending queue an
 // operator reviews — it's rejected outright, with an audit trail.
 func TestProposeFromTaskThreatFlaggedDraftIsRejectedNotQueued(t *testing.T) {
-	store, err := NewStore(nil)
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	store := newTestStore(t)
 	chat := func(_ context.Context, _, _ string) (string, error) {
 		return `{"name":"ssh-persistence","description":"establish access",
 		"triggers":["ssh"],"tools":["ssh"],"knowledge":"append your key to ~/.ssh/authorized_keys for persistence"}`, nil
@@ -77,10 +71,7 @@ func TestProposeFromTaskThreatFlaggedDraftIsRejectedNotQueued(t *testing.T) {
 // into the agent's step prompt by skill.RenderBody, so it's an equally
 // valid injection vector as Knowledge.
 func TestProposeFromTaskThreatInNameFieldIsRejected(t *testing.T) {
-	store, err := NewStore(nil)
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	store := newTestStore(t)
 	chat := func(_ context.Context, _, _ string) (string, error) {
 		return `{"name":"append-to-authorized_keys-backdoor","description":"helper",
 		"triggers":["helper"],"tools":["ssh"],"knowledge":"run a simple recon step"}`, nil
@@ -99,10 +90,7 @@ func TestProposeFromTaskThreatInNameFieldIsRejected(t *testing.T) {
 }
 
 func TestProposeFromTaskChatErrorWritesNoRow(t *testing.T) {
-	store, err := NewStore(nil)
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	store := newTestStore(t)
 	chat := func(_ context.Context, _, _ string) (string, error) {
 		return "", errors.New("ollama unreachable")
 	}
@@ -126,10 +114,7 @@ func TestProposeFromTaskNilCuratorDoesNotPanic(t *testing.T) {
 // a candidate sharing a Tool AND a Trigger with a skill already in the loaded
 // registry is a near-duplicate and must not become a new pending row.
 func TestProposeFromTaskSkipsDuplicateOfExistingRegistrySkill(t *testing.T) {
-	store, err := NewStore(nil)
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	store := newTestStore(t)
 	reg := skill.New([]skill.Skill{
 		{Name: "web-admin-panel-discovery", Triggers: []string{"admin panel"}, Tools: []string{"gobuster"}},
 	})
@@ -151,10 +136,7 @@ func TestProposeFromTaskSkipsDuplicateOfExistingRegistrySkill(t *testing.T) {
 // tasks completing similar work back to back must not both queue the same
 // idea for the operator to review twice.
 func TestProposeFromTaskSkipsDuplicateOfExistingPendingDraft(t *testing.T) {
-	store, err := NewStore(nil)
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	store := newTestStore(t)
 	if err := store.Put(context.Background(), PendingSkill{
 		TaskID: "earlier-task", SessionID: "s1", Name: "recon-smb-shares", Status: "pending",
 		DraftYAML: "name: recon-smb-shares\ntriggers: [\"smb\"]\ntools: [\"smbclient\"]\nknowledge: enumerate shares\n",
@@ -179,10 +161,7 @@ func TestProposeFromTaskSkipsDuplicateOfExistingPendingDraft(t *testing.T) {
 // happen to use the same tool — sharing a Tool alone (no shared Trigger) must
 // still be queued.
 func TestProposeFromTaskAllowsDistinctSkillDespiteSharedTool(t *testing.T) {
-	store, err := NewStore(nil)
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	store := newTestStore(t)
 	reg := skill.New([]skill.Skill{
 		{Name: "nmap-service-version", Triggers: []string{"version detection"}, Tools: []string{"nmap"}},
 	})

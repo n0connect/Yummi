@@ -59,7 +59,7 @@ type vectorSearch[T any] struct {
 	columns   string // of a record, under the alias p
 	where     string // narrows the records; empty for all
 	whereArgs []any
-	read      rowReader[T]
+	read      RowReader[T]
 	records   map[string]T    // the records of a store without a database
 	matches   func(T) bool    // what where says, for such a store
 	weight    func(T) float64 // scales the similarity; nil leaves it as it is
@@ -110,7 +110,7 @@ func (v vectorSearch[T]) fromDatabase(ctx context.Context, db *sql.DB, model str
 	if err != nil {
 		return nil, apperr.Wrap(apperr.StoreRead, err, "%s", v.operation)
 	}
-	return readRows(rows, v.operation, func(rows *sql.Rows, _ ...any) (scoredRecord[T], error) {
+	return ReadRows(rows, v.operation, func(rows *sql.Rows, _ ...any) (scoredRecord[T], error) {
 		var blob []byte
 		record, err := v.read(rows, &blob)
 		if err != nil {
