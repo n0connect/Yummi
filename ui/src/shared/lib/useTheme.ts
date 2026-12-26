@@ -31,10 +31,10 @@ function applyThemeAttribute(theme: Theme | null): void {
 /**
  * Tracks the app's effective color theme: an explicit operator override
  * (persisted in localStorage, wins once set) layered over the OS
- * `prefers-color-scheme` as the default. The CSS half of this lives in the
- * LIGHT THEME block of app.css — a `prefers-color-scheme: light` media query
- * for the auto case, plus a `[data-theme]` attribute on <html> (set here)
- * that overrides it either direction once the operator picks explicitly.
+ * `prefers-color-scheme` as the default. The CSS half of this lives in
+ * app.css — `:root` declares `color-scheme: light dark` with `light-dark()`
+ * tokens for the auto case, and `:root[data-theme="dark"|"light"]` (set here)
+ * pins `color-scheme` in either direction once the operator picks explicitly.
  *
  * Deliberately runtime-toggleable rather than build-time like strings.ts's
  * language dictionary: theme has no server-rendered surface to keep in sync,
