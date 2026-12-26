@@ -140,6 +140,11 @@ func writeChatReply(w http.ResponseWriter, sessionID, turnID string, resp conduc
 	})
 }
 
+// maybePersistChatTurn persists this turn so the conversation survives a
+// reload, restart, or session switch. Skips auto-feedback turns (kept out of
+// the durable thread on purpose) and the legacy "default" ad-hoc bucket.
+// Best-effort — a persistence failure never blocks the reply the operator
+// already has.
 func maybePersistChatTurn(sm *session.Manager, sessionID, message string, resp conductor.ChatResponse, fromFeedback bool) {
 	if sm != nil && sessionID != "" && sessionID != "default" && !fromFeedback {
 		persistChatTurn(sm, sessionID, message, resp)
@@ -157,6 +162,10 @@ func tryHandleActiveTaskChat(
 	if req.FromFeedback || taskStore == nil {
 		return false
 	}
+	// A task paused with an open question is WAITING FOR THIS REPLY. The
+	// operator's message is the answer: resume the task with it, instead of
+	// letting the conductor answer in chat (which left the task waiting
+	// while a different voice replied). Covers budget pauses and ask_operator.
 	if taskRunner != nil {
 		if paused, ok := findPausedTaskAwaitingAnswer(taskStore, sessionID); ok {
 			if err := taskRunner.Start(paused.ID, req.Message); err != nil {
@@ -177,6 +186,15 @@ func tryHandleActiveTaskChat(
 			}
 		}
 	}
+	// A chat message for a session with an already-running task is STEERING,
+	// not a new request — route it straight into that task's PendingGuidance
+	// (see Task's doc comment) and skip conductor classification entirely.
+	// Deterministic (a status check, not a model judgment call) specifically
+	// because an LLM intent classifier kept misreading it as a fresh
+	// start_task and launching a SECOND, independent task against the same
+	// target — confirmed live. Skipped for FromFeedback turns (synthetic
+	// command-output replay, not operator-authored) and plain informational
+	// chit-chat has nowhere else to go anyway once a task owns the session.
 	if activeTask, ok := findActiveTask(taskStore, sessionID); ok {
 		if err := taskStore.AppendGuidance(activeTask.ID, req.Message); err != nil {
 			slog.Warn("failed to queue operator guidance", "task_id", activeTask.ID, "error", err)
@@ -207,6 +225,10 @@ func runConductorTurn(ctx context.Context, assistant *conductor.Engine, sessionI
 	return assistant.ChatWithHistoryTurn(ctx, sessionID, req.TurnID, req.Message)
 }
 
+// launchTaskFromChat handles start_task responses: when the model decides the
+// request needs a multi-step task, create one (and plan it) via the agent
+// runner and start the loop immediately. Single-command requests fall through
+// to the proposal/approval flow untouched.
 func launchTaskFromChat(ctx context.Context, resp conductor.ChatResponse, sessionID, message string, taskRunner agent.TaskRunner) conductor.ChatResponse {
 	if taskRunner == nil {
 		return resp
@@ -222,6 +244,8 @@ func launchTaskFromChat(ctx context.Context, resp conductor.ChatResponse, sessio
 	if resp.TaskID == "" {
 		return resp
 	}
+	// Start the task loop and return immediately. The UI tracks live
+	// progress via the /ws/events WebSocket (task.status events).
 	if err := taskRunner.Start(resp.TaskID, ""); err != nil {
 		slog.Warn("agent task start failed from chat", "task_id", resp.TaskID, "error", err)
 		resp.Intent = "decline"
@@ -258,6 +282,8 @@ func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore,
 			writeChatReply(w, sessionID, req.TurnID, resp)
 			return
 		}
+		// The UI uses "default" as a sentinel for ad-hoc chat state.
+		// Only validate persisted sessions explicitly chosen by ID.
 		if req.SessionID != "" && sessionID != "default" && sm != nil {
 			if _, err := sm.Get(sessionID); err != nil {
 				writeError(w, apperr.SessionNotFound, nil)
@@ -267,6 +293,10 @@ func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore,
 		if tryHandleActiveTaskChat(w, req, sessionID, sm, taskRunner, taskStore) {
 			return
 		}
+		// Restore prior conversation into the conductor's in-memory history
+		// before this turn, so a process restart doesn't make the model answer
+		// cold. Idempotent: SeedHistory only fills when the in-memory history is
+		// empty (i.e. the first turn after a restart for this session).
 		if sm != nil && sessionID != "" {
 			if persisted, err := sm.ListMessages(sessionID, maxSeedMessages); err == nil && len(persisted) > 0 {
 				assistant.SeedHistory(sessionID, toLLMHistory(persisted))
@@ -276,6 +306,16 @@ func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore,
 			appendLatestTerminalTaskOutcome(assistant, taskStore, sessionID)
 		}
 
+		// chatTimeout is caller-supplied (main.go), not hardcoded here, because
+		// it must differ by a full order of magnitude between a cloud and a
+		// local model: a real OpenRouter call returns in seconds regardless of
+		// prompt size, while this handler's one request can chain THREE
+		// sequential local LLM calls worst case (conductor's own intent
+		// classification, CreateAndPlan's planning call, and its one
+		// parse-retry) — live-reproduced failing at the old flat 90s on a
+		// real local 20B model under genuine (non-pathological) load. The
+		// server's WriteTimeout is sized in lockstep with this value (see
+		// main.go) to keep the same ~30s serialization margin either way.
 		chatCtx, chatCancel := context.WithTimeout(r.Context(), chatTimeout)
 		defer chatCancel()
 
@@ -326,6 +366,8 @@ func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore,
 // under assistant_loop mode.
 func enqueueProposal(ctx context.Context, executions *execution.Store, sessionID string, proposal conductor.Proposal) (execution.Record, error) {
 	ctx = execution.ContextWithRationale(ctx, proposal.Rationale)
+	// The conductor suggests plain commands, and a tool it names in one
+	// is not a program that a shell could find.
 	if tool, args, ok := sandboxmcp.CallFromShell(proposal.Command); ok {
 		return executions.EnqueueMCP(ctx, sessionID, proposal.ID, tool, args, proposal.Command, "assistant_loop")
 	}
