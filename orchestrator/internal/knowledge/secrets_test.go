@@ -225,6 +225,7 @@ func TestHardFormsKeepTheTechnique(t *testing.T) {
 		"echo -n id | base64":                                              "echo -n id | base64",
 		"snmpwalk -v2c -c Example-Pass1 10.0.0.5":                          "snmpwalk -v2c -c <SECRET> <TARGET>",
 		"net user bob /domain":                                             "net user bob /domain",
+		"cat users | grep passwd":                                          "cat users | grep passwd",
 		`printf "a\tb" | wc -c`:                                            `printf "a\tb" | wc -c`,
 		`curl --data-urlencode "q=' OR 1=1 --" http://10.0.0.5/`:           `curl --data-urlencode "q=' OR 1=1 --" http://<TARGET>/`,
 	} {
@@ -243,6 +244,15 @@ func TestUnreliableFormsAreDropped(t *testing.T) {
 		`curl -d '{"password":"Example-Pass1' http://10.0.0.5/`,
 		"(echo Example-Pass1; echo Example-Pass1) | passwd bob",
 		"chpasswd <<EOF\nbob:Example-Pass1\nEOF",
+		"cat <<EOF | chpasswd\nbob:Example-Pass1\nEOF",
+		"cat<<EOF | chpasswd\nbob:Example-Pass1\nEOF",
+		"echo x | chpasswd 0<<EOF\nbob:Example-Pass1\nEOF",
+		"{ echo Example-Pass1; echo Example-Pass1; } | passwd bob",
+		"for u in bob; do echo $u:Example-Pass1; done | chpasswd",
+		"echo Example-Pass1 | (sleep 1; passwd bob)",
+		"sh -c 'echo Example-Pass1' | passwd bob",
+		"cat <(echo Example-Pass1) | passwd bob",
+		"cat pass.txt | sudo -S id",
 	} {
 		if kept, ok := scrubTarget(command); ok {
 			t.Errorf("%q was kept: %s", command, kept)

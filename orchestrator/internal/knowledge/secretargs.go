@@ -13,30 +13,37 @@ import (
 var (
 	// passwordReaders read a password from their input.
 	passwordReaders = []string{"su", "passwd", "chpasswd", "smbpasswd"}
+	// searchTools take such a name as a pattern.
+	searchTools = []string{"grep", "egrep", "fgrep", "rg"}
+	// compoundWords open a command that reaches over several simple ones.
+	compoundWords = []string{"while", "until", "for", "if", "case"}
 	// sudoStdin is the option that makes sudo read its password from the pipe.
 	sudoStdin = regexp.MustCompile(`^(-[A-Za-z]*S[A-Za-z]*|--stdin)$`)
 	echoFlag  = regexp.MustCompile(`^-[neE]+$`)
 )
 
 // positionalSecrets returns the start of every word that is a credential by its
-// place. ok is false when a password is fed in a form that cannot be followed.
+// place. ok is false when a password is fed in a form that cannot be followed:
+// into a pipe, only direct echo and printf stages can be.
 func positionalSecrets(words []commandWord) (map[int]bool, bool) {
 	hidden := map[int]bool{}
 	var pipeline [][]commandWord
-	grouped := false
-	for _, command := range simpleCommands(words) {
+	commands := simpleCommands(words)
+	for i, command := range commands {
 		if !command[0].piped {
 			pipeline = nil
 		}
-		grouped = grouped || strings.HasPrefix(command[0].text, "(") || strings.HasPrefix(command[0].text, "{")
+		// The reader of a group or a loop may stand in any later command.
+		if command[0].piped && opensGroup(command[0]) && slices.ContainsFunc(commands[i:], readsPassword) {
+			return nil, false
+		}
 		if readsPassword(command) {
 			// A here-document holds the password on lines of its own.
-			if slices.ContainsFunc(command, isHereDocument) {
+			if hasHereDocument(command) {
 				return nil, false
 			}
 			if command[0].piped {
-				// A group prints from several commands, which are not followed.
-				if grouped {
+				if slices.ContainsFunc(pipeline, isNotDirectPrint) {
 					return nil, false
 				}
 				hidePrinted(pipeline, hidden)
@@ -50,9 +57,14 @@ func positionalSecrets(words []commandWord) (map[int]bool, bool) {
 }
 
 func readsPassword(command []commandWord) bool {
+	if slices.Contains(searchTools, path.Base(command[0].text)) {
+		return false // the name of a reader is only what it looks for
+	}
 	var fields []string
 	for _, w := range command {
-		fields = append(fields, strings.Fields(w.text)...)
+		for _, f := range strings.Fields(w.text) {
+			fields = append(fields, strings.Trim(f, "(){}"))
+		}
 	}
 	sudo := slices.ContainsFunc(fields, func(f string) bool { return path.Base(f) == "sudo" })
 	return slices.ContainsFunc(fields, func(f string) bool {
@@ -61,21 +73,30 @@ func readsPassword(command []commandWord) bool {
 	})
 }
 
-func isHereDocument(w commandWord) bool {
-	return strings.HasPrefix(w.text, "<<") && !strings.HasPrefix(w.text, "<<<")
+func opensGroup(w commandWord) bool {
+	return strings.HasPrefix(w.text, "(") || strings.HasPrefix(w.text, "{") || slices.Contains(compoundWords, w.text)
 }
 
-// hidePrinted hides what echo and printf write into the pipeline.
+func hasHereDocument(command []commandWord) bool {
+	return slices.ContainsFunc(command, func(w commandWord) bool {
+		return strings.Contains(strings.ReplaceAll(w.text, "<<<", ""), "<<")
+	})
+}
+
+// isNotDirectPrint reports a pipeline stage that is more than one echo or printf,
+// such as another tool, a here-document or the end of a group.
+func isNotDirectPrint(command []commandWord) bool {
+	name := path.Base(command[0].text)
+	return name != "echo" && name != "printf" || hasHereDocument(command) ||
+		slices.ContainsFunc(command, func(w commandWord) bool {
+			return w.quote == 0 && (strings.HasSuffix(w.text, ")") || strings.HasSuffix(w.text, "}"))
+		})
+}
+
+// hidePrinted hides what the echo and printf stages of a pipeline write.
 func hidePrinted(pipeline [][]commandWord, hidden map[int]bool) {
 	for _, command := range pipeline {
-		at := slices.IndexFunc(command, func(w commandWord) bool {
-			name := path.Base(w.text)
-			return name == "echo" || name == "printf"
-		})
-		if at < 0 {
-			continue
-		}
-		for _, w := range command[at+1:] {
+		for _, w := range command[1:] {
 			if !echoFlag.MatchString(w.text) {
 				hidden[w.start] = true
 			}
