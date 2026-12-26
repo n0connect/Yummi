@@ -34,5 +34,6 @@
 .agent-terminals-pane-bar { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; font-family: ui-monospace, monospace; font-size: 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); color: rgba(244, 247, 246, 0.72); }
 .agent-terminals-follow { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
 .agent-terminals-flag { margin: 0; padding: 6px 10px; font-size: 12px; color: #ffd60a; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
-.agent-terminals-pane { flex: 1; margin: 0; padding: 10px 12px; overflow: auto; font-family: ui-monospace, Menlo, monospace; font-size: 12px; line-height: 1.45; white-space: pre-wrap; color: #cbd5e1; min-height: 240px; }
+.agent-terminals-pane { flex: 1; min-height: 240px; padding: 6px 8px; overflow: hidden; }
+.agent-terminals-pane .xterm { height: 100%; }
 @media (max-width: 720px) { .agent-terminals-body { grid-template-columns: 1fr; } }

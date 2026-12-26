@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Terminal } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import { WebLinksAddon } from '@xterm/addon-web-links'
+import '@xterm/xterm/css/xterm.css'
 import { fetchJSON } from '../../shared/api/http'
 import { t } from '../../shared/i18n/strings'
 import './AgentTerminalsPage.css'
@@ -8,7 +12,7 @@ import { describeError } from '../../shared/errors/errors'
 import { logger } from '../../shared/logging/logger'
 
 // Watch-only view of the terminals the AGENT opened in the sandbox. The
-// operator cannot type into these — the page has no input element, and the
+// operator cannot type into these — xterm runs with disableStdin: true and the
 // backend only exposes the read verbs for everything else. Control over what
 // RUNS in a session stays with the agent. The one exception is ending a
 // session outright (the × below, gated behind a two-click confirm mirroring
@@ -33,8 +37,13 @@ export function AgentTerminalsPage() {
   const [closeError, setCloseError] = useState<string>('')
   const [follow, setFollow] = useState(true)
   const [confirmCloseId, setConfirmCloseId] = useState<string | null>(null)
-  const paneRef = useRef<HTMLPreElement | null>(null)
+  const paneRef = useRef<HTMLDivElement | null>(null)
+  const termRef = useRef<Terminal | null>(null)
+  const lastRenderedRef = useRef<string | null>(null)
+  const followRef = useRef(follow)
   const confirmTimerRef = useRef<number | undefined>(undefined)
+
+  followRef.current = follow
 
   const listQuery = useQuery({
     queryKey: ['agent-terminals'],
@@ -78,8 +87,71 @@ export function AgentTerminalsPage() {
   const error = closeError || (loadError ? `${t('agentTerm.loadError')} ${describeError(loadError)}` : '')
 
   useEffect(() => {
-    if (follow && paneRef.current) paneRef.current.scrollTop = paneRef.current.scrollHeight
-  }, [output, follow])
+    const container = paneRef.current
+    if (!container) return
+
+    const term = new Terminal({
+      disableStdin: true,
+      convertEol: true,
+      cursorBlink: false,
+      cursorInactiveStyle: 'none',
+      fontFamily: '"Geist Mono Variable", "Geist Mono", Menlo, Monaco, "Cascadia Code", monospace',
+      fontSize: 12,
+      lineHeight: 1.4,
+      scrollback: 5000,
+      theme: {
+        background: '#0a0c0e',
+        foreground: '#d2e4de',
+        cursor: '#0a0c0e',
+        selectionBackground: 'rgba(45, 212, 191, 0.25)',
+        black: '#14181b',
+        brightBlack: '#3a474c',
+        green: '#30d158',
+        brightGreen: '#5eead4',
+        cyan: '#38bdf8',
+        red: '#ff453a',
+      },
+    })
+
+    const fitAddon = new FitAddon()
+    term.loadAddon(fitAddon)
+    term.loadAddon(new WebLinksAddon())
+    term.open(container)
+    fitAddon.fit()
+    termRef.current = term
+    lastRenderedRef.current = null
+
+    const resizeObserver = new ResizeObserver(() => {
+      fitAddon.fit()
+    })
+    resizeObserver.observe(container)
+
+    return () => {
+      resizeObserver.disconnect()
+      termRef.current = null
+      lastRenderedRef.current = null
+      term.dispose()
+    }
+  }, [])
+
+  const outputText = output?.output ?? ''
+  useEffect(() => {
+    const term = termRef.current
+    if (!term) return
+    const key = `${selected}\0${outputText}`
+    if (lastRenderedRef.current === key) return
+    lastRenderedRef.current = key
+    term.reset()
+    if (outputText) {
+      term.write(outputText, () => {
+        if (followRef.current) term.scrollToBottom()
+      })
+    }
+  }, [selected, outputText])
+
+  useEffect(() => {
+    if (follow) termRef.current?.scrollToBottom()
+  }, [follow])
 
   useEffect(() => () => {
     if (confirmTimerRef.current) window.clearTimeout(confirmTimerRef.current)
@@ -154,9 +226,7 @@ export function AgentTerminalsPage() {
             </label>
           </div>
           {output?.flagged && <p className="agent-terminals-flag" role="status">{t('agentTerm.flagged')}</p>}
-          <pre ref={paneRef} className="agent-terminals-pane" tabIndex={0}>
-            {output ? output.output : ''}
-          </pre>
+          <div ref={paneRef} className="agent-terminals-pane" />
         </div>
       </div>
     </section>
