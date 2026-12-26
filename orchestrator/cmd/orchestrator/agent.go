@@ -2,8 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -107,9 +108,10 @@ func loadSkills(cfg *config.Config) *skill.Registry {
 		logging.Failure("continuing without skills", err)
 		skills = skill.New(nil)
 	}
+	skill.MigrateLegacyDir(cfg.AutoSkillDir)
 	approved, err := skill.LoadDirWithOrigin(cfg.AutoSkillDir, "auto")
 	if err != nil {
-		if !os.IsNotExist(err) {
+		if !errors.Is(err, fs.ErrNotExist) {
 			logging.Failure("continuing without approved skills", err, "dir", cfg.AutoSkillDir)
 		}
 		return skills

@@ -2,10 +2,11 @@
 // that make the brain smarter about which sandbox commands to run for a class
 // of target. A skill is KNOWLEDGE ONLY — it introduces no execution path; every
 // command the agent runs still flows through the single fail-closed sandbox
-// exec path. Skills are loaded from YAML so new ones are added without code
-// changes. It depends only on stdlib, yaml, and the leaf security/threatscan
-// package (skill content is rendered verbatim into the prompt, so it is scanned
-// for injection at load) — no agent/conductor deps, so it stays import-safe.
+// exec path. A skill is a directory with a SKILL.md file (the Agent Skills
+// format), so new ones are added without code changes. It depends only on leaf
+// packages (skill content is rendered verbatim into the prompt, so it is
+// scanned for injection at load) — no agent/conductor deps, so it stays
+// import-safe.
 package skill
 
 import (
@@ -21,26 +22,24 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"go.yaml.in/yaml/v3"
-
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/logging"
 	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 )
 
-// Skill is one declarative playbook.
+// Skill is one declarative playbook. The yaml tags describe the earlier
+// single-file form (legacy.go); format.go describes the current one.
 type Skill struct {
-	SchemaVersion int        `yaml:"schema_version,omitempty" json:"schema_version"`
-	Version       string     `yaml:"version,omitempty" json:"version"`
-	Name          string     `yaml:"name" json:"name"`
-	Description   string     `yaml:"description" json:"description"`
-	Triggers      []string   `yaml:"triggers" json:"triggers"` // lowercase keywords matched against goal + tools
-	Tools         []string   `yaml:"tools" json:"tools"`       // recommended sandbox tools (informational)
-	Knowledge     string     `yaml:"knowledge" json:"knowledge"`
-	References    []string   `yaml:"references,omitempty" json:"references,omitempty"`
-	PlanStepLimit int        `yaml:"plan_step_limit,omitempty" json:"plan_step_limit,omitempty"`
-	Provenance    Provenance `yaml:"provenance,omitempty" json:"provenance"`
-	Digest        string     `yaml:"-" json:"digest"`
+	Version     string     `yaml:"version,omitempty" json:"version"`
+	Name        string     `yaml:"name" json:"name"`
+	Description string     `yaml:"description" json:"description"`
+	Triggers    []string   `yaml:"triggers" json:"triggers"` // lowercase keywords matched against goal + tools
+	Tools       []string   `yaml:"tools" json:"tools"`       // recommended sandbox tools (informational)
+	Knowledge   string     `yaml:"knowledge" json:"knowledge"`
+	References  []string   `yaml:"references,omitempty" json:"references,omitempty"`
+	Provenance  Provenance `yaml:"provenance,omitempty" json:"provenance"`
+	Digest      string     `yaml:"-" json:"digest"`
 }
 
 // Provenance identifies who supplied a skill and where the reviewed source
@@ -50,17 +49,19 @@ type Provenance struct {
 	Source string `yaml:"source,omitempty" json:"source,omitempty"`
 }
 
+// maxDescriptionRunes is the Agent Skills format's description limit.
+const maxDescriptionRunes = 1024
+
 var (
 	skillNamePattern    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$`)
 	skillVersionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$`)
 )
 
-// Normalize fills backward-compatible metadata for legacy v0.1 YAML files.
+// Normalize fills the metadata a skill may leave out and keeps the description
+// on one line.
 func Normalize(s Skill) Skill {
 	s.Name = strings.TrimSpace(s.Name)
-	if s.SchemaVersion == 0 {
-		s.SchemaVersion = 1
-	}
+	s.Description = strings.Join(strings.Fields(s.Description), " ")
 	if strings.TrimSpace(s.Version) == "" {
 		s.Version = "1.0.0"
 	}
@@ -93,9 +94,6 @@ func Validate(s Skill) error {
 // can still be persisted as an audited rejected proposal.
 func ValidateSchema(s Skill) error {
 	s = Normalize(s)
-	if s.SchemaVersion != 1 {
-		return apperr.New(apperr.SkillInvalid, "unsupported schema_version %d", s.SchemaVersion)
-	}
 	if !skillNamePattern.MatchString(s.Name) {
 		return apperr.New(apperr.SkillInvalid, "invalid skill name %q", s.Name)
 	}
@@ -108,18 +106,14 @@ func ValidateSchema(s Skill) error {
 	if len(s.Triggers) > 32 || len(s.Tools) > 32 || len(s.References) > 32 {
 		return apperr.New(apperr.SkillInvalid, "skill %s exceeds list limits", s.Name)
 	}
-	if len(s.Description) > 1000 || len(s.Knowledge) > 16000 {
+	if utf8.RuneCountInString(s.Description) > maxDescriptionRunes || len(s.Knowledge) > 16000 {
 		return apperr.New(apperr.SkillInvalid, "skill %s exceeds content limits", s.Name)
-	}
-	if s.PlanStepLimit < 0 || s.PlanStepLimit > 20 {
-		return apperr.New(apperr.SkillInvalid, "skill %s has invalid plan_step_limit %d", s.Name, s.PlanStepLimit)
 	}
 	return nil
 }
 
 func digest(s Skill) string {
 	payload := strings.Join([]string{
-		fmt.Sprint(s.SchemaVersion),
 		s.Name,
 		s.Version,
 		s.Description,
@@ -127,7 +121,6 @@ func digest(s Skill) string {
 		strings.Join(s.Tools, "\x00"),
 		s.Knowledge,
 		strings.Join(s.References, "\x00"),
-		fmt.Sprint(s.PlanStepLimit),
 	}, "\x01")
 	return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(payload)))
 }
@@ -161,16 +154,16 @@ func New(skills []Skill) *Registry {
 	return r
 }
 
-// LoadDir loads every *.yaml file in dir as one skill. A file that fails to
-// parse or has no name is skipped with a warning (degraded, never fatal) —
-// consistent with the persona-loading convention.
+// LoadDir loads every skill directory in dir. A skill that fails to load is
+// skipped and logged (degraded, never fatal) — consistent with the
+// persona-loading convention.
 func LoadDir(dir string) (*Registry, error) {
 	return LoadDirWithOrigin(dir, "builtin")
 }
 
 // LoadDirWithOrigin loads a directory while preserving provenance declared in
-// each artifact. origin is only used for legacy YAML without provenance, which
-// lets shipped and operator-approved directories retain distinct trust labels.
+// each artifact. origin is only used for skills without provenance, which lets
+// shipped and operator-approved directories retain distinct trust labels.
 func LoadDirWithOrigin(dir, origin string) (*Registry, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -178,49 +171,56 @@ func LoadDirWithOrigin(dir, origin string) (*Registry, error) {
 	}
 	var skills []Skill
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".yaml") {
-			continue
-		}
 		path := filepath.Join(dir, e.Name())
-		b, rerr := os.ReadFile(path)
-		if rerr != nil {
-			slog.Warn("skill: read failed, skipping", "file", path, "error", rerr)
-			continue
-		}
-		var s Skill
-		if uerr := yaml.Unmarshal(b, &s); uerr != nil {
-			slog.Warn("skill: parse failed, skipping", "file", path, "error", uerr)
-			continue
-		}
-		if strings.TrimSpace(s.Name) == "" {
-			slog.Warn("skill: missing name, skipping", "file", path)
-			continue
-		}
-		if strings.TrimSpace(s.Provenance.Origin) == "" {
-			s.Provenance.Origin = origin
-		}
-		if strings.TrimSpace(s.Provenance.Source) == "" {
-			s.Provenance.Source = path
-		}
-		s = Normalize(s)
-		if err := Validate(s); err != nil {
-			slog.Warn("skill: validation failed, skipping", "file", path, "error", err)
-			continue
-		}
-		duplicate := false
-		for _, existing := range skills {
-			if existing.Name == s.Name {
-				duplicate = true
-				break
+		if !e.IsDir() {
+			if strings.HasSuffix(e.Name(), legacyExt) {
+				logSkipped(path, apperr.New(apperr.SkillInvalid, "a skill is a directory with a %s file", FileName))
 			}
+			continue
 		}
-		if duplicate {
-			slog.Warn("skill: duplicate name, skipping", "file", path, "name", s.Name)
+		s, err := ReadSkill(path, origin)
+		if err != nil {
+			logSkipped(path, err)
 			continue
 		}
 		skills = append(skills, s)
 	}
 	return &Registry{skills: skills}, nil
+}
+
+// ReadSkill loads and validates the skill in the directory path. The directory
+// is named after the skill, which also keeps names unique.
+func ReadSkill(path, origin string) (Skill, error) {
+	file := filepath.Join(path, FileName)
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return Skill{}, apperr.Wrap(apperr.SkillSkipped, err, "skill: read %s", file)
+	}
+	s, err := Decode(b)
+	if err != nil {
+		return Skill{}, err
+	}
+	if s.Name != filepath.Base(path) {
+		return Skill{}, apperr.New(apperr.SkillInvalid, "skill name %q differs from its directory %q", s.Name, filepath.Base(path))
+	}
+	if strings.TrimSpace(s.Provenance.Origin) == "" {
+		s.Provenance.Origin = origin
+	}
+	if strings.TrimSpace(s.Provenance.Source) == "" {
+		s.Provenance.Source = file
+	}
+	s = Normalize(s)
+	if err := Validate(s); err != nil {
+		return Skill{}, err
+	}
+	return s, nil
+}
+
+// logSkipped reports a skill that did not load as a lost side effect, whatever
+// the severity of the reason, and names that reason's code.
+func logSkipped(path string, err error) {
+	logging.Failure("skip skill", apperr.New(apperr.SkillSkipped, "%v", err),
+		"file", path, "cause_code", apperr.CodeOf(err).ID())
 }
 
 // All returns a copy of every loaded skill (for the read API / TRACE view).
@@ -488,16 +488,12 @@ func (r *Registry) Index(goal string, tools []string, budget int) string {
 const DefaultIndexBudget = 3500
 
 // RenderBody formats one full playbook for the skill_view tool result: its
-// name, description, method text, and any reviewed plan constraint. The
-// knowledge text is already bounded at load time (Validate's 16000-byte cap).
+// name, description and method text. The knowledge text is already bounded at load time (Validate's 16000-byte cap).
 func RenderBody(s Skill) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "SKILL %s — %s\n", s.Name, strings.TrimSpace(s.Description))
 	b.WriteString(strings.TrimSpace(s.Knowledge))
 	b.WriteString("\n")
-	if s.PlanStepLimit > 0 {
-		fmt.Fprintf(&b, "Reviewed plan constraint: at most %d step(s).\n", s.PlanStepLimit)
-	}
 	return b.String()
 }
 

@@ -83,11 +83,11 @@ func TestLookupFindsExactNameOnly(t *testing.T) {
 	}
 }
 
-func TestRenderBodyCarriesKnowledgeAndPlanConstraint(t *testing.T) {
+func TestRenderBodyCarriesKnowledge(t *testing.T) {
 	body := RenderBody(Skill{
-		Name: "recon", Description: "Host discovery.", Knowledge: "  step one\nstep two  ", PlanStepLimit: 2,
+		Name: "recon", Description: "Host discovery.", Knowledge: "  step one\nstep two  ",
 	})
-	for _, want := range []string{"SKILL recon — Host discovery.", "step one\nstep two", "at most 2 step(s)"} {
+	for _, want := range []string{"SKILL recon — Host discovery.", "step one\nstep two"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("RenderBody missing %q:\n%s", want, body)
 		}
