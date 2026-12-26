@@ -6,9 +6,29 @@ Skills provide declarative methodology; specialist roles provide bounded task de
 
 ## Skill artifacts <a id="skills"></a>
 
-Built-in playbooks live in `persona/v0.1/skills/*.yaml`. Operator-approved generated playbooks live under `YUMMI_AUTO_SKILL_DIR` (default `$YUMMI_HOME/skills`) and merge into the registry at startup. Use `GET /api/v1/skills` for the actually loaded names, versions and provenance rather than a fixed source-file count.
+Built-in playbooks live in `persona/v0.1/skills/<name>/SKILL.md`, the Agent Skills format. Operator-approved generated playbooks use the same layout under `YUMMI_AUTO_SKILL_DIR` (default `$YUMMI_HOME/skills`) and merge into the registry at startup. Use `GET /api/v1/skills` for the actually loaded names, versions and provenance rather than a fixed source-file count.
 
-A skill has `schema_version`, semantic `version`, `name`, `description`, `triggers`, informational `tools`, `knowledge`, optional `references`, `plan_step_limit` and provenance. Legacy files normalize to schema 1/version `1.0.0`. The registry computes a content digest, validates shape/limits and strict-scans name/description/knowledge before loading. Invalid files are skipped with warnings. `tools` recommends tools; it is not an executable allowlist or a grant of permission.
+`SKILL.md` is YAML frontmatter followed by the knowledge text:
+
+```markdown
+---
+name: example-probe
+description: One line, at most 1024 characters.
+metadata:
+    version: 1.0.0
+    triggers: probe, banner grab
+    tools: nmap
+---
+The method the model follows.
+
+## Sources
+
+- https://example.org/reference
+```
+
+`name` must equal the directory name. `metadata` maps strings to strings: `triggers` (required) and `tools` are comma separated, or one per line when an item holds a comma; `version` defaults to `1.0.0`; `origin` and `source` record provenance. A trailing `## Sources` bullet list is read as references and is not shown to the model. The registry computes a content digest, validates shape/limits and strict-scans name/description/knowledge before loading. Invalid skills are skipped with an error code in the log. `tools` recommends tools; it is not an executable allowlist or a grant of permission.
+
+Earlier releases stored approved skills as `<name>.yaml` in the auto-skill directory. They are converted at startup, and the old file is kept as `<name>.yaml.migrated`. Pending drafts in the old form stay readable.
 
 ## Selection and progressive loading <a id="skill-selection"></a>
 
@@ -49,6 +69,6 @@ Handoff results are stripped of ANSI codes and get a threat banner when a specia
 
 A successful trajectory can be submitted to the bounded background `skillcurator.Worker`. The curator sanitizes target/credential material, drafts methodology, validates schema/content and checks duplicates. Candidates enter the quarantined pending-skill store; they never auto-activate.
 
-`POST /api/v1/skills/pending/{id}/approve` claims the pending record, writes and syncs a temporary YAML file, renames it into the configured auto-skill directory, upserts the live registry and commits promotion. A failed promotion must not be described as approved. Operators can inspect/reject pending proposals through the skill API. The optional brain can submit a trajectory to `/skills/propose` but cannot promote it through its own MCP tool set.
+`POST /api/v1/skills/pending/{id}/approve` claims the pending record, writes and syncs a temporary `SKILL.md`, renames it into its directory under the configured auto-skill directory, upserts the live registry and commits promotion. A failed promotion must not be described as approved. Operators can inspect/reject pending proposals through the skill API. The optional brain can submit a trajectory to `/skills/propose` but cannot promote it through its own MCP tool set.
 
 Source: `orchestrator/internal/skill/skill.go`, `internal/agent/delegation.go`, `internal/agent/eino/skill_tool.go`, `internal/agent/eino/handoff_tool.go`, `internal/skillcurator/`, `internal/api/routes.go` and `orchestrator/cmd/orchestrator/main.go`.

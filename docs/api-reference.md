@@ -135,7 +135,7 @@ Program-scope rules are knowledge/report bookkeeping; they do not grant or block
 | `GET` | `/api/v1/skills/usage` | Retrieve skill usage statistics. |
 | `POST` | `/api/v1/skills/propose` | Submit a completed manual trajectory for curator review (see `handlers_skills.go`). |
 | `GET` | `/api/v1/skills/pending` | List curator-drafted skills awaiting operator approval. |
-| `POST` | `/api/v1/skills/pending/{id}/approve` | Approve and atomically persist a drafted skill. |
+| `POST` | `/api/v1/skills/pending/{id}/approve` | Approve a drafted skill and atomically persist it as `<name>/SKILL.md`. |
 | `POST` | `/api/v1/skills/pending/{id}/reject` | Mark a drafted skill candidate rejected. |
 | `GET` | `/api/v1/operator/briefing` | Surface relevant skills, tactics, and findings for the operator. |
 | `GET` | `/api/v1/agent/roles` | List available specialist sub-agent roles. |

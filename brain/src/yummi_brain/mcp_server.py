@@ -136,7 +136,7 @@ async def yummi_list_findings(session_id: str) -> str:
 
 @_tool
 async def yummi_list_skills() -> str:
-    """List Yummi's loaded skill playbooks (persona/v0.1/skills/*.yaml) —
+    """List Yummi's loaded skill playbooks (persona/v0.1/skills/<name>/SKILL.md) —
     declarative, human-reviewed knowledge on how to approach a given kind of
     target or technique (each has triggers, recommended tools, and free-text
     knowledge). Call this before improvising an approach from scratch: if an

@@ -26,7 +26,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/yummi-sandbox-mcp .
 
 # ── recontools stage: modern bug-bounty recon binaries not in Kali apt ───────
 # ProjectDiscovery's httpx/dnsx/alterx and lc/gau give the senior recon
-# methodology (persona/v0.1/skills/osint-enum.yaml) its live-probing,
+# methodology (persona/v0.1/skills/osint-enum/SKILL.md) its live-probing,
 # resolution, permutation, and historical-URL steps — the pieces subfinder/
 # amass/theHarvester alone don't cover. Installed here and copied as static
 # binaries so the runtime image needs no Go toolchain.

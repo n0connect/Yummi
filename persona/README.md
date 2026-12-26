@@ -2,7 +2,7 @@
 
 > Quick local overview. For the full, kept-current reference (the two independent personas, safety boundaries explained in depth, golden tests, why `tier_capabilities/` isn't loaded at runtime), see [docs/persona/persona-and-skills.md](../docs/persona/persona-and-skills.md) and [docs/agent/skills-and-subagents.md](../docs/agent/skills-and-subagents.md).
 
-YAML and JSON configuration files define conductor behavior, the independent agent persona, skills, and sub-agent roles. The conductor, agent, skill registry, and sub-agent loader each read the files they own at startup; no single loader consumes this whole tree.
+YAML, JSON and SKILL.md files define conductor behavior, the independent agent persona, skills, and sub-agent roles. The conductor, agent, skill registry, and sub-agent loader each read the files they own at startup; no single loader consumes this whole tree.
 
 ## Layout
 
@@ -13,7 +13,7 @@ v0.1/
   safety_boundaries.yaml   Hard stops — what the assistant will never do
   output_schema.json       JSON schema for conductor ChatResponse validation
   agent.yaml               Agent-task identity and instructions
-  skills/                  Declarative playbooks loaded by the skill registry
+  skills/                  Declarative playbooks (<name>/SKILL.md) loaded by the skill registry
   subagents/               Specialist roles available to the handoff tool
   tier_capabilities/       Reference docs for each tier's profile (NOT loaded by Go — see note below)
     standard.yaml / expert.yaml
@@ -48,7 +48,7 @@ Setting `YUMMI_OLLAMA_MODEL` overrides the tier model. Without an explicit model
 
 There is no executable allowlist — the validator gates on risk, not tool identity. Skill YAML does contain informational `tools` metadata used for selection and prompt context, so it must stay aligned with the sandbox image. If a tool needs special handling:
 
-- Install it in `sandbox/Dockerfile`; then add it to the relevant `skills/*.yaml` metadata and methodology.
+- Install it in `sandbox/Dockerfile`; then add it to the relevant `skills/<name>/SKILL.md` metadata and methodology.
 - A tool family needs a structural risk floor: special-case it in `classifyRisk` (`orchestrator/internal/conductor/validator.go`).
 
 ## Updating safety boundaries
