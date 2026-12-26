@@ -34,7 +34,7 @@ export function MiniSandboxPreview(): JSX.Element {
         title={t('assistant.miniSandboxToggle')}
         aria-expanded={expanded}
       >
-        <span className={`dot ${expanded && connected ? 'dot-ok' : 'dot-err'}`} aria-hidden="true" />
+        <span className={`dot ${!expanded ? 'dot-dim' : connected ? 'dot-ok' : 'dot-err'}`} aria-hidden="true" />
         {t('assistant.miniSandboxLabel')}
         <span className="mini-sandbox-caret" aria-hidden="true">{expanded ? '▾' : '▸'}</span>
       </button>

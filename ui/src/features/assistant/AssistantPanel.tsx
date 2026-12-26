@@ -183,7 +183,6 @@ export function AssistantPanel({
       aria-label={t('statusBar.nav.agent')}
       {...drop.handlers}
     >
-      <MiniSandboxPreview />
       <Toast note={note} />
       <div className="chat-area">
         {drop.isDraggingOver && (
@@ -234,6 +233,7 @@ export function AssistantPanel({
               {t('assistant.operatorActions')} ({actionCount})
             </span>
           )}
+          <MiniSandboxPreview />
           <Button kind="plain" onClick={newChat}>{t('assistant.newChatButton')}</Button>
         </ContextBar>
       </div>
