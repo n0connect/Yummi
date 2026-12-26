@@ -1,6 +1,6 @@
 """The LangGraph brain: a supervisor node routes to one of Yummi's existing
 specialist roles (persona/v0.1/subagents/*.yaml — recon, web, osint,
-exploiter, source-analysis, reverser), each a ReAct tool-calling loop bound
+exploit, code-review, reversing and so on), each a ReAct tool-calling loop bound
 to the yummi_* MCP tools (mcp_server.py). Deterministic routing edges, not
 LLM-guessed control flow — the supervisor's decision is the only place an
 LLM call picks the next node; everything else is a plain graph edge. This
@@ -63,16 +63,16 @@ async def _with_retry(call: Callable[[], Awaitable[_T]], *, attempts: int = 3, b
 
 # Used only if persona/v0.1/subagents fails to load at all (missing
 # directory, bad checkout) — keeps the graph functional in degraded mode
-# instead of compiling with zero specialist nodes. routing_hint text here
+# instead of compiling with zero specialist nodes. route text here
 # is deliberately minimal; real behavior in the normal case comes entirely
 # from the loaded YAML, not from this list.
 _FALLBACK_ROLES: dict[str, str] = {
     "recon": "Port/service scanning and host discovery.",
     "web": "Web application assessment.",
     "osint": "Passive open-source reconnaissance.",
-    "exploiter": "Confirms and exploits an already-scoped weakness.",
-    "source-analysis": "Reviews source code or leaked artifacts.",
-    "reverser": "Reverse-engineers a binary or compiled artifact.",
+    "exploit": "Confirms and exploits an already-scoped weakness.",
+    "code-review": "Reviews source code or leaked artifacts.",
+    "reversing": "Reverse-engineers a binary or compiled artifact.",
 }
 
 PLANNER_SYSTEM = """You are Yummi's mission planner. Given the operator's \
@@ -177,7 +177,7 @@ class BrainState(TypedDict):
 
 def _roster(pz: Persona) -> dict[str, str]:
     if pz.subagents:
-        return {role: sub.routing_hint or sub.identity[:200] for role, sub in pz.subagents.items()}
+        return {role: sub.route or sub.identity[:200] for role, sub in pz.subagents.items()}
     return _FALLBACK_ROLES
 
 

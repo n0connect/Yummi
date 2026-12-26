@@ -69,7 +69,7 @@ def _load_yaml_dict(path: Path) -> dict | None:
 
 
 def _str(value: object) -> str:
-    # A field like `honesty:` or `routing_hint:` is expected to be a plain
+    # A field like `honesty:` or `route:` is expected to be a plain
     # scalar string in every real persona/v0.1 file, but a malformed edit
     # could turn it into a list or nested mapping — treat anything that
     # isn't actually a string as absent rather than crashing on .strip().
@@ -79,7 +79,7 @@ def _str(value: object) -> str:
 @dataclass(frozen=True)
 class SubAgentPersona:
     role: str
-    routing_hint: str
+    route: str
     identity: str
     principles: str
     planning: str
@@ -99,7 +99,7 @@ class Persona:
     agent_principles: str = ""
     agent_planning: str = ""
     # subagents/*.yaml, keyed by the YAML's own `role` field (e.g. "recon",
-    # "source-analysis" — hyphenated for that one, matching the file exactly
+    # "code-review" — hyphenated where the file is, matching it exactly
     # rather than inventing a separate underscored convention).
     subagents: dict[str, SubAgentPersona] = field(default_factory=dict)
 
@@ -138,7 +138,7 @@ def load(persona_dir: Path | None = None) -> Persona:
             role = _str(sub.get("role")) or path.stem
             subagents[role] = SubAgentPersona(
                 role=role,
-                routing_hint=_str(sub.get("routing_hint")),
+                route=_str(sub.get("route")),
                 identity=_str(sub.get("identity")),
                 principles=_str(sub.get("principles")),
                 planning=_str(sub.get("planning")),
