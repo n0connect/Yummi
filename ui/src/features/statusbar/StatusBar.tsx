@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { t } from '../../shared/i18n/strings'
 import { useTheme } from '../../shared/lib/useTheme'
 import { groupOf, NAV_GROUPS } from './navigation'
+import { OperatorStatus } from '../operator/OperatorStatus'
 
 function ThemeIcon({ theme }: { theme: 'light' | 'dark' }): JSX.Element {
   return theme === 'dark' ? (
@@ -40,6 +41,7 @@ export function StatusBar(): JSX.Element {
             )
           })}
         </nav>
+        <OperatorStatus />
         <button
           type="button"
           className="theme-toggle-btn"

@@ -28,7 +28,7 @@ ui/src/
 |                   |                 highlighting and copy button, ResearchSources cited cards), proposal bar
 |                   |-- chat/         Chat/event stream hook (useChatStream — WS, jittered backoff)
 |                   |-- desktop/      Desktop panel — on-demand click-to-activate noVNC/websockify canvas & status
-|                   |-- operator/     Operator Trust Rail & Briefing panel
+|                   |-- operator/     Operator status dot & Briefing panel
 |                   |-- tasks/        Agent task tracker (live plan steps, approval gate, TaskSummary styling)
 |                   |-- trace/        TRACE tab panels: AssetTreePanel (ASM), ScopeRulesPanel
 |                   |                 (program scope), FindingsPanel, ProxyBridgePanel, ReportExportModal

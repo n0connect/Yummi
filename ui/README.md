@@ -22,7 +22,7 @@ src/
     assistant/    Chat panel — auto-expanding multiline input with file drag-and-drop, web-search toggle button (`btn-web-search`), message rendering with command rationales, TaskSummaryMessage completion cards (flags, copy, CVE badges), cited ResearchSources cards, proposal bar
     chat/         Chat/event stream hook (useChatStream — WS, jittered backoff)
     desktop/      Desktop panel — on-demand click-to-activate noVNC/websockify canvas & status (saves RAM/VRAM)
-    operator/     Operator Trust Rail & Briefing panel
+    operator/     Operator status dot & Briefing panel
     tasks/        Agent task tracker (live plan steps, approval gate, TaskSummary styling)
     terminals/    Agent Tmux Sessions — live monitor of background agent terminals
     trace/        TRACE tab panels:
@@ -37,7 +37,7 @@ src/
     health/       Health page widgets & telemetry
     sessions/     Session rail and session mutations
     skills/       Pending-skill review hooks
-    statusbar/    Top nav: [AGENT] [TERMINALS] [TRACE] | [BASH] [DESKTOP] [LOGS] [GATEWAY] [HEALTH] + Light/Dark theme toggle
+    statusbar/    Top nav: [AGENT] [TERMINAL] [TRACE] [SYSTEM] + sub-navigation, status dot, Light/Dark theme toggle
     system/       System status cards
   pages/          Route-level page wrappers
     chat/ terminals/ trace/ terminal/ desktop/ logs/ gateway/ health/   route wrappers (/, /agent-terminals, /trace, /terminal, /desktop, …)

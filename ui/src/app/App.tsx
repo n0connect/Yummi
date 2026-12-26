@@ -5,7 +5,6 @@ import './app.css'
 import { groupOf } from '../features/statusbar/navigation'
 import { StatusBar } from '../features/statusbar/StatusBar'
 import { SubNav } from '../features/statusbar/SubNav'
-import { OperatorTrustRail } from '../features/operator/OperatorTrustRail'
 import { ChatPage } from '../pages/chat/ChatPage'
 import { createAppQueryClient } from '../shared/api/queryClient'
 import { t } from '../shared/i18n/strings'
@@ -24,7 +23,6 @@ function Layout() {
     <div className={hasSubNav ? 'app-shell has-subnav' : 'app-shell'}>
       <a className="skip-link" href="#main-content">{t('app.skipToContent')}</a>
       <StatusBar />
-      <OperatorTrustRail />
       <SubNav />
       <Suspense fallback={<div className="route-loading" role="status" aria-live="polite">{t('app.routeLoading')}</div>}>
         <div id="main-content" className="route-content" tabIndex={-1}><Outlet /></div>
