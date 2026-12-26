@@ -275,6 +275,7 @@ func TestDecisionsSingleShotConcurrencyExpiryAndSessionOwnership(t *testing.T) {
 		tk.PauseKind = agent.PauseStepBudget
 		tk.Question = "Adım bütçesi doldu."
 	})
+	tkBPaused, _ := tasks.Get(tkB.ID)
 
 	startB := make(chan struct{})
 	resB := make([]*httptest.ResponseRecorder, 2)
@@ -283,7 +284,7 @@ func TestDecisionsSingleShotConcurrencyExpiryAndSessionOwnership(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			<-startB
-			resB[idx] = doDecisionReq(t, router, http.MethodPost, "/api/v1/decisions/budget_"+tkB.ID, map[string]any{
+			resB[idx] = doDecisionReq(t, router, http.MethodPost, "/api/v1/decisions/budget_"+tkB.ID+"_"+tkBPaused.PauseID, map[string]any{
 				"session_id": "s1",
 				"choice":     "stop",
 			})
@@ -344,7 +345,8 @@ func TestDecisionsSingleShotConcurrencyExpiryAndSessionOwnership(t *testing.T) {
 		tk.PauseKind = agent.PauseQuestion
 		tk.Question = "Proceed?"
 	})
-	wTaskCross := doDecisionReq(t, router, http.MethodPost, "/api/v1/decisions/pause_"+tkQ.ID, map[string]any{
+	tkQPaused, _ := tasks.Get(tkQ.ID)
+	wTaskCross := doDecisionReq(t, router, http.MethodPost, "/api/v1/decisions/pause_"+tkQ.ID+"_"+tkQPaused.PauseID, map[string]any{
 		"session_id": "s2",
 		"choice":     "stop",
 	})
@@ -472,5 +474,65 @@ func TestDecisionsRejectionAuditsAndForwardsReasonToModel(t *testing.T) {
 	}
 	if !strings.Contains(reqBody, "do not modify /srv, read-only assessment") || !strings.Contains(reqBody, "rm -rf /srv/data") {
 		t.Fatalf("model request missing rejected command or reason: %s", reqBody)
+	}
+}
+
+func TestDecisionsStalePauseIDCannotAnswerNewPause(t *testing.T) {
+	router, _, _, tasks, _, _, _ := newDecisionTestRouter(t, time.Minute)
+	tk, err := tasks.Create("s1", "Audit repo", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = tasks.Transition(tk.ID, agent.StatusPlanned, nil)
+	_ = tasks.Transition(tk.ID, agent.StatusRunning, nil)
+	_ = tasks.Transition(tk.ID, agent.StatusPaused, func(x *agent.Task) {
+		x.PauseKind = agent.PauseQuestion
+		x.Question = "Should I read README?"
+	})
+
+	// Capture Q1 decision ID.
+	w1 := doDecisionReq(t, router, http.MethodGet, "/api/v1/sessions/s1/decisions", nil)
+	var list1 []Decision
+	if err := json.Unmarshal(w1.Body.Bytes(), &list1); err != nil || len(list1) != 1 {
+		t.Fatalf("list1: err=%v list=%+v", err, list1)
+	}
+	q1ID := list1[0].ID
+
+	// Task resumes and pauses again on a completely different question Q2.
+	_ = tasks.Transition(tk.ID, agent.StatusRunning, func(x *agent.Task) { x.Question = "" })
+	_ = tasks.Transition(tk.ID, agent.StatusPaused, func(x *agent.Task) {
+		x.PauseKind = agent.PauseQuestion
+		x.Question = "Should I drop the database?"
+	})
+
+	w2 := doDecisionReq(t, router, http.MethodGet, "/api/v1/sessions/s1/decisions", nil)
+	var list2 []Decision
+	if err := json.Unmarshal(w2.Body.Bytes(), &list2); err != nil || len(list2) != 1 {
+		t.Fatalf("list2: err=%v list=%+v", err, list2)
+	}
+	q2ID := list2[0].ID
+	if q1ID == q2ID {
+		t.Fatalf("Q1 and Q2 must have distinct pause decision IDs, both were %q", q1ID)
+	}
+
+	// Answering Q1's stale card must be refused with OR-DEC-003 (409) and leave Q2 paused.
+	wStale := doDecisionReq(t, router, http.MethodPost, "/api/v1/decisions/"+q1ID, map[string]any{
+		"session_id": "s1",
+		"choice":     "reply",
+		"reason":     "yes",
+	})
+	if wStale.Code != http.StatusConflict {
+		t.Fatalf("stale Q1 answer got %d, want 409: %s", wStale.Code, wStale.Body.String())
+	}
+	var prob struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(wStale.Body.Bytes(), &prob)
+	if prob.Code != "OR-DEC-003" {
+		t.Fatalf("stale Q1 answer code = %q, want OR-DEC-003", prob.Code)
+	}
+	got, _ := tasks.Get(tk.ID)
+	if got.Status != agent.StatusPaused || got.Question != "Should I drop the database?" {
+		t.Fatalf("Q2 task must remain paused untouched, got status=%s question=%q", got.Status, got.Question)
 	}
 }

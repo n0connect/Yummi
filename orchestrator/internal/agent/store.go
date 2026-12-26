@@ -281,9 +281,17 @@ func (s *Store) Transition(id string, to TaskStatus, mutate func(*Task)) error {
 	}
 	if to != StatusPaused {
 		t.PauseKind = ""
+		t.PauseID = ""
 		t.Checkpoint.PauseKind = ""
+		t.Checkpoint.PauseID = ""
 	} else {
+		// Every pause instance gets a fresh ID so a stale operator answer from
+		// an earlier question can never apply to a subsequent pause on the same task.
+		if t.PauseID == "" {
+			t.PauseID = uuid.NewString()
+		}
 		t.Checkpoint.PauseKind = t.PauseKind
+		t.Checkpoint.PauseID = t.PauseID
 	}
 	t.UpdatedAt = time.Now().Unix()
 	if err := s.persist(t); err != nil {
@@ -658,6 +666,10 @@ func (s *Store) loadFromDB() error {
 				slog.Warn("agent: checkpoint unmarshal failed", "task", t.ID, "error", err)
 			}
 			t.PauseKind = t.Checkpoint.PauseKind
+			t.PauseID = t.Checkpoint.PauseID
+		}
+		if t.Status == StatusPaused && t.PauseID == "" {
+			t.PauseID = uuid.NewString()
 		}
 		s.items[t.ID] = t
 	}

@@ -259,9 +259,10 @@ func projectTaskDecision(tk agent.Task) (Decision, bool) {
 		}, true
 	}
 	if tk.Status == agent.StatusPaused {
+		pauseID := tk.PauseID
 		if tk.PauseKind == agent.PauseStepBudget {
 			return Decision{
-				ID:        "budget_" + tk.ID,
+				ID:        "budget_" + tk.ID + "_" + pauseID,
 				Kind:      DecisionStepBudget,
 				SessionID: tk.SessionID,
 				TaskID:    tk.ID,
@@ -279,7 +280,7 @@ func projectTaskDecision(tk agent.Task) (Decision, bool) {
 		}
 		if tk.Question != "" || tk.LastError != "" {
 			return Decision{
-				ID:        "pause_" + tk.ID,
+				ID:        "pause_" + tk.ID + "_" + pauseID,
 				Kind:      DecisionQuestion,
 				SessionID: tk.SessionID,
 				TaskID:    tk.ID,
@@ -368,9 +369,9 @@ func (s *DecisionService) Resolve(ctx context.Context, req ResolveDecisionReques
 	case "execout":
 		return s.resolveExecutionDecision(req, DecisionOutputRelease, primary, s.ResolveExecutionThreat)
 	case "pause":
-		return s.resolvePausedTaskDecision(req, DecisionQuestion, primary)
+		return s.resolvePausedTaskDecision(req, DecisionQuestion, primary, secondary)
 	case "budget":
-		return s.resolvePausedTaskDecision(req, DecisionStepBudget, primary)
+		return s.resolvePausedTaskDecision(req, DecisionStepBudget, primary, secondary)
 	default:
 		return ResolveDecisionResult{}, apperr.New(apperr.DecisionIDInvalid, "unknown decision prefix")
 	}
@@ -382,12 +383,12 @@ func parseDecisionID(id string) (prefix, primary, secondary string, ok bool) {
 		return "", "", "", false
 	}
 	switch parts[0] {
-	case "taskcmd", "taskout":
+	case "taskcmd", "taskout", "pause", "budget":
 		if len(parts) != 3 || parts[2] == "" {
 			return "", "", "", false
 		}
 		return parts[0], parts[1], parts[2], true
-	case "prop", "egress", "execout", "pause", "budget":
+	case "prop", "egress", "execout":
 		if len(parts) != 2 {
 			return "", "", "", false
 		}
@@ -703,7 +704,7 @@ func (s *DecisionService) ResolveExecutionThreat(requestedSessionID, execID stri
 	return rec, nil
 }
 
-func (s *DecisionService) resolvePausedTaskDecision(req ResolveDecisionRequest, expectedKind DecisionKind, taskID string) (ResolveDecisionResult, error) {
+func (s *DecisionService) resolvePausedTaskDecision(req ResolveDecisionRequest, expectedKind DecisionKind, taskID, pauseID string) (ResolveDecisionResult, error) {
 	if s.runner == nil || s.tasks == nil {
 		return ResolveDecisionResult{}, apperr.New(apperr.AgentUnavailable, "agent runner not configured")
 	}
@@ -714,15 +715,15 @@ func (s *DecisionService) resolvePausedTaskDecision(req ResolveDecisionRequest, 
 	if err := checkSessionOwnership(req.SessionID, tk.SessionID); err != nil {
 		return ResolveDecisionResult{}, err
 	}
-	if tk.Status != agent.StatusPaused {
-		return ResolveDecisionResult{}, apperr.New(apperr.DecisionAlreadyResolved, "task %s is no longer paused", taskID)
+	if tk.Status != agent.StatusPaused || tk.PauseID != pauseID {
+		return ResolveDecisionResult{}, apperr.New(apperr.DecisionAlreadyResolved, "pause decision %s is no longer active", req.DecisionID)
 	}
 	actualKind := DecisionQuestion
 	if tk.PauseKind == agent.PauseStepBudget {
 		actualKind = DecisionStepBudget
 	}
 	if actualKind != expectedKind {
-		return ResolveDecisionResult{}, apperr.New(apperr.DecisionNotFound, "task %s pause kind mismatch", taskID)
+		return ResolveDecisionResult{}, apperr.New(apperr.DecisionAlreadyResolved, "task %s pause kind changed", taskID)
 	}
 
 	answer, stop, err := pausedChoiceAnswer(expectedKind, req.Choice, req.Reason)

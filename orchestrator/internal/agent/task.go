@@ -105,6 +105,7 @@ const (
 type Checkpoint struct {
 	ResumeAfterRestart bool   `json:"resume_after_restart,omitempty"`
 	PauseKind          string `json:"pause_kind,omitempty"`
+	PauseID            string `json:"pause_id,omitempty"`
 }
 
 // Task is the persistent state of one agentic task.
@@ -129,6 +130,7 @@ type Task struct {
 	FindingRecords []FindingRecord `json:"finding_records,omitempty"`
 	Question       string          `json:"question,omitempty"` // set when paused via ask_operator or budget pause
 	PauseKind      string          `json:"pause_kind,omitempty"`
+	PauseID        string          `json:"pause_id,omitempty"`
 	LastError      string          `json:"last_error,omitempty"`
 	TokensUsed     int             `json:"tokens_used,omitempty"`
 
