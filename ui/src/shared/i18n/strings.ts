@@ -382,6 +382,8 @@ const en = {
   'decision.previewLabel': 'Output preview',
   'decision.resolveFailed': 'Decision could not be sent:',
   'decision.rejectedNote': 'Decision denied.',
+  'decision.prev': 'Previous decision',
+  'decision.next': 'Next decision',
 
   // ── taskSummary ──────────────────────────────────────────────────────────
   'taskSummary.title': 'Task Summary',
@@ -996,6 +998,8 @@ const tr = {
   'decision.previewLabel': 'Çıktı önizlemesi',
   'decision.resolveFailed': 'Karar gönderilemedi:',
   'decision.rejectedNote': 'Karar reddedildi.',
+  'decision.prev': 'Önceki karar',
+  'decision.next': 'Sonraki karar',
 
   // ── taskSummary ──────────────────────────────────────────────────────────
   'taskSummary.title': 'Görev Özeti',

@@ -326,4 +326,32 @@ describe('DecisionCard and useDecisions (unified model)', () => {
     expect(resolvedBodies[0].path).toBe('/api/v1/decisions/prop_first')
     view.unmount()
   })
+
+  it('D3 navigates between pending cards with prev/next buttons and accurate 2 / 3 counter without deciding', async () => {
+    const view = renderDock()
+    await screen.findByText('$ rm -rf /srv/lab-data')
+    expect(screen.getByText('1 / 3')).toBeTruthy()
+
+    // Navigate forward to card 2 without resolving card 1.
+    fireEvent.click(screen.getByRole('button', { name: 'Sonraki karar' }))
+    expect(screen.getByText('10.0.0.5 için izin ver')).toBeTruthy()
+    expect(screen.getByText('2 / 3')).toBeTruthy()
+    expect(resolvedBodies).toHaveLength(0)
+
+    // Navigate forward to card 3.
+    fireEvent.click(screen.getByRole('button', { name: 'Sonraki karar' }))
+    expect(screen.getByText('+10')).toBeTruthy()
+    expect(screen.getByText('3 / 3')).toBeTruthy()
+
+    // Navigate back to card 2 and deny it (deny is not blocked by replacement approve guard).
+    fireEvent.click(screen.getByRole('button', { name: 'Önceki karar' }))
+    expect(screen.getByText('2 / 3')).toBeTruthy()
+    fireEvent.click(screen.getByText('Reddet'))
+
+    await waitFor(() => {
+      expect(resolvedBodies).toHaveLength(1)
+    })
+    expect(resolvedBodies[0].path).toBe('/api/v1/decisions/egress_2')
+    view.unmount()
+  })
 })

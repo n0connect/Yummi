@@ -9,7 +9,7 @@ type OperatorDockProps = {
 
 /** One decision card at a time above the input line, backed by useDecisions. */
 export function OperatorDock({ decisions }: OperatorDockProps): JSX.Element {
-  const { current, count, resolving, error, clearError, resolve, copy } = decisions
+  const { index, current, count, prev, next, resolving, error, clearError, resolve, copy } = decisions
   const lastShownID = useRef<string | null>(null)
   const replaced = current !== null && lastShownID.current !== null && lastShownID.current !== current.id
 
@@ -40,9 +40,12 @@ export function OperatorDock({ decisions }: OperatorDockProps): JSX.Element {
         <DecisionCard
           key={current.id}
           decision={current}
+          position={index + 1}
           total={count}
           busy={resolving}
           replaced={replaced}
+          onPrev={prev}
+          onNext={next}
           onResolve={(choice, reason) => resolve(current, choice, reason)}
           onCopy={() => copy(current)}
         />

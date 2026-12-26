@@ -34,9 +34,12 @@ function revealInvisible(text: string): string {
 
 type DecisionCardProps = {
   decision: Decision
+  position?: number
   total: number
   busy: boolean
   replaced?: boolean
+  onPrev?: () => void
+  onNext?: () => void
   onResolve: (choice: string, reason?: string) => void | Promise<void>
   onCopy: () => void
 }
@@ -44,10 +47,20 @@ type DecisionCardProps = {
 /**
  * Unified operator decision card covering all five server decision kinds
  * (command, output_release, egress, question, step_budget). Renders one
- * decision at a time with a "1 / N" counter, never truncates commands, and
+ * decision at a time with a "P / N" pager, never truncates commands, and
  * disables Enter shortcuts for high/critical risk decisions.
  */
-export function DecisionCard({ decision, total, busy, replaced = false, onResolve, onCopy }: DecisionCardProps): JSX.Element {
+export function DecisionCard({
+  decision,
+  position = 1,
+  total,
+  busy,
+  replaced = false,
+  onPrev,
+  onNext,
+  onResolve,
+  onCopy,
+}: DecisionCardProps): JSX.Element {
   const [text, setText] = useState('')
   const [showRejectReason, setShowRejectReason] = useState(false)
   const [arming, setArming] = useState(replaced)
@@ -116,9 +129,33 @@ export function DecisionCard({ decision, total, busy, replaced = false, onResolv
           <span className="decision-title">{headline}</span>
         </div>
         {total > 1 && (
-          <span className="decision-counter" aria-label={`1 / ${total}`}>
-            1 / {total}
-          </span>
+          <div className="decision-pager">
+            {onPrev && (
+              <button
+                type="button"
+                className="decision-pager-btn"
+                aria-label={t('decision.prev')}
+                disabled={busy || position <= 1}
+                onClick={onPrev}
+              >
+                <span aria-hidden="true">‹</span>
+              </button>
+            )}
+            <span className="decision-counter" aria-label={`${position} / ${total}`}>
+              {position} / {total}
+            </span>
+            {onNext && (
+              <button
+                type="button"
+                className="decision-pager-btn"
+                aria-label={t('decision.next')}
+                disabled={busy || position >= total}
+                onClick={onNext}
+              >
+                <span aria-hidden="true">›</span>
+              </button>
+            )}
+          </div>
         )}
       </header>
 

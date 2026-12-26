@@ -22,6 +22,7 @@ type ResolveResponse = {
 }
 
 const decisionsKey = (sessionID: string) => ['decisions', sessionID] as const
+const EMPTY_DECISIONS: Decision[] = []
 
 type UseDecisionsInput = {
   sessionID: string
@@ -40,6 +41,7 @@ type UseDecisionsInput = {
 export function useDecisions({ sessionID, isCurrent, append, onResolved }: UseDecisionsInput) {
   const queryClient = useQueryClient()
   const [error, setError] = useState<string | null>(null)
+  const [selectedID, setSelectedID] = useState<string | null>(null)
 
   const query = useQuery<Decision[]>({
     queryKey: decisionsKey(sessionID),
@@ -112,13 +114,30 @@ export function useDecisions({ sessionID, isCurrent, append, onResolved }: UseDe
       })
   }, [append])
 
-  const items = query.data ?? []
-  const current = items[0] ?? null
+  const items = query.data ?? EMPTY_DECISIONS
+  const foundIdx = selectedID ? items.findIndex(item => item.id === selectedID) : -1
+  const index = foundIdx >= 0 ? foundIdx : 0
+  const current = items[index] ?? null
+
+  const prev = useCallback(() => {
+    if (index <= 0) return
+    const target = items[index - 1]
+    if (target) setSelectedID(target.id)
+  }, [index, items])
+
+  const next = useCallback(() => {
+    if (index >= items.length - 1) return
+    const target = items[index + 1]
+    if (target) setSelectedID(target.id)
+  }, [index, items])
 
   return {
     items,
+    index,
     current,
     count: items.length,
+    prev,
+    next,
     resolving: mutation.isPending,
     error,
     clearError: useCallback(() => setError(null), []),
