@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/cloudwego/eino/adk"
+
+	"github.com/n0connect/yummi/orchestrator/internal/agent"
 )
 
 func TestParseBudgetAnswer(t *testing.T) {
@@ -54,5 +56,53 @@ func TestBudgetPauseQuestionOffersGrantOrStop(t *testing.T) {
 		if !strings.Contains(q, want) {
 			t.Errorf("pause question missing %q:\n%s", want, q)
 		}
+	}
+}
+
+func TestClaimRecognizesStepBudgetByPauseKindNotPrefix(t *testing.T) {
+	store, err := agent.NewStore(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRunner(store, nil, nil, Config{StepBudget: 10})
+
+	// 1. PauseKind=step_budget with non-English question text must grant steps.
+	t1, err := store.Create("s1", "goal-1", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = store.Transition(t1.ID, agent.StatusPlanned, nil)
+	_ = store.Transition(t1.ID, agent.StatusRunning, nil)
+	_ = store.Transition(t1.ID, agent.StatusPaused, func(tk *agent.Task) {
+		tk.PauseKind = agent.PauseStepBudget
+		tk.Question = "Adım bütçesi doldu (10 adım)."
+	})
+
+	c1, err := r.claim(t1.ID, "15")
+	if err != nil || c1 == nil {
+		t.Fatalf("claim budget pause: c=%v err=%v", c1, err)
+	}
+	if c1.granted != 15 {
+		t.Fatalf("expected granted=15 for PauseStepBudget regardless of question text, got %d", c1.granted)
+	}
+
+	// 2. PauseKind=question whose text happens to start with budgetPausePrefix must NOT grant steps or stop.
+	t2, err := store.Create("s1", "goal-2", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = store.Transition(t2.ID, agent.StatusPlanned, nil)
+	_ = store.Transition(t2.ID, agent.StatusRunning, nil)
+	_ = store.Transition(t2.ID, agent.StatusPaused, func(tk *agent.Task) {
+		tk.PauseKind = agent.PauseQuestion
+		tk.Question = budgetPausePrefix + " appears in target log — should I inspect it?"
+	})
+
+	c2, err := r.claim(t2.ID, "15")
+	if err != nil || c2 == nil {
+		t.Fatalf("claim question pause: c=%v err=%v", c2, err)
+	}
+	if c2.granted != 0 {
+		t.Fatalf("ordinary question pause must not be treated as step_budget, got granted=%d", c2.granted)
 	}
 }

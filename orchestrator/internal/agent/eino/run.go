@@ -67,7 +67,7 @@ func (r *Runner) claim(taskID, answer string) (*claim, error) {
 	if !c.resumed && task.Status != agent.StatusPlanned {
 		return nil, apperr.New(apperr.TaskStateConflict, "task %s is %s; can only start planned or paused tasks", taskID, task.Status)
 	}
-	if c.resumed && strings.HasPrefix(task.Question, budgetPausePrefix) {
+	if c.resumed && task.PauseKind == agent.PauseStepBudget {
 		extra, stop := parseBudgetAnswer(answer)
 		if stop {
 			return nil, r.store.Transition(taskID, agent.StatusStopped, func(t *agent.Task) {
@@ -76,7 +76,10 @@ func (r *Runner) claim(taskID, answer string) (*claim, error) {
 		}
 		c.granted = extra
 	}
-	return c, r.store.Transition(taskID, agent.StatusRunning, func(t *agent.Task) { t.Question = "" })
+	return c, r.store.Transition(taskID, agent.StatusRunning, func(t *agent.Task) {
+		t.Question = ""
+		t.PauseKind = ""
+	})
 }
 
 // drive runs a claimed task. An error has failed the task when it returns.
@@ -239,7 +242,10 @@ func (x *run) loop(ctx context.Context, message string) error {
 		case errors.Is(err, agent.ErrApprovalTimeout):
 			return nil // the pipeline has paused the task
 		case isBudgetExhausted(err):
-			return x.store.Transition(x.taskID, agent.StatusPaused, func(t *agent.Task) { t.Question = budgetPauseQuestion(x.budget) })
+			return x.store.Transition(x.taskID, agent.StatusPaused, func(t *agent.Task) {
+				t.PauseKind = agent.PauseStepBudget
+				t.Question = budgetPauseQuestion(x.budget)
+			})
 		case err != nil:
 			if message = x.recovery(ctx, err); message == "" {
 				return coded(err)
@@ -332,7 +338,10 @@ func (x *run) pause(question string) error {
 	if notes := x.guidance(); len(notes) > 0 {
 		question += "\n\n[Operator guidance sent before this question was never seen by the agent — folding it in may help your answer]\n" + strings.Join(notes, "\n")
 	}
-	if err := x.store.Transition(x.taskID, agent.StatusPaused, func(t *agent.Task) { t.Question = question }); err != nil {
+	if err := x.store.Transition(x.taskID, agent.StatusPaused, func(t *agent.Task) {
+		t.PauseKind = agent.PauseQuestion
+		t.Question = question
+	}); err != nil {
 		return err
 	}
 	x.emit(agent.ActAsk, question, "")

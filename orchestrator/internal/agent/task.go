@@ -93,10 +93,18 @@ type PlanStep struct {
 	Command string `json:"command,omitempty"`
 }
 
+// PauseKind classifies why a task is in StatusPaused so callers never infer
+// step-budget pauses by matching English prose prefixes.
+const (
+	PauseQuestion   = "question"
+	PauseStepBudget = "step_budget"
+)
+
 // Checkpoint is what a task needs to go on after a restart. Older releases stored
 // more in it; those fields are ignored.
 type Checkpoint struct {
-	ResumeAfterRestart bool `json:"resume_after_restart,omitempty"`
+	ResumeAfterRestart bool   `json:"resume_after_restart,omitempty"`
+	PauseKind          string `json:"pause_kind,omitempty"`
 }
 
 // Task is the persistent state of one agentic task.
@@ -119,7 +127,8 @@ type Task struct {
 	// FindingRecords holds the server's verdict on each finding (see findings.go).
 	// Tasks of older releases may have fewer records than findings.
 	FindingRecords []FindingRecord `json:"finding_records,omitempty"`
-	Question       string          `json:"question,omitempty"` // set when paused via ask_operator
+	Question       string          `json:"question,omitempty"` // set when paused via ask_operator or budget pause
+	PauseKind      string          `json:"pause_kind,omitempty"`
 	LastError      string          `json:"last_error,omitempty"`
 	TokensUsed     int             `json:"tokens_used,omitempty"`
 

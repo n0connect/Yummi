@@ -279,6 +279,12 @@ func (s *Store) Transition(id string, to TaskStatus, mutate func(*Task)) error {
 	if to != StatusAwaitingApproval {
 		t.clearApproval()
 	}
+	if to != StatusPaused {
+		t.PauseKind = ""
+		t.Checkpoint.PauseKind = ""
+	} else {
+		t.Checkpoint.PauseKind = t.PauseKind
+	}
 	t.UpdatedAt = time.Now().Unix()
 	if err := s.persist(t); err != nil {
 		s.mu.Unlock()
@@ -651,6 +657,7 @@ func (s *Store) loadFromDB() error {
 			if err := json.Unmarshal([]byte(checkpoint.String), &t.Checkpoint); err != nil {
 				slog.Warn("agent: checkpoint unmarshal failed", "task", t.ID, "error", err)
 			}
+			t.PauseKind = t.Checkpoint.PauseKind
 		}
 		s.items[t.ID] = t
 	}
