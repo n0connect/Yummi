@@ -8,6 +8,8 @@ import (
 func TestSanitizedTextHoldsNoCredential(t *testing.T) {
 	for text, secrets := range map[string][]string{
 		"Authorization: Bearer Example-Token1":                                       {"Bearer", "Example-Token1"},
+		`password="Example\"Pass1 tail" done`:                                        {"Example", "Pass1", "tail"},
+		"secret='Example Pass1":                                                      {"Example", "Pass1"},
 		"Proxy-Authorization: Basic RXhhbXBsZQ==":                                    {"Basic", "RXhhbXBsZQ"},
 		"Cookie: sid=Example-Pass1; csrf=Example-Pass2":                              {"Example-Pass1", "Example-Pass2"},
 		"Set-Cookie: sid=Example-Pass1; Path=/; HttpOnly":                            {"Example-Pass1"},
