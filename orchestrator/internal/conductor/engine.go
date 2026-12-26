@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -355,14 +356,14 @@ func (e *Engine) chatWithHistoryTurn(ctx context.Context, sessionID, turnID, mes
 	e.history[sessionID] = msgs
 	e.histMu.Unlock()
 
-	resp, err := e.chatWithLLMHistory(ctx, sessionID, turnID, msgs)
+	resp, err := e.chatWithLLMHistory(ctx, sessionID, turnID, msgs, enforceOperatorBoundary)
 	if err != nil {
 		slog.Warn("ollama history chat failed", "error", err, "session", sessionID)
 		return e.Chat(ctx, text), nil
 	}
 
 	e.histMu.Lock()
-	e.history[sessionID] = append(e.history[sessionID], llm.Message{Role: "assistant", Content: resp.Message})
+	e.history[sessionID] = append(e.history[sessionID], llm.Message{Role: "assistant", Content: assistantHistory(resp)})
 	e.histMu.Unlock()
 
 	return resp, nil
@@ -384,12 +385,63 @@ func (e *Engine) SeedHistory(sessionID string, msgs []llm.Message) {
 	if len(e.history[sessionID]) > 0 {
 		return // live history already present — don't double-seed
 	}
-	e.history[sessionID] = capHistory(append([]llm.Message(nil), msgs...))
+	seeded := slices.Clone(msgs)
+	for i, msg := range seeded {
+		if _, structured := parseStructuredResponse(msg.Content); msg.Role == "assistant" && !structured {
+			seeded[i].Content = assistantHistory(ChatResponse{Message: msg.Content})
+		}
+	}
+	e.history[sessionID] = capHistory(seeded)
 }
 
 // ── LLM helpers ──────────────────────────────────────────────────────────────
 
-func (e *Engine) chatWithLLMHistory(ctx context.Context, sessionID, turnID string, history []llm.Message) (ChatResponse, error) {
+// assistantHistory renders an answer for the history in the JSON shape that the
+// system prompt asks for. With plain prose there, smaller models leave the JSON
+// contract on the next turn and imitate the [COMMAND DONE] feedback instead.
+func assistantHistory(resp ChatResponse) string {
+	if resp.Intent == "" || resp.Intent == "llm_response" {
+		resp.Intent = "explain"
+	}
+	resp.Warnings, resp.References, resp.TaskID = nil, nil, ""
+	encoded, err := json.Marshal(resp)
+	if err != nil {
+		return resp.Message
+	}
+	return string(encoded)
+}
+
+// feedbackTags open the report of a command that really ran. Only the operator UI
+// writes them (feedbackPrompt.ts), so in an answer they are invented.
+var feedbackTags = []string{"[COMMAND DONE]", "[COMMAND FAILED]", "[KOMUT TAMAMLANDI]", "[KOMUT BAŞARISIZ]"}
+
+func inventsCommandResult(message string) bool {
+	upper := strings.ToUpper(message)
+	return slices.ContainsFunc(feedbackTags, func(tag string) bool { return strings.Contains(upper, tag) })
+}
+
+const (
+	jsonReminder = "IMPORTANT: Your previous response was not valid JSON. Never simulate [COMMAND DONE] in plain text. " +
+		"If a command should be run, return intent \"suggest_command\" with the command in \"proposals\". Reply ONLY with the JSON object."
+	commandReminder = "IMPORTANT: Do NOT write [COMMAND DONE] or simulate command output. Emit valid JSON with intent \"suggest_command\" " +
+		"and put the command to run in the \"proposals\" array (or use \"start_task\" for multi-step work). Reply ONLY with the JSON object."
+)
+
+// readAnswer parses what the model wrote. reminder is what to tell it when the
+// answer cannot be used as it is, and empty otherwise. After a feedback turn an
+// answer may quote the tags, so only operator turns are checked for them.
+func readAnswer(raw string, operatorTurn bool) (resp ChatResponse, reminder string) {
+	resp, ok := parseStructuredResponse(raw)
+	switch {
+	case !ok:
+		return ChatResponse{Intent: "llm_response", Message: raw, Confidence: 0.75}, jsonReminder
+	case operatorTurn && len(resp.Proposals) == 0 && inventsCommandResult(resp.Message):
+		return resp, commandReminder
+	}
+	return resp, ""
+}
+
+func (e *Engine) chatWithLLMHistory(ctx context.Context, sessionID, turnID string, history []llm.Message, operatorTurn bool) (ChatResponse, error) {
 	system := e.buildSystemPrompt()
 	var buf strings.Builder
 	sent := 0
@@ -405,16 +457,38 @@ func (e *Engine) chatWithLLMHistory(ctx context.Context, sessionID, turnID strin
 		return ChatResponse{}, err
 	}
 
-	if resp, ok := parseStructuredResponse(raw); ok {
-		return e.validator.ValidateChatResponse(resp), nil
+	resp, reminder := readAnswer(raw, operatorTurn)
+	if reminder != "" {
+		resp = e.askAgain(ctx, system, history, raw, reminder, resp, operatorTurn)
 	}
+	if resp.Intent == "llm_response" {
+		resp.References = []string{"llm:" + e.llmClient.Model()}
+	}
+	return e.validator.ValidateChatResponse(resp), nil
+}
 
-	return e.validator.ValidateChatResponse(ChatResponse{
-		Intent:     "llm_response",
-		Message:    raw,
-		Confidence: 0.75,
-		References: []string{"llm:" + e.llmClient.Model()},
-	}), nil
+// askAgain gives the model one more try. When that fails too, the first answer
+// stands, unless it reports a command that never ran.
+func (e *Engine) askAgain(ctx context.Context, system string, history []llm.Message, raw, reminder string, first ChatResponse, operatorTurn bool) ChatResponse {
+	retry := append(slices.Clone(history),
+		llm.Message{Role: "assistant", Content: raw}, llm.Message{Role: "user", Content: reminder})
+	second, err := e.llmClient.ChatHistoryStream(ctx, system, retry, nil)
+	if err != nil {
+		slog.Warn("conductor: second try for a usable answer failed", "error", err)
+	} else if resp, again := readAnswer(second, operatorTurn); again == "" {
+		return resp
+	}
+	if operatorTurn && inventsCommandResult(first.Message) {
+		return noCommandRan(history[len(history)-1].Content)
+	}
+	return first
+}
+
+// noCommandRan replaces an answer that invented a command result.
+func noCommandRan(question string) ChatResponse {
+	return ChatResponse{Intent: "explain", Confidence: 1, Message: localize(question,
+		"Hiçbir komut çalışmadı: model, komut önermek yerine uydurma bir sonuç yazdı. İsteğini yeniden gönder ya da başka bir model seç.",
+		"No command ran: the model wrote an invented result instead of proposing a command. Send the request again or choose another model.")}
 }
 
 // chatWithLLM sends the message to Ollama, retries on parse failure, and
@@ -659,6 +733,7 @@ CRITICAL RULES:
 6. Do NOT ask for scope/IP when the request clearly refers to the local sandbox container (e.g. "list users", "check disk", "show processes").
 7. If the operator's request asks for more than one distinct action (numbered, or joined with "and"/"ve"/commas), task_goal MUST preserve every one of them as its own numbered item — never collapse a multi-part request into one vague sentence. The agent that receives task_goal only sees this field, never the operator's original words, so anything you drop here is gone for good and the agent will silently skip whatever part you summarized away.
 8. Multi-Step & Domain Goals: When the operator asks to investigate, audit, or attack a domain (Active Directory, Kerberos, Cloud IAM, Web/API, Reverse Engineering, Lateral Movement), use "start_task". Include key domain terms in task_goal so the autonomous agent's matching playbooks and specialist subagents trigger effectively.
+9. NEVER write [COMMAND DONE], [COMMAND FAILED], or simulated command results in "message" — those tags are produced only by the system after a command actually runs. Whenever a command needs to be executed to answer the operator, emit intent "suggest_command" with the command in "proposals" (or "start_task" for multi-step work).
 `, identity, disposition, scopeSection, languageRule)
 
 	if methodology != "" {

@@ -686,3 +686,35 @@ func TestSystemPromptPreservesMultiPartTaskGoal(t *testing.T) {
 		t.Fatalf("system prompt does not instruct the model to preserve multi-part structure in task_goal:\n%s", prompt)
 	}
 }
+
+func TestAssistantHistoryKeepsTheAnswerInJSON(t *testing.T) {
+	stored := assistantHistory(ChatResponse{Intent: "suggest_command", Message: "counting", Proposals: []Proposal{{Command: "wc -l /etc/passwd"}}})
+	resp, ok := parseStructuredResponse(stored)
+	if !ok || resp.Intent != "suggest_command" || len(resp.Proposals) != 1 || resp.Proposals[0].Command != "wc -l /etc/passwd" {
+		t.Fatalf("history lost the proposal: %s", stored)
+	}
+	resp, ok = parseStructuredResponse(assistantHistory(ChatResponse{Intent: "llm_response", Message: "plain prose"}))
+	if !ok || resp.Intent != "explain" || resp.Message != "plain prose" {
+		t.Fatalf("prose was stored as %+v", resp)
+	}
+}
+
+func TestReadAnswerAsksAgainForWhatCannotBeUsed(t *testing.T) {
+	const invented = `{"intent":"explain","message":"[COMMAND DONE] wc -l /etc/passwd","confidence":0.8}`
+	for _, tc := range []struct {
+		name, raw    string
+		operatorTurn bool
+		reminder     string
+	}{
+		{"prose", "[COMMAND DONE] wc -l /etc/passwd", true, jsonReminder},
+		{"invented result", invented, true, commandReminder},
+		{"invented result in Turkish", `{"intent":"explain","message":"[KOMUT TAMAMLANDI] wc"}`, true, commandReminder},
+		{"quoted after feedback", invented, false, ""},
+		{"proposal", `{"intent":"suggest_command","message":"ok","proposals":[{"command":"id"}]}`, true, ""},
+		{"explanation", `{"intent":"explain","message":"a port is open"}`, true, ""},
+	} {
+		if _, got := readAnswer(tc.raw, tc.operatorTurn); got != tc.reminder {
+			t.Errorf("%s: reminder %q, want %q", tc.name, got, tc.reminder)
+		}
+	}
+}
