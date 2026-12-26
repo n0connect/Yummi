@@ -14,8 +14,8 @@ const LABELS: Record<TurnStatus['kind'], StringKey> = {
 export function TurnStatusLine({ status }: { status: TurnStatus }): JSX.Element {
   const tokens = status.tokens >= 1000 ? `${(status.tokens / 1000).toFixed(1)}k` : status.tokens
   return (
-    <div className={`chat-turn-status chat-turn-status-${status.kind}`}>
+    <span className={`chat-turn-status chat-turn-status-${status.kind}`}>
       {t(LABELS[status.kind])}{' · ~'}{tokens} {t('assistant.turnStatusTokensSuffix')}
-    </div>
+    </span>
   )
 }

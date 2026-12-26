@@ -157,7 +157,6 @@ function SubTaskTree({ tasks }: { tasks: AgentTask[] }): JSX.Element | null {
 type Props = {
   liveTask: AgentTask
   onClose: () => void
-  onStop?: () => void
   activities?: ActivityEvent[]
   subTasks?: AgentTask[]
   onToggleAutoApprove?: (enable: boolean) => void | Promise<void>
@@ -172,7 +171,6 @@ type Props = {
 export function TaskTracker({
   liveTask: task,
   onClose,
-  onStop,
   activities = [],
   subTasks = [],
   onToggleAutoApprove,
@@ -199,10 +197,13 @@ export function TaskTracker({
     <div className={`tt-card tt-status-${task.status}`}>
       <header className="tt-header">
         <div className="tt-header-main">
-          <span className={`tt-pill tt-pill-${task.status}`} role="status" aria-live="polite">
-            {!terminal && <span className="tt-pulse" aria-hidden="true">●</span>}
-            {STATUS_LABEL[task.status] ?? task.status}
-          </span>
+          {/* In the thread, "running" is said once, at the input line beside Stop. */}
+          {!(compact && task.status === 'running') && (
+            <span className={`tt-pill tt-pill-${task.status}`} role="status" aria-live="polite">
+              {!terminal && <span className="tt-pulse" aria-hidden="true">●</span>}
+              {STATUS_LABEL[task.status] ?? task.status}
+            </span>
+          )}
           <span className="tt-goal">
             {sanitizeOperatorText(task.goal, t('taskTracker.defaultGoal'))}
           </span>
@@ -243,14 +244,6 @@ export function TaskTracker({
           <LiveActivityFeed activities={activities} />
           <SubTaskTree tasks={subTasks} />
         </>
-      )}
-
-      {onStop && !terminal && (task.status === 'running' || task.status === 'planning') && (
-        <div className="tt-actions tt-actions-end">
-          <Button onClick={onStop}>
-            {t('taskTracker.stop')}
-          </Button>
-        </div>
       )}
 
       {terminal && (

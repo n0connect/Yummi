@@ -23,7 +23,6 @@ export function TaskCardMessage({
   task,
   activities,
   onClose,
-  onStop,
   subTasks,
   onToggleAutoApprove,
   compact = false
@@ -31,7 +30,6 @@ export function TaskCardMessage({
   task: AgentTask
   activities?: ActivityEvent[]
   onClose: () => void
-  onStop: () => void
   subTasks?: AgentTask[]
   onToggleAutoApprove?: (enable: boolean) => void
   compact?: boolean
@@ -41,7 +39,6 @@ export function TaskCardMessage({
       <TaskTracker
         liveTask={task}
         onClose={onClose}
-        onStop={onStop}
         subTasks={subTasks}
         onToggleAutoApprove={onToggleAutoApprove}
         activities={activities}

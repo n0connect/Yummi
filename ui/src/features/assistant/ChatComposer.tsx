@@ -1,9 +1,8 @@
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react'
-import { Globe, Paperclip } from 'lucide-react'
+import { Paperclip } from 'lucide-react'
 import { t, type StringKey } from '../../shared/i18n/strings'
 import { AttachmentRow } from './AttachmentRow'
 import { withAttachments, type Attachments } from './attachments'
-import type { WebSearch } from './useAgentSettings'
 import { Button } from '../../shared/components/Button'
 
 const MIN_HEIGHT = 48
@@ -16,16 +15,19 @@ type ChatComposerProps = {
   placeholder: StringKey
   isLoading: boolean
   taskRunning: boolean
+  taskPaused: boolean
+  /** A decision waits for the operator; that is said instead of "running". */
+  actionNeeded: boolean
   attachments: Attachments
-  webSearch: WebSearch
   onSend: (message: string) => void
   onStopTask: () => void
+  onStopReply: () => void
 }
 
 /** The chat input line. Operator decisions are handled exclusively in DecisionCard. */
 export function ChatComposer({
-  input, onInput, inputRef, placeholder, isLoading, taskRunning,
-  attachments, webSearch, onSend, onStopTask
+  input, onInput, inputRef, placeholder, isLoading, taskRunning, taskPaused, actionNeeded,
+  attachments, onSend, onStopTask, onStopReply
 }: ChatComposerProps): JSX.Element {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -73,19 +75,6 @@ export function ChatComposer({
         >
           <Paperclip size={18} strokeWidth={2} aria-hidden="true" />
         </button>
-        <button
-          type="button"
-          className={`btn-web-search ${webSearch.enabled ? 'active' : ''}`}
-          disabled={webSearch.updating || isLoading}
-          aria-busy={webSearch.updating}
-          onClick={() => void webSearch.toggle()}
-          title={webSearch.enabled ? t('assistant.webSearchActive') : t('assistant.webSearchInactive')}
-          aria-label={webSearch.enabled ? t('assistant.webSearchActive') : t('assistant.webSearchInactive')}
-          aria-pressed={webSearch.enabled}
-        >
-          <Globe size={17} strokeWidth={2} aria-hidden="true" />
-          {webSearch.enabled && <span className="btn-web-search-badge">{t('assistant.webSearchBadge')}</span>}
-        </button>
         <input
           ref={fileInputRef}
           type="file"
@@ -108,17 +97,31 @@ export function ChatComposer({
           aria-label={t('assistant.chatInputAriaLabel')}
           disabled={isLoading}
         />
-        {taskRunning ? (
-          <Button kind="danger"
-            onClick={() => onStopTask()}
-            title={t('assistant.stopTaskTitle')}
-          >
-            {t('taskTracker.stop')}
-          </Button>
+        {taskRunning || isLoading ? (
+          <>
+            {/* The one place that says work is going on, next to the way to stop it. */}
+            {!actionNeeded && (
+              <span className="running-indicator" role="status" aria-live="polite">
+                {taskPaused
+                  ? <span aria-hidden="true">⏸</span>
+                  : <span className="loading-dot pulse" aria-hidden="true">●</span>}
+                {t(taskPaused ? 'taskTracker.status.paused'
+                  : taskRunning ? 'assistant.taskRunningIndicator' : 'assistant.replyPreparingIndicator')}
+              </span>
+            )}
+            <Button
+              kind="danger"
+              onClick={taskRunning ? onStopTask : onStopReply}
+              title={t(taskRunning ? 'assistant.stopTaskTitle' : 'assistant.stopResponseButton')}
+            >
+              {t(taskRunning ? 'taskTracker.stop' : 'assistant.stopResponseButton')}
+            </Button>
+          </>
         ) : (
-          <Button kind="primary"
+          <Button
+            kind="primary"
             onClick={() => submit()}
-            disabled={isLoading || (!text && attachments.files.length === 0)}
+            disabled={!text && attachments.files.length === 0}
           >
             {t('assistant.send')}
           </Button>

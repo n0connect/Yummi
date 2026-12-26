@@ -6,7 +6,7 @@ import { useFileDrop } from '../../shared/lib/useFileDrop'
 import { logger } from '../../shared/logging/logger'
 import { useChatStream } from '../chat/useChatStream'
 import { useDecisions } from '../decisions/useDecisions'
-import { AssistantHeader } from './AssistantHeader'
+import { Button } from '../../shared/components/Button'
 import { useAttachments } from './attachments'
 import { ChatComposer } from './ChatComposer'
 import { ContextBar } from './ContextBar'
@@ -26,6 +26,7 @@ import { useExecutionEvents } from './useExecutionEvents'
 import { useSessionHistory } from './useSessionHistory'
 import { useTasks } from './useTasks'
 import { useThread } from './useThread'
+import { WebSearchToggle } from './WebSearchToggle'
 
 type AssistantPanelProps = {
   // Owned by ChatPage so the session rail can switch it. "default" is the ad-hoc
@@ -175,17 +176,12 @@ export function AssistantPanel({
               : 'assistant.inputPlaceholderDefault'
 
   return (
-    <section className={`panel panel-left ${drop.isDraggingOver ? 'dragging-file' : ''}`} {...drop.handlers}>
+    <section
+      className={`panel panel-left ${drop.isDraggingOver ? 'dragging-file' : ''}`}
+      aria-label={t('statusBar.nav.agent')}
+      {...drop.handlers}
+    >
       <MiniSandboxPreview />
-      <AssistantHeader
-        actionCount={actionCount}
-        taskRunning={taskRunning}
-        taskPaused={taskPaused}
-        isLoading={isLoading}
-        onStopReply={turn.stop}
-        onNewChat={newChat}
-      />
-
       <div className="chat-area">
         {drop.isDraggingOver && (
           <DropOverlay
@@ -214,19 +210,29 @@ export function AssistantPanel({
           placeholder={placeholder}
           isLoading={isLoading}
           taskRunning={taskRunning}
+          taskPaused={taskPaused}
+          actionNeeded={actionCount > 0}
           attachments={attachments}
-          webSearch={webSearch}
           onSend={message => void send(message)}
           onStopTask={() => { tasks.stopActive().catch(logger.tolerate('stop task')) }}
+          onStopReply={turn.stop}
         />
-        {turn.status && !isLoading && <TurnStatusLine status={turn.status} />}
         <ContextBar
           charCount={charCount}
           contextWindow={contextWindow}
           messageCount={thread.messages.length}
           approvalMode={approval.mode}
           onApprovalModeChange={mode => void approval.change(mode)}
-        />
+          webSearch={<WebSearchToggle webSearch={webSearch} disabled={isLoading} />}
+        >
+          {turn.status && !isLoading && <TurnStatusLine status={turn.status} />}
+          {actionCount > 0 && (
+            <span className="running-indicator operator-required" role="status">
+              {t('assistant.operatorActions')} ({actionCount})
+            </span>
+          )}
+          <Button kind="plain" onClick={newChat}>{t('assistant.newChatButton')}</Button>
+        </ContextBar>
       </div>
     </section>
   )

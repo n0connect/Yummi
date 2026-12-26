@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import { t } from '../../shared/i18n/strings'
 
 // Mirrors orchestrator/internal/agent.ApprovalMode — exactly two modes.
@@ -29,10 +29,15 @@ type Props = {
   messageCount: number
   approvalMode: ApprovalMode
   onApprovalModeChange: (mode: ApprovalMode) => void
+  /** The web search switch, between permission mode and context. */
+  webSearch?: ReactNode
+  /** What else belongs on the line, after the context. */
+  children?: ReactNode
 }
 
 export function ContextBar({
   charCount, contextWindow, messageCount, approvalMode, onApprovalModeChange,
+  webSearch, children,
 }: Props): JSX.Element {
   const modeSelectId = useId()
 
@@ -70,11 +75,7 @@ export function ContextBar({
             ))}
           </select>
         </span>
-        <span className="ctx-dot">·</span>
-        <span className="ctx-chip">
-          <span className="ctx-label">{t('contextBar.messageLabel')}</span>
-          <span className="ctx-value ctx-mono">{messageCount}</span>
-        </span>
+        {webSearch}
       </div>
 
       <div className="ctx-bar-right">
@@ -102,6 +103,12 @@ export function ContextBar({
             />
           </div>
         )}
+        <span className="ctx-dot">·</span>
+        <span className="ctx-chip">
+          <span className="ctx-label">{t('contextBar.messageLabel')}</span>
+          <span className="ctx-value ctx-mono">{messageCount}</span>
+        </span>
+        {children}
       </div>
     </div>
   )

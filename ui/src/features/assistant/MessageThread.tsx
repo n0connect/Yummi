@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type UIEvent } from 'react'
 import { t } from '../../shared/i18n/strings'
-import { logger } from '../../shared/logging/logger'
 import {
   EmptyWorkspace, ExecutionMessage, StreamingMessage, TaskCardMessage, TaskSummaryMessage, TextMessage
 } from './MessageRenderers'
@@ -89,16 +88,12 @@ function ThreadMessage({ msg, thread, tasks, onCancelExecution }: ThreadMessageP
   if (msg.role === 'task' && taskID) {
     const task = tasks.snapshots[taskID] || msg.task
     if (!task) return null
-    // The task hook has already told the operator in the thread; the card itself
-    // has no place for an error.
-    const settled = (request: Promise<void>) => request.catch(logger.tolerate('task card command'))
     return (
       <TaskCardMessage
         task={task}
         compact
         activities={tasks.activities[taskID]}
         onClose={() => tasks.dismiss(taskID)}
-        onStop={() => settled(tasks.stopActive())}
         subTasks={Object.values(tasks.snapshots).filter(child => child.parent_task_id === taskID)}
         onToggleAutoApprove={enable => tasks.autoApprove(taskID, enable)}
       />

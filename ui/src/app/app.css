@@ -367,16 +367,11 @@ body::before {
 }
 .loading-dot { color: var(--accent); font-size: 8px; }
 
-/* Last-turn status footer — deliberately small/quiet (per its own design
-   intent: easy to ignore when everything is fine, but ALWAYS there once a
-   turn ends, so silence never has to be interpreted as either success or
-   failure — see AssistantPanel's turnStatus state). */
+/* How the last turn ended: small, on the foot line, always there once a turn is over. */
 .chat-turn-status {
-  padding: 2px var(--space-lg) 0;
   font-size: 10px;
   font-family: var(--font-mono);
   color: var(--text-muted);
-  letter-spacing: 0.02em;
 }
 .chat-turn-status-error { color: var(--red); }
 .chat-turn-status-stopped { color: var(--orange); }
@@ -407,33 +402,13 @@ body::before {
   flex-direction: column;
 }
 
-/* Continuous, slim header spanning the entire chat area */
-.chat-column .panel-header {
-  height: 52px;
-  background: transparent;
-  border-bottom: 1px solid var(--border-subtle);
-  padding: 0 var(--space-xl);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-shrink: 0;
-  box-sizing: border-box;
-  transition: padding-left var(--transition-fast);
-}
-
-.chat-page.rail-closed .chat-column .panel-header {
-  padding-left: 148px;
-}
-.chat-page.rail-open .chat-column .panel-header {
-  padding-left: var(--space-xl);
-}
 
 /* Roomy, centered message stream */
 .chat-column .chat-messages {
   width: 100%;
   max-width: 880px;
   margin: 0 auto;
-  padding: var(--space-2xl) var(--space-md) var(--space-lg);
+  padding: 52px var(--space-md) var(--space-lg); /* clear of the rail toggle */
   gap: var(--space-lg);
   box-sizing: border-box;
 }
@@ -446,7 +421,7 @@ body::before {
   max-width: 880px;
   margin: 0 auto;
   border-top: none;
-  padding: var(--space-xs) var(--space-md) var(--space-xl);
+  padding: var(--space-xs) var(--space-md);
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
@@ -518,18 +493,16 @@ body::before {
 }
 
 .btn-web-search {
-  height: 48px;
-  min-width: 44px;
-  flex-shrink: 0;
-  padding: 0 10px;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  background: var(--wash-soft);
+  gap: 5px;
+  padding: 1px 8px;
+  background: transparent;
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  color: var(--text-secondary);
+  border-radius: var(--radius-full);
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
   cursor: pointer;
   transition: all var(--transition-fast);
 }
@@ -673,8 +646,7 @@ body::before {
 }
 .chat-column .tt-card,
 .chat-column .history-error-banner,
-.chat-column .history-loading-banner,
-.chat-column .chat-turn-status {
+.chat-column .history-loading-banner {
   width: 100%;
   max-width: 880px;
   margin-left: auto;
@@ -1163,8 +1135,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
   .status-bar { padding: 0 var(--space-lg); gap: var(--space-md); }
   .left { gap: var(--space-sm); }
   .status-nav-link { padding: 6px 10px; }
-  .chat-page.rail-closed .chat-column .panel-header { padding-left: 140px; }
-  .chat-page.rail-open .chat-column .panel-header { padding-left: var(--space-lg); }
 }
 @media (max-width: 900px) {
   .grid { grid-template-columns: 1fr; grid-template-rows: minmax(320px, 1fr) 1fr; overflow-y: auto; }
@@ -1296,9 +1266,15 @@ button:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
 
 /* chat-column specific context bar tweaks */
 .chat-column .ctx-bar {
-  padding-left: var(--space-sm);
-  padding-right: var(--space-sm);
+  width: 100%;
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 2px var(--space-md) var(--space-md);
+  border-top: none;
+  background: none;
+  justify-content: flex-start;
 }
+.chat-column .panel-left { position: relative; }
 
 /* ═══════════════════════════════════════════════════════════════════════════
    TRACE PAGE — agent observability
@@ -1367,3 +1343,5 @@ button:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
 .trace-trajectory-list { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; }
 .trace-trajectory-list code { font-family: var(--font-mono, monospace); font-size: 11px; color: var(--text-secondary); }
 .trace-trajectory-tag { font-family: var(--font-mono, monospace); font-size: 10px; color: var(--accent); margin-left: 6px; }
+
+.chat-input-row .running-indicator { align-self: center; white-space: nowrap; }

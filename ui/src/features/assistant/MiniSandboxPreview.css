@@ -1,10 +1,9 @@
-/* Ambient "we're in the same box" presence — anchored to the viewport so
-   it floats consistently regardless of chat scroll position, deliberately
-   small and easy to ignore when collapsed (its whole point). */
+/* Ambient "we're in the same box" presence: pinned to the top corner of the
+   chat, clear of the input line, small and easy to ignore when collapsed. */
 .mini-sandbox {
-  position: fixed;
+  position: absolute;
   right: var(--space-lg);
-  bottom: 84px; /* clears the composer + context bar beneath it */
+  top: 9px;
   z-index: 20;
   display: flex;
   flex-direction: column;

@@ -465,15 +465,6 @@
   line-height: 1.4;
 }
 /* ─── Actions ─────────────────────────────────────────────────────────────── */
-.tt-actions {
-  display: flex;
-  gap: var(--space-sm);
-  padding: 0 var(--space-lg) var(--space-md);
-  flex-wrap: wrap;
-}
-.tt-actions-end {
-  justify-content: flex-end;
-}
 
 .tt-auto-approve-badge {
   display: flex;
