@@ -4,7 +4,6 @@ import { t, type StringKey } from '../../shared/i18n/strings'
 import { AttachmentRow } from './AttachmentRow'
 import { withAttachments, type Attachments } from './attachments'
 import type { WebSearch } from './useAgentSettings'
-import type { Proposals } from './useProposals'
 
 const MIN_HEIGHT = 48
 const MAX_HEIGHT = 180
@@ -17,19 +16,15 @@ type ChatComposerProps = {
   isLoading: boolean
   taskRunning: boolean
   attachments: Attachments
-  proposals: Proposals
   webSearch: WebSearch
   onSend: (message: string) => void
   onStopTask: () => void
 }
 
-/**
- * The input line. While commands are proposed and nothing is typed, its keys work
- * on the proposal list instead: arrows select, Enter runs, Escape clears.
- */
+/** The chat input line. Operator decisions are handled exclusively in DecisionCard. */
 export function ChatComposer({
   input, onInput, inputRef, placeholder, isLoading, taskRunning,
-  attachments, proposals, webSearch, onSend, onStopTask
+  attachments, webSearch, onSend, onStopTask
 }: ChatComposerProps): JSX.Element {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -44,14 +39,9 @@ export function ChatComposer({
   }, [input, inputRef])
 
   const text = input.trim()
-  const choosing = proposals.items.length > 0 && !text
 
   const submit = () => {
     if (isLoading) return
-    if (choosing && attachments.files.length === 0) {
-      void proposals.approve(proposals.items[proposals.selected])
-      return
-    }
     if (!text && attachments.files.length === 0) return
     const message = withAttachments(text, attachments.files)
     attachments.clear()
@@ -59,23 +49,12 @@ export function ChatComposer({
     onSend(message)
   }
 
-  const proposalKeys: Record<string, () => void> = {
-    ArrowUp: () => proposals.move(-1),
-    ArrowDown: () => proposals.move(1),
-    Enter: () => void proposals.approve(proposals.items[proposals.selected])
-  }
-
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return
-    let action: (() => void) | undefined
-    if (e.key === 'Escape' && proposals.items.length > 0) action = proposals.reset
-    else if (choosing && e.key === 'c' && (e.metaKey || e.ctrlKey)) {
-      action = () => proposals.copy(proposals.items[proposals.selected])
-    } else if (choosing) action = proposalKeys[e.key]
-    else if (e.key === 'Enter' && !e.shiftKey) action = submit
-    if (!action) return
-    e.preventDefault()
-    action()
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      submit()
+    }
   }
 
   return (
@@ -126,12 +105,6 @@ export function ChatComposer({
           rows={1}
           placeholder={t(placeholder)}
           aria-label={t('assistant.chatInputAriaLabel')}
-          // While proposals are showing, this input drives selection over
-          // the listbox below via ArrowUp/ArrowDown/Enter (see
-          // onKeyDown) — aria-controls + aria-activedescendant surface
-          // that same relationship to assistive tech.
-          aria-controls={proposals.items.length > 0 ? 'assistant-proposals-listbox' : undefined}
-          aria-activedescendant={proposals.items.length > 0 ? `proposal-option-${proposals.selected}` : undefined}
           disabled={isLoading}
         />
         {taskRunning ? (
@@ -148,9 +121,9 @@ export function ChatComposer({
             type="button"
             className="btn-send"
             onClick={() => submit()}
-            disabled={isLoading || (!input.trim() && attachments.files.length === 0 && proposals.items.length === 0)}
+            disabled={isLoading || (!text && attachments.files.length === 0)}
           >
-            {proposals.items.length > 0 ? t('assistant.run') : t('assistant.send')}
+            {t('assistant.send')}
           </button>
         )}
       </div>

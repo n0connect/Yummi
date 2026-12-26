@@ -118,22 +118,12 @@ export function useTasks({ sessionID, isCurrent, append, showSummary }: UseTasks
     setActiveTask(null)
   }, [activeTask, sessionID, isCurrent, append, stop])
 
-  // Answers a task paused at the ask_operator node. An empty message is a plain
-  // resume. The new state arrives over the event stream, like any other step.
-  const resume = useCallback((taskID: string, message: string) =>
-    command(t('assistant.taskResumeFailed'), () => chatApi.resumeTask(taskID, message)), [command])
-
-  const decide = useCallback((taskID: string, proposalID: string, approved: boolean) =>
-    command(t('assistant.approvalSendFailed'), () =>
-      chatApi.decideTask(taskID, proposalID, approved, approved ? '' : t('assistant.operatorRejectedReason'))
-    ), [command])
-
   const autoApprove = useCallback((taskID: string, enable: boolean) =>
     command(t('assistant.autoApproveToggleFailed'), () => chatApi.autoApproveTask(taskID, enable)), [command])
 
   return {
     activeTask, snapshots, activities,
     reset, hydrate, resync, track, dismiss, onTask, onActivity,
-    stop, stopActive, resume, decide, autoApprove
+    stop, stopActive, autoApprove
   }
 }

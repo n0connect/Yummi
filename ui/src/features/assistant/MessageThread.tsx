@@ -95,15 +95,11 @@ function ThreadMessage({ msg, thread, tasks, onCancelExecution }: ThreadMessageP
     return (
       <TaskCardMessage
         task={task}
-        showOperatorControls={false}
         compact
         activities={tasks.activities[taskID]}
         onClose={() => tasks.dismiss(taskID)}
-        onApprove={(pid, approved) => tasks.decide(taskID, pid, approved)}
         onStop={() => settled(tasks.stopActive())}
-        onResume={message => settled(tasks.resume(taskID, message))}
         subTasks={Object.values(tasks.snapshots).filter(child => child.parent_task_id === taskID)}
-        onApproveSub={(subTaskID, pid, approved) => tasks.decide(subTaskID, pid, approved)}
         onToggleAutoApprove={enable => tasks.autoApprove(taskID, enable)}
       />
     )

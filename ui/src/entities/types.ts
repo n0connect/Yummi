@@ -165,6 +165,7 @@ export type AgentTask = {
   // only findings the model attached evidence/step_id to produce a record.
   finding_records?: FindingRecord[]
   question?: string
+  pause_kind?: 'question' | 'step_budget' | string
   last_error?: string
   pending_proposal_id?: string
   pending_command?: string
@@ -181,6 +182,41 @@ export type AgentTask = {
   auto_approve_non_critical?: boolean
   created_at?: number
   updated_at?: number
+}
+
+// ─── Unified Operator Decision (GET /sessions/{id}/decisions, POST /decisions/{id}) ──
+
+type DecisionKind =
+  | 'command'
+  | 'output_release'
+  | 'egress'
+  | 'question'
+  | 'step_budget'
+
+type DecisionChoice = {
+  id: string
+  style?: 'primary' | 'danger' | 'secondary' | 'ghost' | string
+}
+
+export type Decision = {
+  id: string
+  kind: DecisionKind
+  session_id: string
+  task_id?: string
+  sub_task?: boolean
+  subject: string
+  reason?: string
+  risk?: string
+  forced_reason?: string
+  target?: string
+  output_preview?: string
+  threat_rule?: string
+  preview_truncated?: boolean
+  mcp_tool?: string
+  mcp_args?: string
+  created_at: number
+  expires_at?: number
+  choices: DecisionChoice[]
 }
 
 export type AgentCapabilities = {

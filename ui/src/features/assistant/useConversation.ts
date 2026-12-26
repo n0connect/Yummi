@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react'
-import type { AgentTask, ChatProposal, ExecutionRecord } from '../../entities/types'
+import type { AgentTask, ExecutionRecord } from '../../entities/types'
 import { describeError } from '../../shared/errors/errors'
 import { t } from '../../shared/i18n/strings'
 import { logger } from '../../shared/logging/logger'
@@ -18,7 +18,7 @@ type UseConversationInput = {
   isCurrent: (sid: string) => boolean
   append: AppendMessage
   runTurn: ReturnType<typeof useChatTurn>['run']
-  showProposals: (proposals: ChatProposal[] | undefined) => void
+  onDecisionsChanged: () => void
   trackTask: (task: AgentTask) => void
   onSessionChange: (sessionID: string) => void
   onSessionsChanged: () => void
@@ -26,7 +26,7 @@ type UseConversationInput = {
 
 /** What is said to the conductor: the operator's messages and results of commands. */
 export function useConversation({
-  sessionID, isCurrent, append, runTurn, showProposals, trackTask, onSessionChange, onSessionsChanged
+  sessionID, isCurrent, append, runTurn, onDecisionsChanged, trackTask, onSessionChange, onSessionsChanged
 }: UseConversationInput) {
   // Marks a fresh session that takes its name from the first message.
   const needsTitle = useRef(false)
@@ -85,11 +85,11 @@ export function useConversation({
         const reply = response.data?.message ?? response.reply ?? t('assistant.noReplyReceived')
         append({ role: 'assistant', content: reply })
         if (response.data?.task_id) await showTask(sid, response.data.task_id)
-        else showProposals(response.data?.proposals)
+        else if (response.data?.proposals?.length) onDecisionsChanged()
         return reply.length
       }
     })
-  }, [sessionID, append, nameSession, runTurn, onSessionChange, showTask, showProposals])
+  }, [sessionID, append, nameSession, runTurn, onSessionChange, showTask, onDecisionsChanged])
 
   /**
    * Feeds the result of an approved command back to the conductor, success or
@@ -110,11 +110,11 @@ export function useConversation({
       onReply: response => {
         const reply = response.data?.message ?? response.reply ?? ''
         if (reply) append({ role: 'assistant', content: reply })
-        showProposals(response.data?.proposals)
+        if (response.data?.proposals?.length) onDecisionsChanged()
         return reply.length
       }
     })
-  }, [append, runTurn, showProposals])
+  }, [append, runTurn, onDecisionsChanged])
 
   return { reset, startSession, send, analyze }
 }

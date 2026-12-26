@@ -29,8 +29,6 @@ export type ChatTurn = {
 
 export const chatApi = {
   send: (turn: ChatTurn, signal: AbortSignal) => sendJSON<ChatResponse>('POST', '/api/v1/chat', turn, signal),
-  approveProposal: (sessionID: string, proposalID: string) =>
-    sendJSON('POST', '/api/v1/chat/approve', { session_id: sessionID, proposal_id: proposalID }),
 
   createSession: (name: string) => sendJSON<{ id: string }>('POST', '/api/v1/sessions', { name }),
   renameSession: (sessionID: string, name: string) => sendJSON('PATCH', `/api/v1/sessions/${sessionID}`, { name }),
@@ -38,20 +36,11 @@ export const chatApi = {
   tasks: (sessionID: string) => fetchJSON<AgentTask[]>(`/api/v1/sessions/${sessionID}/tasks`),
   task: (taskID: string) => fetchJSON<AgentTask>(`/api/v1/tasks/${taskID}`),
   stopTask: (taskID: string) => sendJSON('POST', `/api/v1/tasks/${taskID}/stop`),
-  resumeTask: (taskID: string, message: string) => sendJSON('POST', `/api/v1/tasks/${taskID}/start`, { message }),
-  decideTask: (taskID: string, proposalID: string, approved: boolean, reason: string) =>
-    sendJSON('POST', `/api/v1/tasks/${taskID}/approve`, { proposal_id: proposalID, approved, reason }),
   autoApproveTask: (taskID: string, enable: boolean) =>
     sendJSON('POST', `/api/v1/tasks/${taskID}/auto-approve`, { enable }),
 
-  executions: (sessionID: string, limit: number) =>
-    fetchJSON<ExecutionRecord[]>(`/api/v1/sessions/${sessionID}/executions?limit=${limit}`),
   cancelExecution: (executionID: string) =>
     sendJSON<ExecutionRecord>('POST', `/api/v1/executions/${executionID}/cancel`),
-  resolveEgress: (executionID: string, approved: boolean) =>
-    sendJSON('POST', `/api/v1/executions/${executionID}/resolve-egress`, { approved }),
-  resolveThreat: (executionID: string, approved: boolean) =>
-    sendJSON('POST', `/api/v1/executions/${executionID}/resolve-threat`, { approved }),
 
   approvalMode: () => fetchJSON<{ mode: ApprovalMode }>('/api/v1/agent/mode'),
   setApprovalMode: (mode: ApprovalMode) => sendJSON('POST', '/api/v1/agent/mode', { mode }),

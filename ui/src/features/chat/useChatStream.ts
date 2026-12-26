@@ -14,6 +14,7 @@ type WsEvent = EventMeta & (
   | { type: 'agent.activity'; data: ActivityEvent }
   | { type: 'skill.status'; event: string; data: PendingSkill }
   | { type: 'chat.stream'; event: string; data: ChatStreamEvent }
+  | { type: 'decision.changed'; data: { id: string; session_id: string; action: string } }
   | { type: 'session.changed'; data: { id: string } }
 )
 
@@ -42,6 +43,7 @@ type Options = {
   onReconnect?: () => void
   onConnectionState?: (state: EventConnectionState) => void
   onSessionsChanged?: () => void
+  onDecisionChanged?: () => void
 }
 
 /**
@@ -49,7 +51,7 @@ type Options = {
  * to the provided callbacks. Reconnects automatically while preserving the
  * server replay cursor across reconnect URLs.
  */
-export function useChatStream({ sessionID, onExecution, onTask, onGatewayRules, onActivity, onSkillEvent, onChatStream, onReconnect, onConnectionState, onSessionsChanged }: Options): void {
+export function useChatStream({ sessionID, onExecution, onTask, onGatewayRules, onActivity, onSkillEvent, onChatStream, onReconnect, onConnectionState, onSessionsChanged, onDecisionChanged }: Options): void {
   // Keep refs so the effect only opens once, but callbacks are always current.
   const onExecutionRef    = useRef(onExecution)
   const onTaskRef         = useRef(onTask)
@@ -60,6 +62,7 @@ export function useChatStream({ sessionID, onExecution, onTask, onGatewayRules, 
   const onReconnectRef    = useRef(onReconnect)
   const onConnectionStateRef = useRef(onConnectionState)
   const onSessionsChangedRef = useRef(onSessionsChanged)
+  const onDecisionChangedRef = useRef(onDecisionChanged)
   onExecutionRef.current    = onExecution
   onTaskRef.current         = onTask
   onGatewayRulesRef.current = onGatewayRules
@@ -69,6 +72,7 @@ export function useChatStream({ sessionID, onExecution, onTask, onGatewayRules, 
   onReconnectRef.current    = onReconnect
   onConnectionStateRef.current = onConnectionState
   onSessionsChangedRef.current = onSessionsChanged
+  onDecisionChangedRef.current = onDecisionChanged
 
   useEffect(() => {
     let closed = false
@@ -116,6 +120,8 @@ export function useChatStream({ sessionID, onExecution, onTask, onGatewayRules, 
           onSkillEventRef.current?.(msg.data, msg.event)
         } else if (msg.type === 'chat.stream' && msg.data) {
           onChatStreamRef.current?.(msg.data)
+        } else if (msg.type === 'decision.changed') {
+          onDecisionChangedRef.current?.()
         } else if (msg.type === 'session.changed' && msg.data) {
           onSessionsChangedRef.current?.()
         }

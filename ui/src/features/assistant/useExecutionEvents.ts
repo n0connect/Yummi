@@ -4,22 +4,21 @@ import { describeError } from '../../shared/errors/errors'
 import { t } from '../../shared/i18n/strings'
 import { logger } from '../../shared/logging/logger'
 import { chatApi } from './chatApi'
-import type { useExecutionHolds } from './useExecutionHolds'
 import type { useThread } from './useThread'
 
 const FINISHED = new Set(['completed', 'failed', 'canceled'])
+const HELD = new Set(['awaiting_egress_approval', 'awaiting_threat_approval'])
 
 type UseExecutionEventsInput = {
   sessionID: string
   thread: Pick<ReturnType<typeof useThread>, 'append' | 'upsertExecution' | 'appendOutput' | 'dropOutput'>
-  holds: Pick<ReturnType<typeof useExecutionHolds>, 'hold' | 'release'>
+  onDecisionNeeded: () => void
   analyze: (record: ExecutionRecord) => Promise<void>
 }
 
 /** Routes the lifecycle events of commands, and cancels a command. */
-export function useExecutionEvents({ sessionID, thread, holds, analyze }: UseExecutionEventsInput) {
+export function useExecutionEvents({ sessionID, thread, onDecisionNeeded, analyze }: UseExecutionEventsInput) {
   const { append, upsertExecution, appendOutput, dropOutput } = thread
-  const { hold, release } = holds
 
   const onExecution = useCallback((record: ExecutionRecord) => {
     if (record.session_id !== sessionID) return
@@ -28,12 +27,14 @@ export function useExecutionEvents({ sessionID, thread, holds, analyze }: UseExe
       return
     }
     upsertExecution(record)
-    if (hold(record)) return // nothing goes on before the operator has decided
+    if (HELD.has(record.status)) {
+      onDecisionNeeded()
+      return // nothing goes on before the operator has decided
+    }
     if (!FINISHED.has(record.status)) return
-    release(record.id)
     dropOutput(record.id)
     void analyze(record)
-  }, [sessionID, upsertExecution, appendOutput, dropOutput, hold, release, analyze])
+  }, [sessionID, upsertExecution, appendOutput, dropOutput, onDecisionNeeded, analyze])
 
   // For a command outside an agent task, which has no task to stop. The returned
   // record takes the same way as one from the event stream.

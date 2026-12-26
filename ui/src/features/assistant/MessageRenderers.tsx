@@ -22,25 +22,17 @@ export function TaskCardMessage({
   task,
   activities,
   onClose,
-  onApprove,
   onStop,
-  onResume,
   subTasks,
-  onApproveSub,
   onToggleAutoApprove,
-  showOperatorControls = true,
   compact = false
 }: {
   task: AgentTask
   activities?: ActivityEvent[]
   onClose: () => void
-  onApprove: (proposalID: string, approved: boolean) => void
   onStop: () => void
-  onResume: (message: string) => void
   subTasks?: AgentTask[]
-  onApproveSub?: (subTaskID: string, proposalID: string, approved: boolean) => void
   onToggleAutoApprove?: (enable: boolean) => void
-  showOperatorControls?: boolean
   compact?: boolean
 }): JSX.Element {
   return (
@@ -48,14 +40,10 @@ export function TaskCardMessage({
       <TaskTracker
         liveTask={task}
         onClose={onClose}
-        onApprove={onApprove}
         onStop={onStop}
-        onResume={onResume}
         subTasks={subTasks}
-        onApproveSub={onApproveSub}
         onToggleAutoApprove={onToggleAutoApprove}
         activities={activities}
-        showOperatorControls={showOperatorControls}
         compact={compact}
       />
     </div>

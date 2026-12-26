@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ActivityEvent, AgentTask } from '../../entities/types'
+import type { ActivityEvent } from '../../entities/types'
 import { DropOverlay } from '../../shared/components/DropOverlay'
 import { t, type StringKey } from '../../shared/i18n/strings'
 import { useFileDrop } from '../../shared/lib/useFileDrop'
 import { logger } from '../../shared/logging/logger'
 import { useChatStream } from '../chat/useChatStream'
+import { useDecisions } from '../decisions/useDecisions'
 import { AssistantHeader } from './AssistantHeader'
 import { useAttachments } from './attachments'
 import { ChatComposer } from './ChatComposer'
@@ -22,9 +23,6 @@ import { useChatTurn } from './useChatTurn'
 import { useConversation } from './useConversation'
 import { useCurrentSession } from './useCurrentSession'
 import { useExecutionEvents } from './useExecutionEvents'
-import { useExecutionHolds } from './useExecutionHolds'
-import { useOperatorActions } from './useOperatorActions'
-import { useProposals } from './useProposals'
 import { useSessionHistory } from './useSessionHistory'
 import { useTasks } from './useTasks'
 import { useThread } from './useThread'
@@ -40,14 +38,6 @@ type AssistantPanelProps = {
   newChatRequest?: number
 }
 
-const waitsForOperator = (task: AgentTask): boolean =>
-  task.status === 'paused' || (task.status === 'awaiting_approval' && Boolean(task.pending_proposal_id))
-
-// The untranslated prefix the backend gives a budget pause (eino/budget.go,
-// budgetPausePrefix); TaskTracker checks the same one.
-const isBudgetPause = (task: AgentTask | null): boolean =>
-  task?.status === 'paused' && (task.question ?? '').startsWith('Step budget exhausted')
-
 const isWelcomeOnly = (messages: Message[]): boolean =>
   messages.length === 1 && messages[0].role === 'system' && messages[0].content === WELCOME.content
 
@@ -62,29 +52,28 @@ export function AssistantPanel({
   const thread = useThread()
   const { append } = thread
   const tasks = useTasks({ sessionID, isCurrent, append, showSummary: thread.upsertSummary })
-  const holds = useExecutionHolds({ sessionID, isCurrent, append })
+  const decisions = useDecisions({ sessionID, isCurrent, append, onResolved: focusInput })
   const turn = useChatTurn({ sessionID, isCurrent, append })
   const { isLoading } = turn
   const approval = useApprovalMode(append)
   const contextWindow = useContextWindow()
   const webSearch = useWebSearch(append)
   const attachments = useAttachments(focusInput)
-  const proposals = useProposals({
-    sessionID, isCurrent, append, isLoading, setIsLoading: turn.setIsLoading, focusInput
-  })
   const conversation = useConversation({
-    sessionID, isCurrent, append, runTurn: turn.run, showProposals: proposals.show, trackTask: tasks.track,
+    sessionID, isCurrent, append, runTurn: turn.run,
+    onDecisionsChanged: decisions.refresh, trackTask: tasks.track,
     onSessionChange, onSessionsChanged
   })
-  const executions = useExecutionEvents({ sessionID, thread, holds, analyze: conversation.analyze })
-  const actions = useOperatorActions(sessionID, isCurrent)
+  const executions = useExecutionEvents({
+    sessionID, thread, onDecisionNeeded: decisions.refresh, analyze: conversation.analyze
+  })
   const drop = useFileDrop(files => void attachments.add(files))
 
   // ── Session switch ─────────────────────────────────────────────────────────
   // Every hook that holds something of a session is listed here, once.
 
   const resetThread = thread.reset
-  const resetters = [tasks.reset, holds.reset, turn.reset, proposals.reset, conversation.reset, attachments.clear]
+  const resetters = [tasks.reset, turn.reset, conversation.reset, attachments.clear, decisions.clearError]
   const resetSession = useCallback((initial?: Message[]) => {
     resetThread(initial)
     for (const reset of resetters) reset()
@@ -95,24 +84,21 @@ export function AssistantPanel({
     resetSession(next === 'default' ? loadDefaultMessages() : undefined), [resetSession])
   const { hydrate: hydrateThread } = thread
   const { hydrate: hydrateTasks, resync: resyncTasks } = tasks
-  const { hydrate: hydrateHolds, resync: resyncHolds } = holds
   const showHistory = useCallback((history: SessionHistory) => {
     hydrateThread(history)
-    hydrateHolds(history.executions)
     hydrateTasks(history.tasks, history.activities)
-  }, [hydrateThread, hydrateHolds, hydrateTasks])
+  }, [hydrateThread, hydrateTasks])
   const history = useSessionHistory({ sessionID, onReset: leaveSession, onLoaded: showHistory })
 
   useEffect(() => {
     if (sessionID === 'default') saveDefaultMessages(thread.messages)
   }, [thread.messages, sessionID])
 
-  // Also for "default", which has no stored messages but may well have a running
-  // task or a held command, and again whenever events may have been missed.
+  const { refresh: refreshDecisions } = decisions
   const resync = useCallback(() => {
     resyncTasks(sessionID)
-    resyncHolds(sessionID)
-  }, [sessionID, resyncTasks, resyncHolds])
+    refreshDecisions()
+  }, [sessionID, resyncTasks, refreshDecisions])
   useEffect(resync, [resync])
 
   const { startSession } = conversation
@@ -145,7 +131,8 @@ export function AssistantPanel({
     onActivity,
     onChatStream: turn.onStream,
     onReconnect: resync,
-    onSessionsChanged
+    onSessionsChanged,
+    onDecisionChanged: refreshDecisions,
   })
 
   // ── Input ──────────────────────────────────────────────────────────────────
@@ -173,22 +160,18 @@ export function AssistantPanel({
   // A paused task counts as running for the input line and the stop button, but
   // its loop has stopped: a pulsing "running" would contradict its resume card.
   const taskPaused = activeTask?.status === 'paused'
-  const pendingTasks = useMemo(() => {
-    const known = activeTask ? { ...tasks.snapshots, [activeTask.id]: activeTask } : tasks.snapshots
-    return Object.values(known).filter(task => task.session_id === sessionID && waitsForOperator(task))
-  }, [tasks.snapshots, activeTask, sessionID])
-  const actionCount = pendingTasks.length + holds.egress.length + holds.threat.length + proposals.items.length
+  const actionCount = decisions.count
   const charCount = useMemo(
     () => thread.messages.reduce((sum, msg) => sum + msg.content.length, 0), [thread.messages])
   const isFresh = !history.loading && !history.failed && !activeTask &&
-    proposals.items.length === 0 && isWelcomeOnly(thread.messages)
+    decisions.count === 0 && isWelcomeOnly(thread.messages)
 
   const placeholder: StringKey =
-    isBudgetPause(activeTask) ? 'assistant.inputPlaceholderStepBudget'
+    decisions.current?.kind === 'step_budget' ? 'assistant.inputPlaceholderStepBudget'
       : taskPaused ? 'assistant.inputPlaceholderTaskPaused'
         : taskRunning ? 'assistant.inputPlaceholderTaskRunning'
           : isLoading ? 'assistant.inputPlaceholderProcessing'
-            : proposals.items.length > 0 ? 'assistant.inputPlaceholderProposalReady'
+            : decisions.count > 0 ? 'assistant.inputPlaceholderProposalReady'
               : 'assistant.inputPlaceholderDefault'
 
   return (
@@ -223,15 +206,7 @@ export function AssistantPanel({
           onLaunchTarget={goal => void send(goal)}
           onCancelExecution={id => void executions.cancel(id)}
         />
-        <OperatorDock
-          actionCount={actionCount}
-          pendingTasks={pendingTasks}
-          tasks={tasks}
-          holds={holds}
-          proposals={proposals}
-          actions={actions}
-          isLoading={isLoading}
-        />
+        <OperatorDock decisions={decisions} />
         <ChatComposer
           input={input}
           onInput={setInput}
@@ -240,7 +215,6 @@ export function AssistantPanel({
           isLoading={isLoading}
           taskRunning={taskRunning}
           attachments={attachments}
-          proposals={proposals}
           webSearch={webSearch}
           onSend={message => void send(message)}
           onStopTask={() => { tasks.stopActive().catch(logger.tolerate('stop task')) }}
