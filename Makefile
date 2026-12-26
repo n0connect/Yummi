@@ -457,7 +457,8 @@ build: _check-deps $(BIN_DIR)/$(BINARY) $(UI_DIST_DIR)/index.html $(BIN_DIR)/$(O
 # The sandbox tool set is its own image, so that neither a code change nor
 # Docker's cache cleanup can make it download again. It is rebuilt only when its
 # part of sandbox/Dockerfile changes.
-SANDBOX_BASE_IMAGE := yummi/sandbox-base:local
+# The localhost/ name cannot resolve to an image that somebody published.
+SANDBOX_BASE_IMAGE := localhost/yummi/sandbox-base:local
 SANDBOX_RECIPE = $(shell sed -n '/^FROM .* AS burpmcp/,/── image: Yummi/p' sandbox/Dockerfile | cksum | cut -d' ' -f1)
 IMAGE_BUILD = SANDBOX_BASE=$(SANDBOX_BASE_IMAGE) $(COMPOSE) $(COMPOSE_FILES) build gateway sandbox orchestrator yummi-ui docker-proxy
 
@@ -468,6 +469,7 @@ IMAGE_BUILD = SANDBOX_BASE=$(SANDBOX_BASE_IMAGE) $(COMPOSE) $(COMPOSE_FILES) bui
 sandbox-base: _runtime-deps
 	@built="$$($(CONTAINER_ENGINE) image inspect --format '{{ index .Config.Labels "io.yummi.recipe" }}' $(SANDBOX_BASE_IMAGE) 2>/dev/null || true)"; \
 	if [ "$(ADOPT)" = "1" ]; then \
+		$(CONTAINER_ENGINE) image inspect yummi/sandbox:local >/dev/null 2>&1 || { $(call log_error,sandbox,No local yummi/sandbox:local to take the tools from.); exit 1; }; \
 		printf 'FROM yummi/sandbox:local\n' | $(CONTAINER_ENGINE) build -q --label io.yummi.recipe=$(SANDBOX_RECIPE) -t $(SANDBOX_BASE_IMAGE) - >/dev/null && \
 		$(call log_pass,sandbox,Tool set taken from yummi/sandbox:local.); \
 	elif [ "$(REFRESH)" != "1" ] && [ "$$built" = "$(SANDBOX_RECIPE)" ]; then \
