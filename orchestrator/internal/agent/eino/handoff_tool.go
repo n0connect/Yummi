@@ -26,10 +26,19 @@ type handoffDeps struct {
 	trace       *runTrace
 }
 
-// handoffTarget is one specialist and its subtask.
+// handoffTarget is one specialist and what it is told about its subtask.
 type handoffTarget struct {
-	Role    string `json:"role"`
-	Subgoal string `json:"subgoal"`
+	Role     string `json:"role"`
+	Goal     string `json:"goal"`
+	Known    string `json:"known"`
+	Expected string `json:"expected"`
+}
+
+func (t handoffTarget) trimmed() handoffTarget {
+	return handoffTarget{
+		Role: strings.TrimSpace(t.Role), Goal: strings.TrimSpace(t.Goal),
+		Known: strings.TrimSpace(t.Known), Expected: strings.TrimSpace(t.Expected),
+	}
 }
 
 // handoffArgs takes one target, or a list of them that run at the same time.
@@ -46,20 +55,36 @@ func (a handoffArgs) targets() []handoffTarget {
 }
 
 func handoffInfo(subAgents map[string]*Runner, hints map[string]string) *schema.ToolInfo {
-	role := &schema.ParameterInfo{Type: "string", Desc: "The specialist role to delegate to"}
-	subgoal := &schema.ParameterInfo{Type: "string", Desc: "One clear sentence describing the focused subtask"}
 	return &schema.ToolInfo{
 		Name: "handoff",
-		Desc: fmt.Sprintf("Hand a focused subtask to a specialist: give role and subgoal. To delegate to several specialists "+
-			"AT ONCE, give handoffs, a list of up to %d such pairs: they run concurrently, not one after another. %s",
+		Desc: fmt.Sprintf("Hand a focused subtask to a specialist: give role and goal, and known and expected when you can. "+
+			"The specialist sees nothing else of your work. To delegate to several specialists AT ONCE, give handoffs, "+
+			"a list of up to %d such objects: they run concurrently, not one after another. %s",
 			agent.DefaultConcurrentSubAgents, buildRolesBlock(subAgents, hints)),
-		ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
-			"role": role, "subgoal": subgoal,
-			"handoffs": {
-				Type: "array", Desc: "Several specialists at once, instead of role and subgoal",
-				ElemInfo: &schema.ParameterInfo{Type: "object", SubParams: map[string]*schema.ParameterInfo{"role": role, "subgoal": subgoal}},
-			},
-		}),
+		ParamsOneOf: schema.NewParamsOneOfByParams(handoffParams()),
+	}
+}
+
+// handoffParams requires role and goal of a listed object only: at the top level a
+// call gives either them or handoffs.
+func handoffParams() map[string]*schema.ParameterInfo {
+	params := handoffTargetParams(false)
+	params["handoffs"] = &schema.ParameterInfo{
+		Type: "array", Desc: "Several specialists at once, instead of the fields above",
+		ElemInfo: &schema.ParameterInfo{Type: "object", SubParams: handoffTargetParams(true)},
+	}
+	return params
+}
+
+func handoffTargetParams(required bool) map[string]*schema.ParameterInfo {
+	text := func(desc string, required bool) *schema.ParameterInfo {
+		return &schema.ParameterInfo{Type: "string", Desc: desc, Required: required}
+	}
+	return map[string]*schema.ParameterInfo{
+		"role":     text("The specialist role to delegate to", required),
+		"goal":     text("One clear sentence: the focused subtask", required),
+		"known":    text("What is already established and what was ruled out, so it is not repeated", false),
+		"expected": text("What the specialist has to return", false),
 	}
 }
 
@@ -86,14 +111,14 @@ func (ht *handoffTool) InvokableRun(ctx context.Context, argumentsInJSON string,
 	answers := make([]string, len(targets))
 	var running sync.WaitGroup
 	for i, target := range targets {
-		target.Role, target.Subgoal = strings.TrimSpace(target.Role), strings.TrimSpace(target.Subgoal)
+		target = target.trimmed()
 		sub, known := ht.deps.subAgents[target.Role]
-		if !known || target.Subgoal == "" {
-			answers[i] = fmt.Sprintf("handoff rejected: unknown role %q or empty subgoal; available roles are listed in this tool's description\n", target.Role)
+		if !known || target.Goal == "" {
+			answers[i] = fmt.Sprintf("handoff rejected: unknown role %q or empty goal; available roles are listed in this tool's description\n", target.Role)
 			continue
 		}
 		ht.deps.emit(agent.ActHandoffIn, target.Role+" specialist delegated", "")
-		id, childCtx, err := ht.deps.delegations.Begin(shared, ht.deps.taskID, target.Role, target.Subgoal)
+		id, childCtx, err := ht.deps.delegations.Begin(shared, ht.deps.taskID, target.Role, target.Goal)
 		if err != nil {
 			answers[i] = ht.refused(target, err.Error())
 			continue
@@ -114,7 +139,7 @@ func (ht *handoffTool) InvokableRun(ctx context.Context, argumentsInJSON string,
 
 // delegate runs one specialist to its end and renders what it found.
 func (ht *handoffTool) delegate(ctx context.Context, sub *Runner, id string, target handoffTarget) string {
-	res, err := sub.runSubtask(ctx, ht.deps.taskRef, target.Subgoal, func(taskID string) {
+	res, err := sub.runSubtask(ctx, ht.deps.taskRef, target, func(taskID string) {
 		ht.deps.delegations.BindTask(id, taskID)
 	})
 	ht.deps.delegations.Finish(id, err)
@@ -141,7 +166,7 @@ func (ht *handoffTool) delegate(ctx context.Context, sub *Runner, id string, tar
 	// scanned like the output itself.
 	summary := threatscan.StripANSI(res.Summary)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Sub-agent %q completed subtask: %s\n", target.Role, target.Subgoal)
+	fmt.Fprintf(&b, "Sub-agent %q completed subtask: %s\n", target.Role, target.Goal)
 	if summary != "" {
 		fmt.Fprintf(&b, "Summary: %s\n", summary)
 		if banner := threatscan.Banner(summary); banner != "" {
@@ -166,7 +191,7 @@ func (ht *handoffTool) refused(target handoffTarget, reason string) string {
 func (ht *handoffTool) refusedWithWork(target handoffTarget, reason string, calls []traceCall) string {
 	ht.deps.emit(agent.ActHandoffOut, target.Role+" specialist could not complete the subtask", reason)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Sub-agent %q failed on subtask %q: %s; handle it yourself or finish\n", target.Role, target.Subgoal, reason)
+	fmt.Fprintf(&b, "Sub-agent %q failed on subtask %q: %s; handle it yourself or finish\n", target.Role, target.Goal, reason)
 	if digest := threatscan.StripANSI(workLog(calls)); digest != "" {
 		b.WriteString("Work completed before stopping:\n")
 		b.WriteString(digest)

@@ -740,7 +740,7 @@ func TestRunner_Approve_ResolvesSubAgentGate(t *testing.T) {
 		if turn == 0 {
 			toolCall = map[string]any{
 				"id": "call_1", "type": "function",
-				"function": map[string]any{"name": "handoff", "arguments": `{"role":"web","subgoal":"do the risky thing"}`},
+				"function": map[string]any{"name": "handoff", "arguments": `{"role":"web","goal":"do the risky thing"}`},
 			}
 		} else {
 			toolCall = map[string]any{

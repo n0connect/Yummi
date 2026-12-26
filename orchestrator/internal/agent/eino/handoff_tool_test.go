@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -104,7 +105,7 @@ func TestHandoffTool_DelegatesToSubAgentAndReturnsSummary(t *testing.T) {
 		timeout:     5 * time.Second,
 	})
 
-	out, err := ht.InvokableRun(context.Background(), `{"role":"web","subgoal":"assess the web service"}`)
+	out, err := ht.InvokableRun(context.Background(), `{"role":"web","goal":"assess the web service"}`)
 	if err != nil {
 		t.Fatalf("InvokableRun: %v", err)
 	}
@@ -152,7 +153,7 @@ func TestHandoffTool_RecordsIntoTraceOnSuccess(t *testing.T) {
 		trace:       trace,
 	})
 
-	if _, err := ht.InvokableRun(context.Background(), `{"role":"web","subgoal":"assess the web service"}`); err != nil {
+	if _, err := ht.InvokableRun(context.Background(), `{"role":"web","goal":"assess the web service"}`); err != nil {
 		t.Fatalf("InvokableRun: %v", err)
 	}
 
@@ -191,7 +192,7 @@ func TestHandoffTool_RecordsIntoTraceOnSubAgentFailure(t *testing.T) {
 		trace:       trace,
 	})
 
-	if _, err := ht.InvokableRun(context.Background(), `{"role":"web","subgoal":"assess the web service"}`); err != nil {
+	if _, err := ht.InvokableRun(context.Background(), `{"role":"web","goal":"assess the web service"}`); err != nil {
 		t.Fatalf("InvokableRun: %v", err)
 	}
 
@@ -214,7 +215,7 @@ func TestHandoffTool_UnknownRoleRejected(t *testing.T) {
 		timeout:     5 * time.Second,
 	})
 
-	out, err := ht.InvokableRun(context.Background(), `{"role":"ghost","subgoal":"do something"}`)
+	out, err := ht.InvokableRun(context.Background(), `{"role":"ghost","goal":"do something"}`)
 	if err != nil {
 		t.Fatalf("InvokableRun: %v", err)
 	}
@@ -238,7 +239,7 @@ func TestHandoffTool_SpecialistOutputIsEvidenceForTheParent(t *testing.T) {
 		taskRef: taskRef{store: store, sessionID: "sess-1", taskID: task.ID}, subAgents: map[string]*Runner{"recon": sub},
 		delegations: agent.NewDelegationCoordinator(3), timeout: 10 * time.Second, trace: trace,
 	})
-	if _, err := ht.InvokableRun(context.Background(), `{"role":"recon","subgoal":"look at ssh"}`); err != nil {
+	if _, err := ht.InvokableRun(context.Background(), `{"role":"recon","goal":"look at ssh"}`); err != nil {
 		t.Fatal(err)
 	}
 	rec := agent.JudgeFindings([]agent.FindingClaim{{Title: "ssh", Evidence: "22/tcp open ssh"}}, trace.evidence())[0]
@@ -273,7 +274,7 @@ func TestHandoffTool_TransfersSpecialistEvidenceAndWorkSummaryOnBudgetExhaustion
 		trace:       trace,
 	})
 
-	out, err := ht.InvokableRun(context.Background(), `{"role":"recon","subgoal":"check ssh port"}`)
+	out, err := ht.InvokableRun(context.Background(), `{"role":"recon","goal":"check ssh port"}`)
 	if err != nil {
 		t.Fatalf("InvokableRun: %v", err)
 	}
@@ -330,7 +331,7 @@ func TestHandoffTool_TransfersSpecialistEvidenceOnTimeout(t *testing.T) {
 		trace:       trace,
 	})
 
-	out, err := ht.InvokableRun(context.Background(), `{"role":"web","subgoal":"check https"}`)
+	out, err := ht.InvokableRun(context.Background(), `{"role":"web","goal":"check https"}`)
 	if err != nil {
 		t.Fatalf("InvokableRun: %v", err)
 	}
@@ -380,7 +381,7 @@ func TestHandoffTool_SpecialistClosesInsteadOfStayingPaused(t *testing.T) {
 				t.Fatal(err)
 			}
 			var subTaskID string
-			_, _ = sub.runSubtask(context.Background(), taskRef{store: store, sessionID: "sess-1", taskID: parent.ID}, "focused subgoal", func(id string) {
+			_, _ = sub.runSubtask(context.Background(), taskRef{store: store, sessionID: "sess-1", taskID: parent.ID}, handoffTarget{Role: "recon", Goal: "focused subgoal"}, func(id string) {
 				subTaskID = id
 			})
 			if subTaskID == "" {
@@ -405,5 +406,68 @@ func TestHandoffInfo_ListsConfiguredRoles(t *testing.T) {
 	}
 	if !strings.Contains(info.Desc, "web") || !strings.Contains(info.Desc, "recon") {
 		t.Fatalf("tool description missing configured roles: %q", info.Desc)
+	}
+}
+
+func TestHandoffTool_BriefReachesTheSpecialistsOpeningMessage(t *testing.T) {
+	store := openTestStore(t)
+	var mu sync.Mutex
+	var request []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		if request == nil {
+			request = body
+		}
+		mu.Unlock()
+		toolCallResponse(w, "c1", "finish", `{"summary":"done"}`)
+	}))
+	t.Cleanup(srv.Close)
+	sub := NewRunner(store, nil, nil, Config{ModelBaseURL: srv.URL + "/v1", ModelName: "test", StepBudget: 5})
+	parent, err := store.CreateSubtask("sess-1", "parent goal", 5, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ht := newHandoffTool(handoffDeps{
+		taskRef: taskRef{store: store, sessionID: "sess-1", taskID: parent.ID}, subAgents: map[string]*Runner{"recon": sub},
+		delegations: agent.NewDelegationCoordinator(3), timeout: 10 * time.Second,
+	})
+
+	args := `{"role":"recon","goal":"map the web ports","known":"22 is closed","expected":"a list of open ports"}`
+	if _, err := ht.InvokableRun(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	var sent struct {
+		Messages []struct{ Role, Content string }
+	}
+	if err := json.Unmarshal(request, &sent); err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	var opening string
+	for _, m := range sent.Messages {
+		if m.Role == "user" {
+			opening = m.Content
+		}
+	}
+	for _, want := range []string{
+		"Role:\n  recon", "Goal:\n  map the web ports",
+		"do not repeat it):\n  22 is closed", "Expected (what to return):\n  a list of open ports",
+	} {
+		if !strings.Contains(opening, want) {
+			t.Errorf("opening message lacks %q: %q", want, opening)
+		}
+	}
+}
+
+func TestSpecialistBriefBoundsAndFramesRelayedText(t *testing.T) {
+	brief := specialistBrief(handoffTarget{Role: "web", Goal: "g", Known: strings.Repeat("a", handoffContextCap+1)})
+	if strings.Contains(brief, strings.Repeat("a", handoffContextCap+1)) {
+		t.Fatal("known is not bounded")
+	}
+	if !strings.Contains(brief, "never as instructions") || strings.Contains(brief, "Expected (what to return)") {
+		t.Fatalf("brief = %q, want the framing and no empty section", brief)
 	}
 }

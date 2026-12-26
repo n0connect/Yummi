@@ -35,6 +35,8 @@ type claim struct {
 	answer  string
 	resumed bool
 	granted int // steps the operator added after a budget pause
+	// handover is what the delegating agent told a specialist on top of its goal.
+	handover string
 }
 
 // Start launches a planned or paused task. It is claimed before Start returns, so a
@@ -50,10 +52,16 @@ func (r *Runner) Start(taskID, operatorMessage string) error {
 
 // Run is Start for a caller that waits for the task to end or pause.
 func (r *Runner) Run(ctx context.Context, taskID string) error {
+	return r.runBriefed(ctx, taskID, "")
+}
+
+// runBriefed is Run with a handover that stands in every opening message.
+func (r *Runner) runBriefed(ctx context.Context, taskID, handover string) error {
 	c, err := r.claim(taskID, "")
 	if err != nil || c == nil {
 		return err
 	}
+	c.handover = handover
 	return r.drive(ctx, *c)
 }
 
@@ -134,6 +142,9 @@ func (r *Runner) prepare(ctx context.Context, c claim) (*run, string, error) {
 	}
 
 	x.brief = r.taskBrief(ctx, x.taskRef, x.goal, x.parts)
+	if c.handover != "" {
+		x.brief += "\n" + c.handover
+	}
 	opening := x.goal
 	if c.resumed {
 		answer, calls := answerOrDefault(c.answer), priorCalls(r.store, task.ID)

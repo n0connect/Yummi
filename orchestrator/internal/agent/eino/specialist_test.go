@@ -58,7 +58,7 @@ func TestHandoffRunsTheSpecialistsOwnLoop(t *testing.T) {
 	topSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if turn == 0 {
 			turn++
-			toolCallResponse(w, "top-call-1", "handoff", `{"role":"web","subgoal":"assess the web server"}`)
+			toolCallResponse(w, "top-call-1", "handoff", `{"role":"web","goal":"assess the web server"}`)
 			return
 		}
 		toolCallResponse(w, "top-call-2", "finish", `{"summary":"delegated to web specialist and done"}`)
@@ -120,7 +120,7 @@ func TestSpecialistCannotDelegate(t *testing.T) {
 	})
 
 	created := make(chan string, 1)
-	res, err := sub.runSubtask(context.Background(), taskRef{store: store, sessionID: "sess-depth-cap", taskID: "parent-task-1"}, "try to delegate further",
+	res, err := sub.runSubtask(context.Background(), taskRef{store: store, sessionID: "sess-depth-cap", taskID: "parent-task-1"}, handoffTarget{Goal: "try to delegate further"},
 		func(taskID string) { created <- taskID })
 	if err != nil {
 		t.Fatalf("runSubtask: %v", err)
