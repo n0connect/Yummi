@@ -506,29 +506,21 @@ export function TextMessage({
   )
 }
 
-// StreamingMessage renders the in-progress assistant bubble while a chat
-// call's raw display tokens are still arriving over the websocket (see
-// AssistantPanel's onChatStream/streamingText). It intentionally does NOT
-// run sanitizeOperatorText's think-block stripping on the raw text — the
-// stream carries fragments of the model's still-forming structured JSON
-// envelope (the orchestrator forces format:json), not finished prose, so
-// mid-stream it can legitimately look like raw JSON syntax growing in real
-// time rather than a clean sentence; that's expected here and is purely a
-// perceived-progress aid — the bubble is always replaced wholesale by the
-// finished, fully-sanitized reply once the REST response resolves.
+// StreamingMessage is the reply while its tokens still arrive. It goes through the
+// same renderer and the same sanitizing as the finished TextMessage, so nothing
+// jumps when that one replaces it. An empty result (nothing yet, or only an
+// unfinished think block) shows the typing dots.
 export function StreamingMessage({ text }: { text: string }): JSX.Element {
-  // aria-live="off": this bubble mutates on almost every token and is always
-  // discarded in favor of the finished, sanitized reply — announcing every
-  // partial-JSON fragment to a screen reader would be noisy and useless. The
-  // outer .chat-messages region (aria-live="polite") announces the real
-  // reply normally once it replaces this bubble as a genuine TextMessage.
+  const visible = sanitizeOperatorText(text, '')
+  // aria-live="off": the bubble changes on almost every token. The log around it
+  // announces the finished message once it takes this one's place.
   return (
     <div className="msg msg-assistant msg-streaming" aria-live="off">
       <span className="msg-prefix">{t('assistant.assistantPrefix')}</span>
-      {text ? (
-        <span className="msg-content" style={{ whiteSpace: 'pre-wrap' }}>
-          {text}
-        </span>
+      {visible ? (
+        <div className="msg-content msg-markdown">
+          <MarkdownContent text={visible} />
+        </div>
       ) : (
         <span className="typing-dots" aria-hidden="true">
           <span />
