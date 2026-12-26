@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { AgentTask, ExecutionRecord } from '../../entities/types'
-import { ExecutionMessage, TargetFirstLauncher, TaskSummaryMessage } from './MessageRenderers'
+import { ExecutionMessage, TargetFirstLauncher, TaskSummaryMessage, TextMessage } from './MessageRenderers'
 
 describe('ExecutionMessage', () => {
   const baseExecution: ExecutionRecord = {
@@ -182,6 +182,84 @@ describe('TargetFirstLauncher', () => {
     fireEvent.click(startBtn)
     expect(launchedGoal).toContain('target.local')
     expect(launchedGoal).toContain('web pentest')
+  })
+})
+
+describe('TextMessage', () => {
+  const ts = new Date(1700001000 * 1000).toISOString()
+
+  it('preserves user and system messages as literal text without markdown or sanitization mangling', () => {
+    const { container } = render(
+      <>
+        <TextMessage role="user" content="run `nmap -sV` on **10.0.0.1** #note" timestamp={ts} />
+        <TextMessage role="system" content="Notice: _literal_ [link](https://example.com)" timestamp={ts} />
+      </>
+    )
+
+    expect(screen.getByText('run `nmap -sV` on **10.0.0.1** #note')).toBeTruthy()
+    expect(screen.getByText('Notice: _literal_ [link](https://example.com)')).toBeTruthy()
+    expect(container.querySelector('a')).toBeNull()
+    expect(container.querySelector('strong')).toBeNull()
+  })
+
+  it('sanitizes assistant think blocks and handles empty content', () => {
+    render(
+      <>
+        <TextMessage role="assistant" content="<think>secret reasoning</think>Scan finished cleanly." timestamp={ts} />
+        <TextMessage role="assistant" content="" timestamp={ts} />
+      </>
+    )
+
+    expect(screen.queryByText(/secret reasoning/)).toBeNull()
+    expect(screen.getByText(/Scan finished cleanly\./)).toBeTruthy()
+  })
+
+  it('renders GFM markdown structure for assistant replies', () => {
+    const md = [
+      '## Findings',
+      '',
+      '- Exposed **admin** panel',
+      '',
+      '| Port | Service |',
+      '| --- | --- |',
+      '| 80 | http |',
+      '',
+      '```bash',
+      'nmap -sV 10.0.0.1',
+      '```',
+      '',
+      '[Docs](https://example.com/docs)'
+    ].join('\n')
+
+    const { container } = render(<TextMessage role="assistant" content={md} timestamp={ts} />)
+
+    expect(container.querySelector('h2')?.textContent).toBe('Findings')
+    expect(container.querySelector('li strong')?.textContent).toBe('admin')
+    expect(container.querySelectorAll('table th').length).toBe(2)
+    expect(container.querySelector('pre code')?.textContent).toContain('nmap -sV 10.0.0.1')
+    const link = container.querySelector('a')
+    expect(link?.getAttribute('href')).toBe('https://example.com/docs')
+    expect(link?.getAttribute('rel')).toBe('noopener noreferrer')
+  })
+
+  it('blocks markdown images, raw HTML, and javascript/data URLs in hostile input', () => {
+    const hostile = [
+      '![beacon](https://attacker.invalid/pixel.png)',
+      '<script>window.__xss = 1</script>',
+      '<img src="https://attacker.invalid/x.png" onerror="alert(1)" />',
+      '<iframe src="https://attacker.invalid"></iframe>',
+      '[click me](javascript:alert(1))',
+      '[data link](data:text/html,<script>alert(1)</script>)',
+      '[proto-rel](//attacker.invalid/evil)'
+    ].join('\n\n')
+
+    const { container } = render(<TextMessage role="assistant" content={hostile} timestamp={ts} />)
+
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('script')).toBeNull()
+    expect(container.querySelector('iframe')).toBeNull()
+    expect(container.querySelectorAll('a').length).toBe(0)
+    expect(container.textContent).toContain('click me')
   })
 })
 

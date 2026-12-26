@@ -1,4 +1,6 @@
 import { useMemo, useRef, useEffect, useState } from 'react'
+import ReactMarkdown, { type Components } from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import type { ActivityEvent, AgentTask, ExecutionRecord } from '../../entities/types'
 import { TaskTracker } from '../tasks/TaskTracker'
 import { sanitizeOperatorText } from '../../shared/lib/operatorText'
@@ -434,6 +436,56 @@ export function ExecutionMessage({
   )
 }
 
+const REMARK_PLUGINS = [remarkGfm]
+const DISALLOWED_MARKDOWN_ELEMENTS: string[] = ['img']
+
+function safeMarkdownUrl(url: string): string {
+  const trimmed = url.trim()
+  if (!trimmed) return ''
+  if (trimmed.startsWith('#') || (trimmed.startsWith('/') && !trimmed.startsWith('//'))) {
+    return trimmed
+  }
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:') {
+      return trimmed
+    }
+  } catch {
+    return ''
+  }
+  return ''
+}
+
+const MARKDOWN_COMPONENTS: Components = {
+  img: () => null,
+  a: ({ href, children }) => {
+    if (!href) return <span>{children}</span>
+    const isExternal = href.startsWith('http://') || href.startsWith('https://')
+    return (
+      <a
+        href={href}
+        target={isExternal ? '_blank' : undefined}
+        rel={isExternal ? 'noopener noreferrer' : undefined}
+      >
+        {children}
+      </a>
+    )
+  }
+}
+
+function MarkdownContent({ text }: { text: string }): JSX.Element {
+  return (
+    <ReactMarkdown
+      remarkPlugins={REMARK_PLUGINS}
+      disallowedElements={DISALLOWED_MARKDOWN_ELEMENTS}
+      urlTransform={safeMarkdownUrl}
+      components={MARKDOWN_COMPONENTS}
+    >
+      {text}
+    </ReactMarkdown>
+  )
+}
+
 export function TextMessage({
   role,
   content,
@@ -453,9 +505,15 @@ export function TextMessage({
       {role === 'user' && <span className="msg-prefix">{t('assistant.userPrefix')}</span>}
       {role === 'assistant' && <span className="msg-prefix">{t('assistant.assistantPrefix')}</span>}
       {role === 'system' && <span className="msg-prefix">{t('assistant.systemPrefix')}</span>}
-      <span className="msg-content" style={{ whiteSpace: 'pre-wrap' }}>
-        {visibleContent}
-      </span>
+      {role === 'assistant' ? (
+        <div className="msg-content msg-markdown">
+          <MarkdownContent text={visibleContent} />
+        </div>
+      ) : (
+        <span className="msg-content" style={{ whiteSpace: 'pre-wrap' }}>
+          {visibleContent}
+        </span>
+      )}
     </div>
   )
 }
@@ -631,7 +689,9 @@ export function TaskSummaryMessage({
 
       <div className="task-summary-body">
         {summaryText && (
-          <p className="task-summary-prose">{summaryText}</p>
+          <div className="task-summary-prose msg-markdown">
+            <MarkdownContent text={summaryText} />
+          </div>
         )}
 
         {hasFindings && (
