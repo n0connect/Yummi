@@ -1,6 +1,10 @@
 package threatscan
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
 
 // ansiEscape matches ANSI / ECMA-48 escape sequences emitted by interactive CLI
 // tools (nmap, gobuster, colored shells). Covered forms:
@@ -31,6 +35,16 @@ var ansiEscape = regexp.MustCompile("(?s)" +
 
 // hasEscape is a cheap gate so clean text skips the full regex.
 var hasEscape = regexp.MustCompile("[\x1b\\x{80}-\\x{9f}]")
+
+// sgrPrefix matches a single well-formed 7-bit CSI SGR (color/style) sequence
+// at the start of a slice, with a bounded parameter run.
+var (
+	sgrPrefix       = regexp.MustCompile(`^\x1b\[[0-9;:]{0,64}m`)
+	csiPrefix       = regexp.MustCompile(`^\x1b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]`)
+	oscPrefix       = regexp.MustCompile("(?s)^\\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)")
+	strEscapePrefix = regexp.MustCompile("(?s)^\\x1b[PX^_].*?\x1b\\\\")
+	anchoredEscape  = regexp.MustCompile("^(?s)(?:" + ansiEscape.String() + ")")
+)
 
 // StripANSI removes ANSI/C1 escape sequences from tool output before it enters
 // the LLM prompt and the operator's observation log. Two reasons it matters for
@@ -72,4 +86,116 @@ func StripANSI(s string) string {
 		s = stripped
 	}
 	return s
+}
+
+// KeepOnlySGR preserves well-formed 7-bit SGR (color and text styling) escape
+// sequences for terminal display and strips all other escape sequences: OSC
+// window titles/hyperlinks, cursor movement/erase CSI, DCS/APC/PM/SOS strings,
+// 8-bit C1 controls, and truncated/malformed escape prefixes.
+//
+// Do NOT pass its return value to threat scanning or LLM context; use StripANSI
+// for those paths.
+func KeepOnlySGR(s string) string {
+	if s == "" || !hasEscape.MatchString(s) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		if s[i] == 0x1b {
+			if keep, next := consumeEscForDisplay(s, i); keep != "" {
+				b.WriteString(keep)
+				i = next
+				continue
+			} else {
+				i = next
+				continue
+			}
+		}
+		if s[i] >= 0x80 {
+			r, size := utf8.DecodeRuneInString(s[i:])
+			if r >= 0x80 && r <= 0x9f {
+				i = consumeC1ForDisplay(s, i, r, size)
+				continue
+			}
+			b.WriteString(s[i : i+size])
+			i += size
+			continue
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+func consumeEscForDisplay(s string, i int) (string, int) {
+	if i+1 >= len(s) {
+		return "", len(s)
+	}
+	rest := s[i:]
+	switch s[i+1] {
+	case '[':
+		if loc := sgrPrefix.FindStringIndex(rest); loc != nil {
+			return rest[:loc[1]], i + loc[1]
+		}
+		if loc := csiPrefix.FindStringIndex(rest); loc != nil {
+			return "", i + loc[1]
+		}
+		j := i + 2
+		for j < len(s) && s[j] >= 0x20 && s[j] <= 0x3f {
+			j++
+		}
+		return "", j
+	case ']':
+		if loc := oscPrefix.FindStringIndex(rest); loc != nil {
+			return "", i + loc[1]
+		}
+		j := i + 2
+		for j < len(s) && s[j] != '\n' {
+			j++
+		}
+		return "", j
+	case 'P', 'X', '^', '_':
+		if loc := strEscapePrefix.FindStringIndex(rest); loc != nil {
+			return "", i + loc[1]
+		}
+		j := i + 2
+		for j < len(s) && s[j] != '\n' {
+			j++
+		}
+		return "", j
+	default:
+		if loc := anchoredEscape.FindStringIndex(rest); loc != nil {
+			return "", i + loc[1]
+		}
+		if s[i+1] >= 0x20 && s[i+1] <= 0x2f {
+			j := i + 2
+			for j < len(s) && s[j] >= 0x20 && s[j] <= 0x2f {
+				j++
+			}
+			return "", j
+		}
+		return "", i + 1
+	}
+}
+
+func consumeC1ForDisplay(s string, i int, r rune, size int) int {
+	if loc := anchoredEscape.FindStringIndex(s[i:]); loc != nil && loc[1] > size {
+		return i + loc[1]
+	}
+	if r == 0x9b {
+		j := i + size
+		for j < len(s) && s[j] >= 0x20 && s[j] <= 0x3f {
+			j++
+		}
+		return j
+	}
+	if r == 0x9d {
+		j := i + size
+		for j < len(s) && s[j] != '\n' {
+			j++
+		}
+		return j
+	}
+	return i + size
 }

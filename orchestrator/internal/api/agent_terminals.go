@@ -123,9 +123,9 @@ func HandleListAgentTerminals(c agentTerminalCaller) http.HandlerFunc {
 }
 
 // HandleReadAgentTerminal returns the tail of one agent terminal's screen.
-// Output is ANSI-stripped for display. The model-facing threat scan does not
-// apply here because this response never enters model context; it is
-// scanned only so a suspicious payload is at least flagged to the operator.
+// Display output keeps only SGR color/style sequences and strips all other
+// escape sequences (OSC, cursor moves, DCS, C1, truncated escapes). Threat
+// scanning runs on fully ANSI-stripped text so split injections cannot evade it.
 func HandleReadAgentTerminal(c agentTerminalCaller) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
@@ -150,9 +150,10 @@ func HandleReadAgentTerminal(c agentTerminalCaller) http.HandlerFunc {
 			writeError(w, apperr.TerminalFailed, err)
 			return
 		}
+		display := threatscan.KeepOnlySGR(out)
 		clean := threatscan.StripANSI(out)
 		flag := threatscan.FirstThreatMessage(clean, threatscan.ScopeAll)
-		writeJSON(w, http.StatusOK, map[string]any{"id": id, "output": clean, "flagged": flag != "", "flag_reason": flag})
+		writeJSON(w, http.StatusOK, map[string]any{"id": id, "output": display, "flagged": flag != "", "flag_reason": flag})
 	}
 }
 

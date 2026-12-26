@@ -1,6 +1,9 @@
 package threatscan
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestStripANSIColorsAndCursor(t *testing.T) {
 	// SGR color codes + cursor move, as nmap/gobuster emit.
@@ -52,5 +55,78 @@ func TestStripANSIPreservesBenignBrackets(t *testing.T) {
 	in := "found [admin] at /admin?x=1 (100%)"
 	if got := StripANSI(in); got != in {
 		t.Fatalf("benign brackets altered: %q", got)
+	}
+}
+
+func TestKeepOnlySGR(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "preserves basic, 256-color, truecolor, and colon SGR",
+			in:   "\x1b[1;32mOK\x1b[0m \x1b[38;5;208mwarn\x1b[m \x1b[38:2:255:0:0mred\x1b[0m",
+			want: "\x1b[1;32mOK\x1b[0m \x1b[38;5;208mwarn\x1b[m \x1b[38:2:255:0:0mred\x1b[0m",
+		},
+		{
+			name: "strips OSC title BEL and ST and OSC 8 hyperlinks",
+			in:   "\x1b]0;evil title\x07\x1b]2;st title\x1b\\\x1b]8;;https://evil.invalid\x07click\x1b]8;;\x07",
+			want: "click",
+		},
+		{
+			name: "strips cursor motion, screen clear, private modes, and DSR",
+			in:   "\x1b[2J\x1b[10;20H\x1b[3A\x1b[?25l\x1b[6nhello",
+			want: "hello",
+		},
+		{
+			name: "strips DCS and APC strings",
+			in:   "\x1bP+q544e\x1b\\\x1b_Gpayload\x1b\\body",
+			want: "body",
+		},
+		{
+			name: "strips truncated and half escape sequences",
+			in:   "a\x1b[31b\x1b]0;unterminated\nnext\x1b[?25\x1b",
+			want: "a\nnext",
+		},
+		{
+			name: "drops truncated CSI at EOF without leaving raw ESC",
+			in:   "tail\x1b[38;5;196",
+			want: "tail",
+		},
+		{
+			name: "prevents nested escape smuggling",
+			in:   "\x1b[\x1b]0;title\x072J\x1b[31\x1b]0;x\x07m",
+			want: "2Jm",
+		},
+		{
+			name: "strips 8-bit C1 CSI and OSC",
+			in:   "x" + string(rune(0x9b)) + "31my" + string(rune(0x9d)) + "0;title\x07z",
+			want: "xyz",
+		},
+		{
+			name: "preserves UTF-8 text unchanged",
+			in:   "\x1b[36mTarama bitti: şğüöçıİ\x1b[0m",
+			want: "\x1b[36mTarama bitti: şğüöçıİ\x1b[0m",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := KeepOnlySGR(tc.in)
+			if got != tc.want {
+				t.Fatalf("KeepOnlySGR(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+			// Security invariant: stripping SGR from the result must leave zero ESC or C1 runes.
+			plain := StripANSI(got)
+			if strings.ContainsRune(plain, 0x1b) {
+				t.Fatalf("raw ESC remained after StripANSI(KeepOnlySGR(%q)): %q", tc.in, plain)
+			}
+			for _, r := range plain {
+				if r >= 0x80 && r <= 0x9f {
+					t.Fatalf("C1 rune %U remained after StripANSI(KeepOnlySGR(%q)): %q", r, tc.in, plain)
+				}
+			}
+		})
 	}
 }
