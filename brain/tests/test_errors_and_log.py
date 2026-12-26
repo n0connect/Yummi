@@ -1,5 +1,7 @@
+import json
 import logging
 import re
+from pathlib import Path
 
 from yummi_brain import log
 from yummi_brain.errors import BrainError, Code, code_of
@@ -29,3 +31,12 @@ def test_a_log_line_hides_secrets_and_cannot_be_forged(monkeypatch):
     assert "\n" not in line
     assert line.startswith("[ WARN ] ")
     assert len(line) < 2100
+
+
+def test_the_same_credentials_are_hidden_as_in_the_other_programs():
+    path = Path(__file__).parents[2] / "shared/secrets/testdata/samples.json"
+    samples = json.loads(path.read_text(encoding="utf-8"))
+    for secret in samples["hidden"]:
+        assert log._clean(f"a {secret} b") == "a [redacted] b"
+    for text in samples["shown"]:
+        assert log._clean(text) == text

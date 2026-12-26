@@ -8,12 +8,28 @@ type Level = 'info' | 'warn' | 'error'
 const TAGS: Record<Level, string> = { info: '[ INFO ]', warn: '[ WARN ]', error: '[ ERROR ]' }
 const COLOURS: Record<Level, string> = { info: '#22b8cf', warn: '#f59f00', error: '#fa5252' }
 const MAX_LENGTH = 2000
-const SECRET = /\bsk-[\w-]{16,}|\bbearer\s+[\w.~+/-]{16,}=*|((?:api[_-]?key|token|password|secret)["']?\s*[:=]\s*["']?)[^\s"',}]+/gi
+// What a credential looks like: the same patterns as in shared/secrets/secrets.go, held
+// to the same samples by logger.test.ts.
+const SHAPES = new RegExp(
+  [
+    String.raw`\bsk-[a-z0-9_-]{16,}`,
+    String.raw`\bgh[pousr]_[a-z0-9]{20,}`,
+    String.raw`\bAKIA[0-9A-Z]{16}\b`,
+    String.raw`\bbearer\s+[a-z0-9._~+/-]{16,}=*`,
+    String.raw`\beyJ[a-z0-9_-]+\.[a-z0-9_-]+\.[a-z0-9_-]*`,
+    String.raw`\$(?:1|5|6|y|apr1)\$(?:[^\s'":$]*\$)+[^\s'":$]{16,}`,
+    String.raw`\$2[abxy]\$\d\d\$[a-z0-9./]{53}`,
+    String.raw`\$krb5(?:tgs|asrep|pa)\$[^\s'"]+`
+  ].join('|'),
+  'gi'
+)
+const NAMED = /((?:api[_-]?key|token|secret|passw(?:or)?d|cookie|credential)["']?\s*[:=]\s*["']?)[^\s"',}]+/gi
 
 /** Hides secrets, bounds the length and escapes what could forge a line. */
 export function clean(text: string): string {
   const safe = text
-    .replace(SECRET, (_match, label?: string) => `${label ?? ''}[redacted]`)
+    .replace(SHAPES, '[redacted]')
+    .replace(NAMED, '$1[redacted]')
     // eslint-disable-next-line no-control-regex -- control characters are the point
     .replace(/[\u0000-\u001f\u007f]/g, char => `\\x${char.charCodeAt(0).toString(16).padStart(2, '0')}`)
   return safe.length > MAX_LENGTH ? `${safe.slice(0, MAX_LENGTH)} …(${safe.length - MAX_LENGTH} cut)` : safe

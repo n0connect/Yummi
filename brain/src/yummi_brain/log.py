@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sys
 
 from .errors import BrainError, Code, code_of
@@ -15,6 +16,16 @@ from .errors import BrainError, Code, code_of
 _ROOT = "yummi_brain"
 _MAX_VALUE = 2000
 _SECRET_VARS = ("YUMMI_BRAIN_MODEL_API_KEY", "YUMMI_EINO_MODEL_API_KEY", "YUMMI_WEB_SEARCH_API_KEY")
+# What a credential looks like: the same patterns as in shared/secrets/secrets.go, held
+# to the same samples by tests/test_errors_and_log.py.
+_SHAPES = re.compile(
+    r"\bsk-[a-z0-9_-]{16,}|\bgh[pousr]_[a-z0-9]{20,}|\bAKIA[0-9A-Z]{16}\b|\bbearer\s+[a-z0-9._~+/-]{16,}=*"
+    r"|\beyJ[a-z0-9_-]+\.[a-z0-9_-]+\.[a-z0-9_-]*"
+    r"|\$(?:1|5|6|y|apr1)\$(?:[^\s'\":$]*\$)+[^\s'\":$]{16,}"
+    r"|\$2[abxy]\$\d\d\$[a-z0-9./]{53}"
+    r"|\$krb5(?:tgs|asrep|pa)\$[^\s'\"]+",
+    re.IGNORECASE | re.ASCII,
+)
 _TAGS = {
     logging.DEBUG: ("DEBUG", "2"),
     logging.INFO: ("INFO", "36"),
@@ -41,6 +52,7 @@ def _clean(text: str) -> str:
         secret = os.getenv(name)
         if secret:
             text = text.replace(secret, "[redacted]")
+    text = _SHAPES.sub("[redacted]", text)
     if len(text) > _MAX_VALUE:
         text = f"{text[:_MAX_VALUE]} …({len(text) - _MAX_VALUE} characters cut)"
     return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in text)
