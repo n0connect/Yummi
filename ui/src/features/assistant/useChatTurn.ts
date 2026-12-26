@@ -11,7 +11,8 @@ import type { AppendMessage } from './useThread'
 // returns no real token count.
 const estimateTokens = (chars: number): number => Math.round(chars / 4)
 
-export type TurnStatus = { kind: 'done' | 'stopped' | 'error'; tokens: number }
+/** exact: the provider counted the tokens; otherwise they are estimated from the text. */
+export type TurnStatus = { kind: 'done' | 'stopped' | 'error'; tokens: number; exact: boolean }
 
 type TurnOptions = {
   /** The message is the result of a command, not something the operator typed. */
@@ -40,6 +41,8 @@ export function useChatTurn({ sessionID, isCurrent, append }: UseChatTurnInput) 
   const [streamingText, setStreamingText] = useState<string | null>(null)
   // How the last turn ended. isLoading only says that a request is in flight.
   const [status, setStatus] = useState<TurnStatus | null>(null)
+  // The size of the conversation as the model last counted it; null: not reported.
+  const [contextTokens, setContextTokens] = useState<number | null>(null)
   const turnID = useRef<string | null>(null)
   const controller = useRef<AbortController | null>(null)
 
@@ -49,6 +52,7 @@ export function useChatTurn({ sessionID, isCurrent, append }: UseChatTurnInput) 
     setIsLoading(false)
     setStreamingText(null)
     setStatus(null)
+    setContextTokens(null)
     turnID.current = null
   }, [])
 
@@ -62,15 +66,18 @@ export function useChatTurn({ sessionID, isCurrent, append }: UseChatTurnInput) 
     setStatus(null)
     setStreamingText('')
     let chars = fromFeedback ? message.length : 0
-    const end = (kind: TurnStatus['kind']) => setStatus({ kind, tokens: estimateTokens(chars) })
+    const end = (kind: TurnStatus['kind'], counted?: number) =>
+      setStatus({ kind, tokens: counted ?? estimateTokens(chars), exact: counted !== undefined })
     try {
       const response = await chatApi.send(
         { message, session_id: sid, turn_id: id, ...(fromFeedback && { from_feedback: true as const }) },
         abort.signal
       )
       if (!isCurrent(sid)) return
+      const usage = response?.usage
+      if (usage) setContextTokens(usage.input_tokens)
       chars = message.length + (await onReply(response ?? {}))
-      if (isCurrent(sid)) end('done')
+      if (isCurrent(sid)) end('done', usage?.output_tokens)
     } catch (err) {
       logger.failure('chat turn', err)
       if (!isCurrent(sid)) return
@@ -97,5 +104,5 @@ export function useChatTurn({ sessionID, isCurrent, append }: UseChatTurnInput) 
     setStreamingText(prev => (prev ?? '') + event.delta)
   }, [sessionID])
 
-  return { isLoading, setIsLoading, streamingText, status, reset, run, stop, onStream }
+  return { isLoading, setIsLoading, streamingText, status, contextTokens, reset, run, stop, onStream }
 }

@@ -137,12 +137,16 @@ func decodeChatRequest(w http.ResponseWriter, r *http.Request) (chatRequest, boo
 }
 
 func writeChatReply(w http.ResponseWriter, sessionID, turnID string, resp conductor.ChatResponse) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	reply := map[string]any{
 		"reply":      resp.Message,
 		"session_id": sessionID,
 		"turn_id":    turnID,
 		"data":       resp,
-	})
+	}
+	if resp.Usage != nil {
+		reply["usage"] = resp.Usage
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 // maybePersistChatTurn persists this turn so the conversation survives a

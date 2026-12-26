@@ -24,6 +24,8 @@ function formatContextWindow(tokens: number): string {
 type Props = {
   /** All message text concatenated (for rough token estimation). */
   charCount: number
+  /** The model's own count of the conversation; without it, charCount gives an estimate. */
+  countedTokens?: number | null
   /** Real resolved context window from the active backend; null when unknown. */
   contextWindow: number | null
   approvalMode: ApprovalMode
@@ -35,18 +37,18 @@ type Props = {
 }
 
 export function ContextBar({
-  charCount, contextWindow, approvalMode, onApprovalModeChange,
+  charCount, countedTokens, contextWindow, approvalMode, onApprovalModeChange,
   webSearch, children,
 }: Props): JSX.Element {
   const modeSelectId = useId()
 
-  // ≈4 chars per token (BPE average; good enough for a visual indicator)
-  const estimatedTokens = Math.max(0, Math.round(charCount / 4))
-  const usedLabel = estimatedTokens >= 1000
-    ? `${(estimatedTokens / 1000).toFixed(1)}k`
-    : String(estimatedTokens)
+  // ≈4 chars per token until the model has counted (BPE average).
+  const exact = countedTokens != null
+  const tokens = countedTokens ?? Math.max(0, Math.round(charCount / 4))
+  const amount = tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : String(tokens)
+  const usedLabel = exact ? amount : `~${amount}`
   const knownWindow = contextWindow != null && contextWindow > 0 ? contextWindow : null
-  const fillPct = knownWindow !== null ? Math.min(100, (estimatedTokens / knownWindow) * 100) : null
+  const fillPct = knownWindow !== null ? Math.min(100, (tokens / knownWindow) * 100) : null
 
   const fillColor =
     fillPct !== null && fillPct > 85 ? 'var(--red)' :
@@ -74,6 +76,7 @@ export function ContextBar({
             ))}
           </select>
         </span>
+        {approvalMode === 'auto' && <span className="ctx-label">{t('contextBar.autoHint')}</span>}
         {webSearch}
       </div>
 
@@ -82,8 +85,8 @@ export function ContextBar({
           <span className="ctx-label">{t('contextBar.contextLabel')}</span>
           <span className="ctx-value ctx-mono">
             {knownWindow !== null
-              ? `~${usedLabel} / ${formatContextWindow(knownWindow)}`
-              : `~${usedLabel}`}
+              ? `${usedLabel} / ${formatContextWindow(knownWindow)}`
+              : usedLabel}
           </span>
         </span>
         {fillPct !== null && (

@@ -221,6 +221,7 @@ export function AssistantPanel({
         />
         <ContextBar
           charCount={charCount}
+          countedTokens={turn.contextTokens}
           contextWindow={contextWindow}
           approvalMode={approval.mode}
           onApprovalModeChange={mode => void approval.change(mode)}

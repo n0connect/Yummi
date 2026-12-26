@@ -92,6 +92,10 @@ func (c *OpenAIClient) buildPayload(system string, history []Message, stream boo
 		"messages": msgs,
 		"stream":   stream,
 	}
+	if stream {
+		// Without it a stream ends without the token counts.
+		payload["stream_options"] = map[string]any{"include_usage": true}
+	}
 	provider := c.provider()
 	for k, v := range provider.BodyFields() {
 		payload[k] = v
@@ -191,10 +195,17 @@ func (c *OpenAIClient) chatHistoryStream(ctx context.Context, system string, his
 				Error *struct {
 					Message string `json:"message"`
 				} `json:"error"`
+				Usage *struct {
+					PromptTokens     int `json:"prompt_tokens"`
+					CompletionTokens int `json:"completion_tokens"`
+				} `json:"usage"`
 			}
 			if err := json.Unmarshal([]byte(data), &chunk); err == nil {
 				if chunk.Error != nil {
 					return "", apperr.Wrap(apperr.ModelReplyInvalid, errors.New(chunk.Error.Message), "openai chat")
+				}
+				if chunk.Usage != nil {
+					reportUsage(ctx, chunk.Usage.PromptTokens, chunk.Usage.CompletionTokens)
 				}
 				for _, ch := range chunk.Choices {
 					if ch.Delta.Content == "" {

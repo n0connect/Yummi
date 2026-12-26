@@ -140,6 +140,46 @@ func TestOpenAIClientChatStream(t *testing.T) {
 	}
 }
 
+func TestStreamsReportTheTokenCounts(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/chat" {
+			fmt.Fprintln(w, `{"message":{"content":"ok"},"done":false}`)
+			fmt.Fprintln(w, `{"done":true,"prompt_eval_count":900,"eval_count":7}`)
+			return
+		}
+		var req struct {
+			StreamOptions struct {
+				IncludeUsage bool `json:"include_usage"`
+			} `json:"stream_options"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !req.StreamOptions.IncludeUsage {
+			t.Errorf("the request does not ask for the token counts: %v", err)
+		}
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n")
+		fmt.Fprint(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1200,\"completion_tokens\":34}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	history := []Message{{Role: "user", Content: "hi"}}
+	for name, tc := range map[string]struct {
+		stream func(context.Context) (string, error)
+		want   Usage
+	}{
+		"openai": {func(ctx context.Context) (string, error) {
+			return NewOpenAIClient(server.URL, "m", "k", 0, 0).ChatHistoryStream(ctx, "s", history, nil)
+		}, Usage{InputTokens: 1200, OutputTokens: 34}},
+		"ollama": {func(ctx context.Context) (string, error) {
+			return NewClient(server.URL, "m").ChatHistoryStream(ctx, "s", history, nil)
+		}, Usage{InputTokens: 900, OutputTokens: 7}},
+	} {
+		var got Usage
+		if _, err := tc.stream(WithUsage(context.Background(), &got)); err != nil || got != tc.want {
+			t.Errorf("%s: got %+v, err %v, want %+v", name, got, err, tc.want)
+		}
+	}
+}
+
 func TestOpenAIClientChatHistoryStreamIncludesHistory(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

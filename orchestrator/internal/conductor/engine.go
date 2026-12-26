@@ -445,7 +445,10 @@ func (e *Engine) chatWithLLMHistory(ctx context.Context, sessionID, turnID strin
 	system := e.buildSystemPrompt()
 	var buf strings.Builder
 	sent := 0
-	raw, err := e.llmClient.ChatHistoryStream(ctx, system, history, func(chunk string) {
+	// Counted on the first call only: a second try also sends the rejected answer,
+	// which the conversation does not keep.
+	var usage llm.Usage
+	raw, err := e.llmClient.ChatHistoryStream(llm.WithUsage(ctx, &usage), system, history, func(chunk string) {
 		buf.WriteString(chunk)
 		if preview := extractMessagePreview(buf.String()); len(preview) > sent {
 			e.publishStream(sessionID, turnID, preview[sent:], false)
@@ -464,7 +467,11 @@ func (e *Engine) chatWithLLMHistory(ctx context.Context, sessionID, turnID strin
 	if resp.Intent == "llm_response" {
 		resp.References = []string{"llm:" + e.llmClient.Model()}
 	}
-	return e.validator.ValidateChatResponse(resp), nil
+	resp = e.validator.ValidateChatResponse(resp)
+	if usage != (llm.Usage{}) {
+		resp.Usage = &usage
+	}
+	return resp, nil
 }
 
 // askAgain gives the model one more try. When that fails too, the first answer

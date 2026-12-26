@@ -1,6 +1,8 @@
 // Package conductor contains the Yummi assistant orchestration primitives.
 package conductor
 
+import "github.com/n0connect/yummi/orchestrator/internal/llm"
+
 // Proposal is a command/tool proposal produced by the assistant.
 type Proposal struct {
 	ID               string `json:"id"`
@@ -35,6 +37,10 @@ type ChatResponse struct {
 	// creates an agent task from it. TaskID is filled by the API layer.
 	TaskGoal string `json:"task_goal,omitempty"`
 	TaskID   string `json:"task_id,omitempty"`
+
+	// Usage is what the provider reported for this answer. It has no JSON name, so
+	// that a model cannot write it and the history does not carry it.
+	Usage *llm.Usage `json:"-"`
 }
 
 // Persona contains the loaded prompt hierarchy fragments.

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { t } from '../../shared/i18n/strings'
 import { ContextBar, type ApprovalMode } from './ContextBar'
 
 describe('ContextBar', () => {
@@ -72,5 +73,26 @@ describe('ContextBar', () => {
     )
 
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('100')
+  })
+
+  it('shows the count of the model without the estimate mark', () => {
+    const { container } = render(
+      <ContextBar charCount={4} countedTokens={6200} contextWindow={32768}
+        approvalMode="ask_permission" onApprovalModeChange={() => {}} />
+    )
+
+    expect(container.textContent).toContain('6.2k / 32k')
+    expect(container.textContent).not.toContain('~')
+  })
+
+  it('says in auto mode what still asks, and only there', () => {
+    const bar = (mode: ApprovalMode) => (
+      <ContextBar charCount={0} contextWindow={null} approvalMode={mode} onApprovalModeChange={() => {}} />
+    )
+    const { rerender } = render(bar('ask_permission'))
+    expect(screen.queryByText(t('contextBar.autoHint'))).toBeNull()
+
+    rerender(bar('auto'))
+    expect(screen.getByText(t('contextBar.autoHint'))).toBeTruthy()
   })
 })

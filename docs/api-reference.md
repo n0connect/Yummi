@@ -150,7 +150,7 @@ Program-scope rules are knowledge/report bookkeeping; they do not grant or block
 
 | Method | Endpoint | Request Body | Description |
 |---|---|---|---|
-| `POST` | `/api/v1/chat` | `{"message": "...", "session_id": "...", "turn_id": "optional-client-id"}` | Send natural language input; returns pending command proposals or initiates agent tasks. In `auto` mode, proposals that pass `agent.NeedsApproval` (no destructive floor) are queued server-side (audited under actor `auto`) and excluded from `proposals`; destructive or `ask_permission` proposals wait as pending decisions for `POST /api/v1/decisions/{id}`. |
+| `POST` | `/api/v1/chat` | `{"message": "...", "session_id": "...", "turn_id": "optional-client-id"}` | Send natural language input; returns pending command proposals or initiates agent tasks. In `auto` mode, proposals that pass `agent.NeedsApproval` (no destructive floor) are queued server-side (audited under actor `auto`) and excluded from `proposals`; destructive or `ask_permission` proposals wait as pending decisions for `POST /api/v1/decisions/{id}`. The reply carries `usage` (`input_tokens`, `output_tokens`) when the model provider reports it. |
 
 ---
 

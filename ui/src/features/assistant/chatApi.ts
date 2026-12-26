@@ -9,6 +9,8 @@ export type ChatResponse = {
   session_id?: string
   turn_id?: string
   approval_required_count?: number
+  /** What the model provider counted. Missing when it reports nothing. */
+  usage?: { input_tokens: number; output_tokens: number }
   data?: {
     intent?: string
     message?: string

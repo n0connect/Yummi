@@ -15,7 +15,8 @@ export function TurnStatusLine({ status }: { status: TurnStatus }): JSX.Element 
   const tokens = status.tokens >= 1000 ? `${(status.tokens / 1000).toFixed(1)}k` : status.tokens
   return (
     <span className={`chat-turn-status chat-turn-status-${status.kind}`}>
-      {t(LABELS[status.kind])}{' · ~'}{tokens} {t('assistant.turnStatusTokensSuffix')}
+      {t(LABELS[status.kind])}{status.exact ? ' · ' : ' · ~'}{tokens}{' '}
+      {t(status.exact ? 'assistant.turnStatusTokensCounted' : 'assistant.turnStatusTokensSuffix')}
     </span>
   )
 }

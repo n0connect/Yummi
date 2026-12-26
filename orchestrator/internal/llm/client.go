@@ -288,6 +288,9 @@ type ollamaResponse struct {
 	Message Message `json:"message"`
 	Done    bool    `json:"done"`
 	Error   string  `json:"error,omitempty"`
+	// The token counts come with the last line of a stream.
+	PromptEvalCount int `json:"prompt_eval_count,omitempty"`
+	EvalCount       int `json:"eval_count,omitempty"`
 }
 
 func (c *Client) postChat(ctx context.Context, messages []Message, stream bool) (*http.Response, error) {
@@ -378,6 +381,7 @@ func (c *Client) doStream(ctx context.Context, messages []Message, onChunk func(
 				}
 				thinking.WriteString(chunk.Message.Thinking)
 				if chunk.Done {
+					reportUsage(ctx, chunk.PromptEvalCount, chunk.EvalCount)
 					break
 				}
 			}
