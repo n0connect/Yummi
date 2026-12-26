@@ -10,6 +10,7 @@ import { t } from '../../shared/i18n/strings'
 import './AgentTerminalsPage.css'
 import { describeError } from '../../shared/errors/errors'
 import { logger } from '../../shared/logging/logger'
+import { syncTerminalOutput, type RenderedTerminalState } from './terminalSync'
 
 // Watch-only view of the terminals the AGENT opened in the sandbox. The
 // operator cannot type into these — xterm runs with disableStdin: true and the
@@ -39,7 +40,7 @@ export function AgentTerminalsPage() {
   const [confirmCloseId, setConfirmCloseId] = useState<string | null>(null)
   const paneRef = useRef<HTMLDivElement | null>(null)
   const termRef = useRef<Terminal | null>(null)
-  const lastRenderedRef = useRef<string | null>(null)
+  const lastRenderedRef = useRef<RenderedTerminalState | null>(null)
   const followRef = useRef(follow)
   const confirmTimerRef = useRef<number | undefined>(undefined)
 
@@ -138,15 +139,13 @@ export function AgentTerminalsPage() {
   useEffect(() => {
     const term = termRef.current
     if (!term) return
-    const key = `${selected}\0${outputText}`
-    if (lastRenderedRef.current === key) return
-    lastRenderedRef.current = key
-    term.reset()
-    if (outputText) {
-      term.write(outputText, () => {
-        if (followRef.current) term.scrollToBottom()
-      })
-    }
+    lastRenderedRef.current = syncTerminalOutput(
+      term,
+      lastRenderedRef.current,
+      selected,
+      outputText,
+      followRef.current
+    )
   }, [selected, outputText])
 
   useEffect(() => {
