@@ -32,6 +32,29 @@ func TestParseBudgetAnswer(t *testing.T) {
 	}
 }
 
+func TestParseBudgetAnswerOnlyStopsOnWholeStopAnswer(t *testing.T) {
+	cases := []struct {
+		in    string
+		extra int
+		stop  bool
+	}{
+		{"durum nedir, devam et", budgetDefaultGrant, false},
+		{"finish the port scan first", budgetDefaultGrant, false},
+		{"don't stop, 20 more", 20, false},
+		{"stop", 0, true},
+		{"dur", 0, true},
+		{"bitir", 0, true},
+		{"finish", 0, true},
+		{"yeter", 0, true},
+	}
+	for _, c := range cases {
+		extra, stop := parseBudgetAnswer(c.in)
+		if extra != c.extra || stop != c.stop {
+			t.Errorf("parseBudgetAnswer(%q) = (%d,%v), want (%d,%v)", c.in, extra, stop, c.extra, c.stop)
+		}
+	}
+}
+
 func TestGrantBudgetCapsAtTotal(t *testing.T) {
 	if got := grantBudget(15, 10); got != 25 {
 		t.Errorf("grantBudget(15,10)=%d want 25", got)

@@ -56,17 +56,36 @@ func budgetPauseQuestion(budget int) string {
 		"(max %d per decision), or \"stop\" to end the task here.", budgetPausePrefix, budget, budgetMaxGrant)
 }
 
+var budgetStopWords = map[string]bool{
+	"stop":   true,
+	"dur":    true,
+	"bitir":  true,
+	"finish": true,
+	"yeter":  true,
+}
+
 // parseBudgetAnswer interprets the operator's reply to a budget pause.
-// "stop"-style replies end the task; a number grants that many steps; any
+// It stops only when the entire answer consists of stop words (so phrases like
+// "durum nedir, devam et", "finish the port scan first", or "don't stop, 20 more"
+// never terminate the task). Otherwise a number grants that many steps, and any
 // other reply grants the default.
 func parseBudgetAnswer(answer string) (extra int, stop bool) {
 	low := strings.ToLower(strings.TrimSpace(answer))
-	for _, w := range []string{"stop", "dur", "bitir", "finish", "yeter"} {
-		if strings.Contains(low, w) {
+	fields := strings.Fields(low)
+	if len(fields) > 0 {
+		allStop := true
+		for _, f := range fields {
+			tok := strings.Trim(f, ".,;:!?\"'")
+			if tok == "" || !budgetStopWords[tok] {
+				allStop = false
+				break
+			}
+		}
+		if allStop {
 			return 0, true
 		}
 	}
-	for _, f := range strings.Fields(low) {
+	for _, f := range fields {
 		if n, err := strconv.Atoi(strings.Trim(f, ".,;:!")); err == nil {
 			return clampGrant(n), false
 		}
