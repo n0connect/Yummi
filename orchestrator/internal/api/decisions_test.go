@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -369,5 +371,106 @@ func TestDecisionsSingleShotConcurrencyExpiryAndSessionOwnership(t *testing.T) {
 	_ = json.Unmarshal(wExp.Body.Bytes(), &expProb)
 	if expProb.Code != "OR-PRP-002" {
 		t.Fatalf("expired proposal code = %q, want OR-PRP-002", expProb.Code)
+	}
+}
+
+func TestDecisionsRejectionAuditsAndForwardsReasonToModel(t *testing.T) {
+	var seenBodies []string
+	var bodyMu sync.Mutex
+	modelSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		bodyMu.Lock()
+		seenBodies = append(seenBodies, string(raw))
+		bodyMu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"{\"intent\":\"explain\",\"message\":\"Understood, staying read-only.\",\"confidence\":0.9}"}}]}`))
+	}))
+	t.Cleanup(modelSrv.Close)
+
+	sm := openTestManager(t)
+	if err := sm.Create(&session.Session{ID: "s1", Name: "Session 1"}); err != nil {
+		t.Fatal(err)
+	}
+	approvals := conductor.NewApprovalStore(time.Minute)
+	assistant, err := conductor.NewEngineWithOverrides(t.TempDir(), "", "test-model", conductor.TierOverrides{
+		CloudBaseURL: modelSrv.URL,
+		CloudModel:   "test-model",
+		CloudAPIKey:  "test-key",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := NewRouter(Deps{
+		Config:    &config.Config{OperatorAllowedPeers: "127.0.0.1/32"},
+		Sessions:  sm,
+		Approvals: approvals,
+		Assistant: assistant,
+	})
+
+	approvals.Put("s1", conductor.Proposal{
+		ID:               "p-rej-1",
+		Command:          "rm -rf /srv/data",
+		RiskLevel:        "critical",
+		RequiresApproval: true,
+	})
+
+	// Reject with a reason via unified decisions route.
+	wRej := doDecisionReq(t, router, http.MethodPost, "/api/v1/decisions/prop_p-rej-1", map[string]any{
+		"session_id": "s1",
+		"choice":     "deny",
+		"reason":     "do not modify /srv, read-only assessment",
+	})
+	if wRej.Code != http.StatusOK {
+		t.Fatalf("reject decision = %d: %s", wRej.Code, wRej.Body.String())
+	}
+
+	// Rejected proposal cannot be approved later via legacy route.
+	wLate := doDecisionReq(t, router, http.MethodPost, "/api/v1/chat/approve", map[string]any{
+		"session_id":  "s1",
+		"proposal_id": "p-rej-1",
+	})
+	if wLate.Code != http.StatusNotFound {
+		t.Fatalf("approving rejected proposal got %d, want 404", wLate.Code)
+	}
+
+	// Rejection is recorded in the session audit log.
+	auditRows, err := sm.ListAudit("s1", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundAudit := false
+	for _, row := range auditRows {
+		if row.EventType == "assistant.proposal.rejected" && row.Actor == "user" &&
+			strings.Contains(row.Payload, "do not modify /srv, read-only assessment") {
+			foundAudit = true
+			break
+		}
+	}
+	if !foundAudit {
+		t.Fatalf("expected assistant.proposal.rejected audit entry with reason, got %+v", auditRows)
+	}
+
+	// Next chat turn forwards the rejection reason to the model as an operator decision (not a tool execution result).
+	wChat := doDecisionReq(t, router, http.MethodPost, "/api/v1/chat", map[string]any{
+		"session_id": "s1",
+		"message":    "what should we do instead?",
+	})
+	if wChat.Code != http.StatusOK {
+		t.Fatalf("follow-up chat = %d: %s", wChat.Code, wChat.Body.String())
+	}
+	bodyMu.Lock()
+	defer bodyMu.Unlock()
+	if len(seenBodies) == 0 {
+		t.Fatal("model server received no requests")
+	}
+	reqBody := seenBodies[0]
+	if !strings.Contains(reqBody, "[OPERATOR DECISION]") {
+		t.Fatalf("model request missing [OPERATOR DECISION] framing: %s", reqBody)
+	}
+	if strings.Contains(reqBody, "[TOOL EXECUTION RESULT]") {
+		t.Fatalf("rejected proposal must not be framed as [TOOL EXECUTION RESULT]: %s", reqBody)
+	}
+	if !strings.Contains(reqBody, "do not modify /srv, read-only assessment") || !strings.Contains(reqBody, "rm -rf /srv/data") {
+		t.Fatalf("model request missing rejected command or reason: %s", reqBody)
 	}
 }

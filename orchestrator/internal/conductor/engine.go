@@ -838,3 +838,34 @@ func (e *Engine) AppendObservation(sessionID, command, output, execErr string) {
 	e.history[sessionID] = capHistory(append(e.history[sessionID], llm.Message{Role: "user", Content: b.String()}))
 	e.histMu.Unlock()
 }
+
+// RecordDecisionFeedback records an operator decision (such as rejecting a
+// proposed command or withholding suspicious output) in the session's in-memory
+// history without mislabeling it as a tool execution result.
+func (e *Engine) RecordDecisionFeedback(sessionID, subject, outcome, reason string) {
+	if e == nil || sessionID == "" {
+		return
+	}
+	var b strings.Builder
+	b.WriteString("[OPERATOR DECISION]\n")
+	if subject != "" {
+		b.WriteString("Subject: ")
+		b.WriteString(subject)
+		b.WriteString("\n")
+	}
+	if outcome != "" {
+		b.WriteString("Outcome: ")
+		b.WriteString(outcome)
+		b.WriteString("\n")
+	}
+	if trimmed := strings.TrimSpace(reason); trimmed != "" {
+		b.WriteString("Reason: ")
+		b.WriteString(trimmed)
+		b.WriteString("\n")
+	}
+	b.WriteString("[END DECISION]")
+
+	e.histMu.Lock()
+	e.history[sessionID] = capHistory(append(e.history[sessionID], llm.Message{Role: "user", Content: b.String()}))
+	e.histMu.Unlock()
+}

@@ -517,11 +517,7 @@ func (s *DecisionService) RejectProposal(sessionID, proposalID, reason string) (
 		"reason":      trimmed,
 	})
 	if s.assistant != nil {
-		note := "Operator rejected proposed command."
-		if trimmed != "" {
-			note = "Operator rejected proposed command. Reason: " + trimmed
-		}
-		s.assistant.AppendObservation(sid, item.Proposal.Command, "", note)
+		s.assistant.RecordDecisionFeedback(sid, item.Proposal.Command, "rejected_command", trimmed)
 	}
 	s.notifyChanged(sid, "prop_"+proposalID, "rejected")
 	return item, nil
@@ -655,8 +651,8 @@ func (s *DecisionService) ResolveEgress(requestedSessionID, execID string, appro
 		"status":       rec.Status,
 		"reason":       trimmed,
 	})
-	if !approved && trimmed != "" && s.assistant != nil {
-		s.assistant.AppendObservation(normalizeSessionID(rec.SessionID), rec.Command, "", "Operator denied external network access to "+target+". Reason: "+trimmed)
+	if !approved && s.assistant != nil {
+		s.assistant.RecordDecisionFeedback(normalizeSessionID(rec.SessionID), rec.Command, "denied_egress:"+target, trimmed)
 	}
 	action := "approved"
 	if !approved {
@@ -696,8 +692,8 @@ func (s *DecisionService) ResolveExecutionThreat(requestedSessionID, execID stri
 		"security_banner": rec.SecurityBanner,
 		"reason":          trimmed,
 	})
-	if !approved && trimmed != "" && s.assistant != nil {
-		s.assistant.AppendObservation(normalizeSessionID(rec.SessionID), rec.Command, "", "Operator withheld command output from model. Reason: "+trimmed)
+	if !approved && s.assistant != nil {
+		s.assistant.RecordDecisionFeedback(normalizeSessionID(rec.SessionID), rec.Command, "withheld_output", trimmed)
 	}
 	action := "approved"
 	if !approved {
