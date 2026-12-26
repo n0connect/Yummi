@@ -1,9 +1,11 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useState } from 'react'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Routes, Route, Outlet } from 'react-router-dom'
 import './app.css'
 import { StatusBar } from '../features/statusbar/StatusBar'
 import { OperatorTrustRail } from '../features/operator/OperatorTrustRail'
 import { ChatPage } from '../pages/chat/ChatPage'
+import { createAppQueryClient } from '../shared/api/queryClient'
 import { t } from '../shared/i18n/strings'
 
 const TerminalPage = lazy(() => import('../pages/terminal/TerminalPage').then(module => ({ default: module.TerminalPage })))
@@ -28,20 +30,23 @@ function Layout() {
 }
 
 export function App(): JSX.Element {
+  const [queryClient] = useState(createAppQueryClient)
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route element={<Layout />}>
-          <Route path="/" element={<ChatPage />} />
-          <Route path="/terminal" element={<TerminalPage />} />
-          <Route path="/desktop" element={<DesktopPage />} />
-          <Route path="/trace" element={<TracePage />} />
-          <Route path="/agent-terminals" element={<AgentTerminalsPage />} />
-          <Route path="/logs" element={<LogsPage />} />
-          <Route path="/gateway" element={<GatewayPage />} />
-          <Route path="/health" element={<HealthPage />} />
-        </Route>
-      </Routes>
-    </BrowserRouter>
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <Routes>
+          <Route element={<Layout />}>
+            <Route path="/" element={<ChatPage />} />
+            <Route path="/terminal" element={<TerminalPage />} />
+            <Route path="/desktop" element={<DesktopPage />} />
+            <Route path="/trace" element={<TracePage />} />
+            <Route path="/agent-terminals" element={<AgentTerminalsPage />} />
+            <Route path="/logs" element={<LogsPage />} />
+            <Route path="/gateway" element={<GatewayPage />} />
+            <Route path="/health" element={<HealthPage />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </QueryClientProvider>
   )
 }

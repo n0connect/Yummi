@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import ReconnectingWebSocket from 'partysocket/ws'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
@@ -20,11 +21,15 @@ type Props = {
   onConnectedChange?: (connected: boolean) => void
 }
 
+const MIN_RECONNECT_MS = 1500
+const MAX_RECONNECT_MS = 10_000
+const GROW_FACTOR = 1.5
+
 export function TerminalPanel({ compact = false, onConnectedChange }: Props = {}): JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitAddonRef = useRef<FitAddon | null>(null)
-  const socketRef = useRef<WebSocket | null>(null)
+  const socketRef = useRef<ReconnectingWebSocket | null>(null)
   const [connected, setConnected] = useState(false)
 
   // ── Mount xterm.js + WebSocket ────────────────────────────────────────────
@@ -61,69 +66,65 @@ export function TerminalPanel({ compact = false, onConnectedChange }: Props = {}
     termRef.current = term
     fitAddonRef.current = fitAddon
 
-    // ── WebSocket with exponential backoff reconnect ──────────────────────
-    let retries = 0
     let disposed = false
-    let retryTimer: number | undefined
-    let ws: WebSocket
 
     const sendResize = (cols: number, rows: number) => {
       const s = socketRef.current
-      if (s?.readyState === WebSocket.OPEN) {
+      if (s?.readyState === ReconnectingWebSocket.OPEN) {
         s.send(JSON.stringify({ type: 'resize', cols, rows }))
       }
     }
 
-    const connect = () => {
+    const ws = new ReconnectingWebSocket(websocketURL('/ws/terminal'), [], {
+      minReconnectionDelay: MIN_RECONNECT_MS,
+      maxReconnectionDelay: MAX_RECONNECT_MS,
+      reconnectionDelayGrowFactor: GROW_FACTOR,
+      connectionTimeout: 4000,
+      maxEnqueuedMessages: 0,
+    })
+    // Binary frames: PTY I/O arrives as ArrayBuffer
+    ws.binaryType = 'arraybuffer'
+    socketRef.current = ws
+
+    ws.addEventListener('open', () => {
+      if (disposed) { ws.close(); return }
+      setConnected(true)
+      term.write(`\r\n\x1b[32m${t('terminalPanel.connectedMsg')}\x1b[0m\r\n`)
+      // Send initial terminal size so the PTY allocates correctly.
+      sendResize(term.cols, term.rows)
+    })
+
+    ws.addEventListener('message', e => {
       if (disposed) return
-      ws = new WebSocket(websocketURL('/ws/terminal'))
-      // Binary frames: PTY I/O arrives as ArrayBuffer
-      ws.binaryType = 'arraybuffer'
-      socketRef.current = ws
-
-      ws.onopen = () => {
-        if (disposed) { ws.close(); return }
-        setConnected(true)
-        retries = 0
-        term.write(`\r\n\x1b[32m${t('terminalPanel.connectedMsg')}\x1b[0m\r\n`)
-        // Send initial terminal size so the PTY allocates correctly.
-        sendResize(term.cols, term.rows)
+      if (e.data instanceof ArrayBuffer) {
+        term.write(new Uint8Array(e.data))
+      } else {
+        term.write(e.data as string)
       }
+    })
 
-      ws.onmessage = e => {
-        if (disposed) return
-        if (e.data instanceof ArrayBuffer) {
-          term.write(new Uint8Array(e.data))
-        } else {
-          term.write(e.data as string)
-        }
-      }
+    ws.addEventListener('close', () => {
+      if (disposed) return
+      setConnected(false)
+      const nextSecs = Math.round(
+        Math.min(MIN_RECONNECT_MS * Math.pow(GROW_FACTOR, ws.retryCount), MAX_RECONNECT_MS) / 100
+      ) / 10
+      term.write(`\r\n\x1b[31m${t('terminalPanel.disconnectedMsgBefore')}${nextSecs}${t('terminalPanel.disconnectedMsgAfter')}\x1b[0m\r\n`)
+    })
 
-      ws.onclose = () => {
-        if (disposed) return
-        setConnected(false)
-        retries++
-        const delay = Math.min(1500 * retries, 10_000)
-        term.write(`\r\n\x1b[31m${t('terminalPanel.disconnectedMsgBefore')}${delay / 1000}${t('terminalPanel.disconnectedMsgAfter')}\x1b[0m\r\n`)
-        retryTimer = window.setTimeout(connect, delay)
-      }
-
-      ws.onerror = () => {
-        if (disposed) return
-        term.write(`\r\n\x1b[31m${t('terminalPanel.errorMsg')}\x1b[0m\r\n`)
-      }
-    }
+    ws.addEventListener('error', () => {
+      if (disposed) return
+      term.write(`\r\n\x1b[31m${t('terminalPanel.errorMsg')}\x1b[0m\r\n`)
+    })
 
     // Every keystroke / paste goes directly to the PTY as binary bytes.
     // This replaces the old <input>+submit model — xterm handles echoing.
     const dataDispose = term.onData(data => {
       const s = socketRef.current
-      if (s?.readyState === WebSocket.OPEN) {
+      if (s?.readyState === ReconnectingWebSocket.OPEN) {
         s.send(new TextEncoder().encode(data))
       }
     })
-
-    connect()
 
     // ── Resize observer — refit and notify backend ────────────────────────
     const resizeObserver = new ResizeObserver(() => {
@@ -135,10 +136,9 @@ export function TerminalPanel({ compact = false, onConnectedChange }: Props = {}
 
     return () => {
       disposed = true
-      if (retryTimer) clearTimeout(retryTimer)
       dataDispose.dispose()
       resizeObserver.disconnect()
-      socketRef.current?.close()
+      ws.close()
       term.dispose()
     }
     // Terminal and WebSocket connection lifecycle is established once on mount

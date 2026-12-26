@@ -1,101 +1,125 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useCallback } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { GatewayRule, GatewayAuditRow, GatewayStatus, GatewayEgressMode, GatewayEgressModeResponse } from '../../entities/types'
 import { fetchJSON, sendJSON } from '../../shared/api/http'
 import { logger } from '../../shared/logging/logger'
 
 const POLL_MS = 5_000
 
-export function useGatewayStatus() {
-  const [gateway, setGateway] = useState<GatewayStatus | null>(null)
-  const refresh = useCallback(async () => {
-    try {
-      const status = await fetchJSON<GatewayStatus>('/api/v1/gateway/status')
-      if (status) setGateway(status)
-    } catch (err) {
-      logger.failure('read gateway status', err, 'warn')
-      setGateway({ status: 'disconnected', level: 0, rules_active: false, policy_kernel_consistent: false, enforcement_generation: 0 })
-    }
-  }, [])
-  usePolling(refresh)
-  return { gateway, refresh }
+const DISCONNECTED_GATEWAY: GatewayStatus = {
+  status: 'disconnected',
+  level: 0,
+  rules_active: false,
+  policy_kernel_consistent: false,
+  enforcement_generation: 0,
 }
 
-// usePolling runs refresh once, then every intervalMs, cleaning up on
-// unmount — the exact "call refresh + setInterval + clearInterval" shape
-// every hook below previously duplicated.
-function usePolling(refresh: () => void, intervalMs = POLL_MS): void {
-  useEffect(() => {
-    refresh()
-    const id = setInterval(refresh, intervalMs)
-    return () => clearInterval(id)
-  }, [refresh, intervalMs])
+export function useGatewayStatus() {
+  const { data, refetch } = useQuery({
+    queryKey: ['gateway', 'status'],
+    queryFn: async ({ signal }): Promise<GatewayStatus> => {
+      try {
+        const status = await fetchJSON<GatewayStatus>('/api/v1/gateway/status', { signal })
+        return status ?? DISCONNECTED_GATEWAY
+      } catch (err) {
+        logger.failure('read gateway status', err, 'warn')
+        return DISCONNECTED_GATEWAY
+      }
+    },
+    refetchInterval: POLL_MS,
+  })
+
+  const refresh = useCallback(async () => {
+    await refetch()
+  }, [refetch])
+
+  return { gateway: data ?? null, refresh }
 }
+
+type RulesResponse = { rules?: GatewayRule[]; status?: GatewayStatus['status'] }
 
 export function useGatewayRules() {
-  const [rules, setRules] = useState<GatewayRule[]>([])
-  const [status, setStatus] = useState<GatewayStatus['status']>('not_configured')
+  const { data, isError, refetch } = useQuery({
+    queryKey: ['gateway', 'rules'],
+    queryFn: async ({ signal }) => {
+      try {
+        return await fetchJSON<RulesResponse>('/api/v1/gateway/rules', { signal })
+      } catch (err) {
+        logger.failure('list gateway rules', err, 'warn')
+        throw err
+      }
+    },
+    refetchInterval: POLL_MS,
+  })
 
   const refresh = useCallback(async () => {
-    try {
-      const data = await fetchJSON<{ rules?: GatewayRule[]; status?: GatewayStatus['status'] }>('/api/v1/gateway/rules')
-      setRules(data?.rules ?? [])
-      setStatus(data?.status ?? 'connected')
-    } catch (err) {
-      logger.failure('list gateway rules', err, 'warn')
-      setStatus('disconnected')
-    }
-  }, [])
+    await refetch()
+  }, [refetch])
 
-  usePolling(refresh)
+  const status: GatewayStatus['status'] = isError
+    ? 'disconnected'
+    : (data ? (data.status ?? 'connected') : 'not_configured')
 
-  return { rules, status, refresh }
+  return { rules: data?.rules ?? [], status, refresh }
 }
 
+type AuditResponse = { rows?: GatewayAuditRow[]; chain_verified?: boolean }
+
 export function useGatewayAudit(limit = 50) {
-  const [rows, setRows] = useState<GatewayAuditRow[]>([])
-  const [chainVerified, setChainVerified] = useState(false)
+  const { data, refetch } = useQuery({
+    queryKey: ['gateway', 'audit', limit],
+    queryFn: async ({ signal }) => {
+      try {
+        return await fetchJSON<AuditResponse>(`/api/v1/gateway/audit?limit=${limit}`, { signal })
+      } catch (err) {
+        // The last known rows stay; the rules hook shows the connection state.
+        logger.failure('read gateway audit log', err, 'warn')
+        throw err
+      }
+    },
+    refetchInterval: POLL_MS,
+  })
 
   const refresh = useCallback(async () => {
-    try {
-      const data = await fetchJSON<{ rows?: GatewayAuditRow[]; chain_verified?: boolean }>(
-        `/api/v1/gateway/audit?limit=${limit}`)
-      setRows(data?.rows ?? [])
-      setChainVerified(Boolean(data?.chain_verified))
-    } catch (err) {
-      // The last known rows stay; the rules hook shows the connection state.
-      logger.failure('read gateway audit log', err, 'warn')
-    }
-  }, [limit])
+    await refetch()
+  }, [refetch])
 
-  usePolling(refresh)
-
-  return { rows, chainVerified, refresh }
+  return {
+    rows: data?.rows ?? [],
+    chainVerified: Boolean(data?.chain_verified),
+    refresh,
+  }
 }
 
 export function useEgressMode() {
-  const [mode, setModeState] = useState<GatewayEgressMode>('block_all')
-  const [status, setStatus] = useState<GatewayEgressModeResponse['status']>('not_configured')
-
-  const refresh = useCallback(async () => {
-    try {
-      const data = await fetchJSON<GatewayEgressModeResponse>('/api/v1/gateway/egress-mode')
-      if (data?.mode) setModeState(data.mode)
-      setStatus(data?.status ?? 'connected')
-    } catch (err) {
-      logger.failure('read egress mode', err, 'warn')
-      setStatus('unreachable')
-    }
-  }, [])
+  const queryClient = useQueryClient()
+  const { data, isError, refetch } = useQuery({
+    queryKey: ['gateway', 'egress-mode'],
+    queryFn: async ({ signal }) => {
+      try {
+        return await fetchJSON<GatewayEgressModeResponse>('/api/v1/gateway/egress-mode', { signal })
+      } catch (err) {
+        logger.failure('read egress mode', err, 'warn')
+        throw err
+      }
+    },
+    refetchInterval: POLL_MS,
+  })
 
   const setMode = useCallback(async (m: GatewayEgressMode) => {
     await setEgressMode(m)
-    setModeState(m) // optimistic
-    await refresh()
-  }, [refresh])
+    queryClient.setQueryData<GatewayEgressModeResponse>(['gateway', 'egress-mode'], prev => ({
+      ...(prev ?? { status: 'connected' }),
+      mode: m,
+    }))
+    await refetch()
+  }, [queryClient, refetch])
 
-  usePolling(refresh)
+  const status: GatewayEgressModeResponse['status'] = isError
+    ? 'unreachable'
+    : (data ? (data.status ?? 'connected') : 'not_configured')
 
-  return { mode, status, setMode }
+  return { mode: data?.mode ?? 'block_all', status, setMode }
 }
 
 export async function setEgressMode(mode: GatewayEgressMode): Promise<void> {
@@ -117,36 +141,36 @@ export type HostnameList = 'allow' | 'block'
 type HostnamePolicy = { allow?: string[]; block?: string[]; status?: string }
 
 export function useHostnamePolicy() {
-  const [allow, setAllow] = useState<string[]>([])
-  const [block, setBlock] = useState<string[]>([])
-  const [status, setStatus] = useState<GatewayStatus['status']>('not_configured')
-
-  const apply = useCallback((data: HostnamePolicy) => {
-    setAllow(data.allow ?? [])
-    setBlock(data.block ?? [])
-    setStatus((data.status as GatewayStatus['status']) ?? 'connected')
-  }, [])
-
-  const refresh = useCallback(async () => {
-    try {
-      apply((await fetchJSON<HostnamePolicy>('/api/v1/gateway/hostname-policy')) ?? {})
-    } catch (err) {
-      logger.failure('read hostname policy', err, 'warn')
-      setStatus('disconnected')
-    }
-  }, [apply])
+  const queryClient = useQueryClient()
+  const { data, isError } = useQuery({
+    queryKey: ['gateway', 'hostname-policy'],
+    queryFn: async ({ signal }) => {
+      try {
+        return (await fetchJSON<HostnamePolicy>('/api/v1/gateway/hostname-policy', { signal })) ?? {}
+      } catch (err) {
+        logger.failure('read hostname policy', err, 'warn')
+        throw err
+      }
+    },
+    refetchInterval: POLL_MS,
+  })
 
   // add/remove return the updated lists, so apply them directly (no refetch).
   const add = useCallback(async (list: HostnameList, pattern: string) => {
-    apply(await editHostnameRule('POST', list, pattern))
-  }, [apply])
+    const updated = await editHostnameRule('POST', list, pattern)
+    queryClient.setQueryData<HostnamePolicy>(['gateway', 'hostname-policy'], updated)
+  }, [queryClient])
+
   const remove = useCallback(async (list: HostnameList, pattern: string) => {
-    apply(await editHostnameRule('DELETE', list, pattern))
-  }, [apply])
+    const updated = await editHostnameRule('DELETE', list, pattern)
+    queryClient.setQueryData<HostnamePolicy>(['gateway', 'hostname-policy'], updated)
+  }, [queryClient])
 
-  usePolling(refresh)
+  const status: GatewayStatus['status'] = isError
+    ? 'disconnected'
+    : (data ? ((data.status as GatewayStatus['status']) ?? 'connected') : 'not_configured')
 
-  return { allow, block, status, add, remove }
+  return { allow: data?.allow ?? [], block: data?.block ?? [], status, add, remove }
 }
 
 async function editHostnameRule(

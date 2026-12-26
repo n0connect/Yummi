@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { fetchJSON } from '../../shared/api/http'
 import { logger } from '../../shared/logging/logger'
 
@@ -21,27 +21,21 @@ export type HealthMetricsResponse = {
 const POLL_MS = 5_000
 
 export function useHealthMetrics(window: string = '5m'): HealthMetricsResponse | null {
-  const [data, setData] = useState<HealthMetricsResponse | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-
-    async function poll() {
+  const { data } = useQuery({
+    queryKey: ['system', 'health-metrics', window],
+    queryFn: async ({ signal }) => {
       try {
-        const metrics = await fetchJSON<HealthMetricsResponse>(`/api/v1/system/health-metrics?window=${window}`)
-        if (metrics && !cancelled) setData(metrics)
+        return await fetchJSON<HealthMetricsResponse>(
+          `/api/v1/system/health-metrics?window=${encodeURIComponent(window)}`,
+          { signal }
+        )
       } catch (err) {
-        logger.failure('read health metrics', err, 'warn') // the last value stays
+        logger.failure('read health metrics', err, 'warn')
+        throw err
       }
-    }
+    },
+    refetchInterval: POLL_MS,
+  })
 
-    poll()
-    const id = setInterval(poll, POLL_MS)
-    return () => {
-      cancelled = true
-      clearInterval(id)
-    }
-  }, [window])
-
-  return data
+  return data ?? null
 }

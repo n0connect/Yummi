@@ -1,34 +1,53 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { NavLink } from 'react-router-dom'
-import type { AgentCapabilities, AgentDelegationRun, GatewayStatus } from '../../entities/types'
+import type { AgentCapabilities, AgentDelegationRun } from '../../entities/types'
 import { fetchJSON } from '../../shared/api/http'
 import { t } from '../../shared/i18n/strings'
 import { useChatStream, type EventConnectionState } from '../chat/useChatStream'
+import { useGatewayStatus } from '../gateway/useGatewayData'
 import { deriveTrustState } from './operatorTrust'
 import { logger } from '../../shared/logging/logger'
 
+const POLL_MS = 5_000
 const readableCapability = (value: string) => value.replace(/_/g, ' ')
 
 export function OperatorTrustRail(): JSX.Element {
+  const queryClient = useQueryClient()
   const [events, setEvents] = useState<EventConnectionState>('connecting')
-  const [gateway, setGateway] = useState<GatewayStatus | null>(null)
-  const [caps, setCaps] = useState<AgentCapabilities | null>(null)
-  const [delegations, setDelegations] = useState<AgentDelegationRun[]>([])
+  const { gateway } = useGatewayStatus()
+
+  const { data: caps = null } = useQuery({
+    queryKey: ['agent', 'capabilities'],
+    queryFn: async ({ signal }) => {
+      try {
+        return await fetchJSON<AgentCapabilities>('/api/v1/agent/capabilities', { signal })
+      } catch (err) {
+        logger.tolerate('read agent capabilities')(err)
+        throw err
+      }
+    },
+    refetchInterval: POLL_MS,
+  })
+
+  const { data: delegations = [] } = useQuery({
+    queryKey: ['agent', 'delegations'],
+    queryFn: async ({ signal }) => {
+      try {
+        return await fetchJSON<AgentDelegationRun[]>('/api/v1/agent/delegations', { signal })
+      } catch (err) {
+        logger.tolerate('list delegations')(err)
+        throw err
+      }
+    },
+    refetchInterval: POLL_MS,
+  })
 
   const refresh = useCallback(() => {
-    fetchJSON<GatewayStatus>('/api/v1/gateway/status').then(setGateway).catch(err => {
-      logger.failure('read gateway status', err, 'warn')
-      setGateway({ status: 'disconnected', level: 0, rules_active: false, policy_kernel_consistent: false, enforcement_generation: 0 })
-    })
-    fetchJSON<AgentCapabilities>('/api/v1/agent/capabilities').then(setCaps).catch(logger.tolerate('read agent capabilities'))
-    fetchJSON<AgentDelegationRun[]>('/api/v1/agent/delegations').then(setDelegations).catch(logger.tolerate('list delegations'))
-  }, [])
-
-  useEffect(() => {
-    refresh()
-    const timer = window.setInterval(refresh, 5_000)
-    return () => window.clearInterval(timer)
-  }, [refresh])
+    void queryClient.invalidateQueries({ queryKey: ['gateway', 'status'] })
+    void queryClient.invalidateQueries({ queryKey: ['agent', 'capabilities'] })
+    void queryClient.invalidateQueries({ queryKey: ['agent', 'delegations'] })
+  }, [queryClient])
 
   useChatStream({ onConnectionState: setEvents, onReconnect: refresh })
   const trust = deriveTrustState(events, gateway)

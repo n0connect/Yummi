@@ -1,6 +1,16 @@
+import { createElement, type ReactNode } from 'react'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, waitFor } from '@testing-library/react'
+import { createAppQueryClient } from '../../shared/api/queryClient'
 import { useGatewayRules, useEgressMode, setEgressMode } from './useGatewayData'
+
+function createWrapper() {
+  const client = createAppQueryClient()
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return createElement(QueryClientProvider, { client }, children)
+  }
+}
 
 describe('useGatewayRules', () => {
   beforeEach(() => {
@@ -11,9 +21,16 @@ describe('useGatewayRules', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('fetches and returns rules', async () => {
-    const { result } = renderHook(() => useGatewayRules())
+    const { result } = renderHook(() => useGatewayRules(), { wrapper: createWrapper() })
     await waitFor(() => expect(result.current.rules.length).toBe(1))
     expect(result.current.rules[0].source).toBe('manual')
+  })
+
+  it('marks status disconnected on fetch failure', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('gateway down') }))
+    const { result } = renderHook(() => useGatewayRules(), { wrapper: createWrapper() })
+    await waitFor(() => expect(result.current.status).toBe('disconnected'))
+    expect(result.current.rules).toEqual([])
   })
 })
 
@@ -30,7 +47,7 @@ describe('useEgressMode', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('fetches and returns the 4-mode egress state', async () => {
-    const { result } = renderHook(() => useEgressMode())
+    const { result } = renderHook(() => useEgressMode(), { wrapper: createWrapper() })
     await waitFor(() => expect(result.current.mode).toBe('block_except_rules'))
     expect(result.current.status).toBe('connected')
   })

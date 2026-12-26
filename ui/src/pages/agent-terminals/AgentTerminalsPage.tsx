@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchJSON } from '../../shared/api/http'
 import { t } from '../../shared/i18n/strings'
 import './AgentTerminalsPage.css'
@@ -26,59 +27,54 @@ const LIST_MS = 3000
 const READ_MS = 1500
 
 export function AgentTerminalsPage() {
-  const [terminals, setTerminals] = useState<AgentTerminal[]>([])
+  const queryClient = useQueryClient()
   const [selected, setSelected] = useState<string>('')
-  const [output, setOutput] = useState<TerminalOutput | null>(null)
-  const [error, setError] = useState<string>('')
+  const [closeError, setCloseError] = useState<string>('')
   const [follow, setFollow] = useState(true)
   const [confirmCloseId, setConfirmCloseId] = useState<string | null>(null)
   const paneRef = useRef<HTMLPreElement | null>(null)
   const confirmTimerRef = useRef<number | undefined>(undefined)
 
-  useEffect(() => {
-    let alive = true
-    const load = async () => {
+  const listQuery = useQuery({
+    queryKey: ['agent-terminals'],
+    queryFn: async ({ signal }) => {
       try {
-        const res = await fetchJSON<{ terminals: AgentTerminal[] }>('/api/v1/agent-terminals')
-        if (!alive) return
-        setTerminals(res.terminals)
-        setError('')
-        setSelected(cur => (cur && res.terminals.some(x => x.id === cur) ? cur : res.terminals[0]?.id ?? ''))
+        const res = await fetchJSON<{ terminals: AgentTerminal[] }>('/api/v1/agent-terminals', { signal })
+        return res.terminals
       } catch (err) {
         logger.failure('load agent terminals', err, 'warn')
-        if (alive) setError(`${t('agentTerm.loadError')} ${describeError(err)}`)
+        throw err
       }
-    }
-    void load()
-    const timer = window.setInterval(load, LIST_MS)
-    return () => {
-      alive = false
-      window.clearInterval(timer)
-    }
-  }, [])
+    },
+    refetchInterval: LIST_MS,
+  })
+
+  const terminals = useMemo(() => listQuery.data ?? [], [listQuery.data])
 
   useEffect(() => {
-    if (!selected) {
-      setOutput(null)
-      return
-    }
-    let alive = true
-    const read = async () => {
+    setSelected(cur => (cur && terminals.some(x => x.id === cur) ? cur : terminals[0]?.id ?? ''))
+  }, [terminals])
+
+  const outputQuery = useQuery({
+    queryKey: ['agent-terminals', 'output', selected],
+    queryFn: async ({ signal }) => {
       try {
-        const res = await fetchJSON<TerminalOutput>(`/api/v1/agent-terminals/${encodeURIComponent(selected)}?lines=400`)
-        if (alive) setOutput(res)
+        return await fetchJSON<TerminalOutput>(
+          `/api/v1/agent-terminals/${encodeURIComponent(selected)}?lines=400`,
+          { signal }
+        )
       } catch (err) {
         logger.failure('load agent terminals', err, 'warn')
-        if (alive) setError(`${t('agentTerm.loadError')} ${describeError(err)}`)
+        throw err
       }
-    }
-    void read()
-    const timer = window.setInterval(read, READ_MS)
-    return () => {
-      alive = false
-      window.clearInterval(timer)
-    }
-  }, [selected])
+    },
+    enabled: Boolean(selected),
+    refetchInterval: READ_MS,
+  })
+
+  const output = selected ? (outputQuery.data ?? null) : null
+  const loadError = listQuery.error ?? outputQuery.error
+  const error = closeError || (loadError ? `${t('agentTerm.loadError')} ${describeError(loadError)}` : '')
 
   useEffect(() => {
     if (follow && paneRef.current) paneRef.current.scrollTop = paneRef.current.scrollHeight
@@ -98,15 +94,16 @@ export function AgentTerminalsPage() {
     }
     if (confirmTimerRef.current) window.clearTimeout(confirmTimerRef.current)
     setConfirmCloseId(null)
+    setCloseError('')
     try {
       await fetchJSON(`/api/v1/agent-terminals/${encodeURIComponent(id)}`, { method: 'DELETE' })
-      setTerminals(prev => prev.filter(x => x.id !== id))
+      queryClient.setQueryData<AgentTerminal[]>(['agent-terminals'], prev => (prev ?? []).filter(x => x.id !== id))
       setSelected(cur => (cur === id ? '' : cur))
     } catch (err) {
       logger.failure('close agent terminal', err)
-      setError(`${t('agentTerm.closeError')} ${describeError(err)}`)
+      setCloseError(`${t('agentTerm.closeError')} ${describeError(err)}`)
     }
-  }, [confirmCloseId])
+  }, [confirmCloseId, queryClient])
 
   return (
     <section className="agent-terminals">
