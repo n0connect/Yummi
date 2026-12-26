@@ -725,6 +725,10 @@ select {
 }
 .msg-content { flex: 1; min-width: 0; padding-top: 1px; }
 
+/* Models put "•" items on lines of their own, which markdown would run
+   together. The line stays; a written hard break then needs no second one. */
+.msg-markdown p { white-space: pre-line; }
+.msg-markdown p br { display: none; }
 .msg-markdown > :first-child { margin-top: 0; }
 .msg-markdown > :last-child { margin-bottom: 0; }
 .msg-markdown p { margin: 0.45em 0; }
