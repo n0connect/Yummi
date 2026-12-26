@@ -21,6 +21,7 @@ const secretPlaceholder = "<SECRET>"
 const credentialNames = threatscan.SecretNames + `|pass|pwd|pw|key|auth|hash|cred|session|sig|user|login`
 
 var (
+	quoteBlanker   = strings.NewReplacer(`'`, " ", `"`, " ")
 	assignmentWord = regexp.MustCompile(`^[A-Za-z_]\w*=`)
 	// secretAssignment is NAME=value, --name=value, a query or a form field
 	// whose name says that the value is a credential.
@@ -53,50 +54,11 @@ func scrubSecrets(command string) (string, bool) {
 		return "", false
 	}
 	var out strings.Builder
-	var tool string
-	next, done := nothing, 0
+	state, done := scrubState{hidden: hidden}, 0
 	for _, w := range words {
-		if w.first {
-			tool, next = "", nothing
-		}
-		raw := command[w.start:w.end]
-		replacement := raw
-		operator, value, isHereString := hereString(raw)
-		switch {
-		case hidden[w.start]:
-			next = nothing
-			if !isPlaceholder(w.text) {
-				replacement = secretPlaceholder
-			}
-		case isHereString:
-			next = nothing
-			if value == "" {
-				next = oneSecret
-			} else {
-				replacement = operator + secretPlaceholder
-			}
-		case next != nothing && !strings.HasPrefix(raw, "-"):
-			if !isPlaceholder(w.text) && (next != accountName || !slices.Contains(publicAccounts, w.text)) {
-				replacement = secretPlaceholder
-			}
-			if next != secretList {
-				next = nothing
-			}
-		default:
-			next = nothing
-			if replacement, ok = scrubWord(tool, w, raw); !ok {
-				return "", false
-			}
-			switch {
-			case tool == "" && !assignmentWord.MatchString(w.text):
-				tool = path.Base(w.text)
-			case strings.HasPrefix(w.text, "-"):
-				next = optionValue(tool, w.text)
-			case tool == "redis-cli" && strings.EqualFold(w.text, "auth"):
-				next = secretList
-			case slices.Contains(wrappers, tool) && !assignmentWord.MatchString(w.text) && w.text != "" && (w.text[0] < '0' || w.text[0] > '9'):
-				tool = path.Base(w.text)
-			}
+		replacement, ok := state.replace(w, command[w.start:w.end])
+		if !ok {
+			return "", false
 		}
 		out.WriteString(command[done:w.start])
 		out.WriteString(replacement)
@@ -104,6 +66,72 @@ func scrubSecrets(command string) (string, bool) {
 	}
 	out.WriteString(command[done:])
 	return out.String(), true
+}
+
+// scrubState is what the words so far tell about the next one.
+type scrubState struct {
+	hidden map[int]bool // credentials by their place, see positionalSecrets
+	tool   string
+	next   expected
+}
+
+// replace returns what stands for the word, which is raw in the command.
+func (s *scrubState) replace(w commandWord, raw string) (string, bool) {
+	if w.first {
+		s.tool, s.next = "", nothing
+	}
+	operator, value, isHereString := hereString(raw)
+	switch {
+	case s.hidden[w.start]:
+		s.next = nothing
+		return mask(w, raw), true
+	case isHereString:
+		s.next = nothing
+		if value == "" {
+			s.next = oneSecret
+			return raw, true
+		}
+		return operator + secretPlaceholder, true
+	case s.next != nothing && !strings.HasPrefix(raw, "-"):
+		return s.optionArgument(w, raw), true
+	}
+	s.next = nothing
+	replacement, ok := scrubWord(s.tool, w, raw)
+	s.follow(w)
+	return replacement, ok
+}
+
+// optionArgument replaces a word that an option announced as a credential.
+func (s *scrubState) optionArgument(w commandWord, raw string) string {
+	public := s.next == accountName && slices.Contains(publicAccounts, w.text)
+	if s.next != secretList {
+		s.next = nothing
+	}
+	if public {
+		return raw
+	}
+	return mask(w, raw)
+}
+
+// follow takes from a word which tool runs and what comes after it.
+func (s *scrubState) follow(w commandWord) {
+	switch {
+	case s.tool == "" && !assignmentWord.MatchString(w.text):
+		s.tool = path.Base(w.text)
+	case strings.HasPrefix(w.text, "-"):
+		s.next = optionValue(s.tool, w.text)
+	case s.tool == "redis-cli" && strings.EqualFold(w.text, "auth"):
+		s.next = secretList
+	case slices.Contains(wrappers, s.tool) && !assignmentWord.MatchString(w.text) && w.text != "" && (w.text[0] < '0' || w.text[0] > '9'):
+		s.tool = path.Base(w.text)
+	}
+}
+
+func mask(w commandWord, raw string) string {
+	if isPlaceholder(w.text) {
+		return raw
+	}
+	return secretPlaceholder
 }
 
 // isPlaceholder reports that a value is a stand-in already. One that is not ours
@@ -131,6 +159,20 @@ func scrubWord(tool string, w commandWord, raw string) (string, bool) {
 	return quoteWord(clean, w.quote), true
 }
 
+// scrubNested scrubs the command that a word may hold. A quote in such text may
+// be mere data, as in an injection payload. Text that cannot be split is
+// therefore kept when no credential shows with its quotes taken as spaces.
+func scrubNested(text string) (string, bool) {
+	if _, ok := commandWords(text); ok {
+		return scrubSecrets(text)
+	}
+	blanked := quoteBlanker.Replace(text)
+	if clean, ok := scrubSecrets(blanked); !ok || clean != blanked {
+		return "", false
+	}
+	return text, true
+}
+
 // scrubText removes the credentials that show in any text, whatever the tool.
 func scrubText(text string) (string, bool) {
 	clean, ok := threatscan.RedactJSON(secretJSONKey, text, secretPlaceholder)
@@ -140,7 +182,7 @@ func scrubText(text string) (string, bool) {
 	clean = threatscan.RedactHeaders(secretHeader, clean, secretPlaceholder)
 	// Text with spaces may be a command of its own, as behind bash -c.
 	if strings.ContainsAny(clean, " \t\n") {
-		if clean, ok = scrubSecrets(clean); !ok {
+		if clean, ok = scrubNested(clean); !ok {
 			return "", false
 		}
 	}

@@ -96,20 +96,46 @@ func TestScrubbedSecretsStillExclude(t *testing.T) {
 	}
 }
 
+// openStoreFile opens the database in file as the service does at its start.
+func openStoreFile(t *testing.T, file string) (*Store, *sql.DB) {
+	t.Helper()
+	db, err := sql.Open("sqlite3", file)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	s, err := NewStore(db)
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	return s, db
+}
+
+func TestOpeningTheStoreKeepsQuotesThatAreData(t *testing.T) {
+	const command = `curl --data-urlencode "q=' OR 1=1 --" http://<TARGET>/`
+	file := filepath.Join(t.TempDir(), "old.db")
+	_, db := openStoreFile(t, file)
+	if _, err := db.Exec(`INSERT INTO procedural_memory(id,tool,command_pattern,outcome,hit_count,last_used_at,created_at)
+		VALUES('a','curl',?,'worked',1,1,1)`, command); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	_, db = openStoreFile(t, file)
+	defer func() { _ = db.Close() }()
+	var pattern string
+	if err := db.QueryRow(`SELECT command_pattern FROM procedural_memory WHERE id='a'`).Scan(&pattern); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if pattern != command {
+		t.Fatalf("pattern=%q, want %q", pattern, command)
+	}
+}
+
 func TestOpeningTheStoreCleansOldRows(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "old.db")
-	open := func() (*Store, *sql.DB) {
-		db, err := sql.Open("sqlite3", file)
-		if err != nil {
-			t.Fatalf("open: %v", err)
-		}
-		s, err := NewStore(db)
-		if err != nil {
-			t.Fatalf("NewStore: %v", err)
-		}
-		return s, db
-	}
-	s, db := open()
+	s, db := openStoreFile(t, file)
 	for id, command := range map[string]string{
 		"a": "netexec smb <TARGET> -u jsmith -p Pass1",
 		"b": "netexec smb <TARGET> -u kdoe -p Other2",
@@ -124,7 +150,7 @@ func TestOpeningTheStoreCleansOldRows(t *testing.T) {
 		t.Fatalf("close: %v", err)
 	}
 
-	_, db = open()
+	_, db = openStoreFile(t, file)
 	defer func() { _ = db.Close() }()
 	var rows, hits, vectors int
 	var pattern string
@@ -200,6 +226,7 @@ func TestHardFormsKeepTheTechnique(t *testing.T) {
 		"snmpwalk -v2c -c Example-Pass1 10.0.0.5":                          "snmpwalk -v2c -c <SECRET> <TARGET>",
 		"net user bob /domain":                                             "net user bob /domain",
 		`printf "a\tb" | wc -c`:                                            `printf "a\tb" | wc -c`,
+		`curl --data-urlencode "q=' OR 1=1 --" http://10.0.0.5/`:           `curl --data-urlencode "q=' OR 1=1 --" http://<TARGET>/`,
 	} {
 		_, got, _ := strings.Cut(recordedPattern(t, command), " | ")
 		if got != want {
@@ -211,6 +238,7 @@ func TestHardFormsKeepTheTechnique(t *testing.T) {
 func TestUnreliableFormsAreDropped(t *testing.T) {
 	for _, command := range []string{
 		`bash -c "mysql -p'Example-Pass1"`,
+		`curl --data-urlencode "q=' OR 1=1 --password Example-Pass1" http://10.0.0.5/`,
 		`curl -d '{"credentials":["jsmith","Example-Pass1"]}' http://10.0.0.5/`,
 		`curl -d '{"password":"Example-Pass1' http://10.0.0.5/`,
 		"(echo Example-Pass1; echo Example-Pass1) | passwd bob",
