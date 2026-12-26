@@ -1,6 +1,6 @@
 import { t } from '../../shared/i18n/strings'
 
-export type NavPage = { to: string; label: string }
+type NavPage = { to: string; label: string }
 export type NavGroup = { id: 'agent' | 'terminal' | 'trace' | 'system'; label: string; pages: readonly [NavPage, ...NavPage[]] }
 
 /** The top menu. A group opens its first page; the others are in its sub-navigation. */

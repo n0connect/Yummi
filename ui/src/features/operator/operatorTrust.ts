@@ -13,7 +13,7 @@ export function deriveTrustState(
   return 'trusted'
 }
 
-export type TrustProblem = 'gatewayUnreachable' | 'rulesInactive' | 'policyMismatch' | 'eventsDown' | 'agentUnknown'
+type TrustProblem = 'gatewayUnreachable' | 'rulesInactive' | 'policyMismatch' | 'eventsDown' | 'agentUnknown'
 
 /** What the backend has said about the agent so far. */
 export type AgentKnowledge = 'loading' | 'known' | 'failed'
