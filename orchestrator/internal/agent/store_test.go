@@ -342,3 +342,53 @@ func TestSetPendingOutputPreviewCentersOnThreatMatch(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadFromDBMigratesLegacyStepBudgetPause(t *testing.T) {
+	db := openTestDB(t)
+	// Initialize schema via an empty store.
+	if _, err := NewStore(db); err != nil {
+		t.Fatalf("init schema: %v", err)
+	}
+	// Insert a legacy paused task row saved before PauseKind existed: empty
+	// checkpoint JSON and question starting with "Step budget exhausted".
+	_, err := db.Exec(`
+		INSERT INTO agent_tasks(id,session_id,goal,status,plan,steps_used,step_budget,summary,findings,question,last_error,checkpoint,tokens_used,parent_task_id,finding_records,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		"legacy-budget", "sess-1", "scan target", string(StatusPaused), "[]", 15, 15, "", "[]",
+		"Step budget exhausted (15 steps). Grant more steps?", "", "{}", 0, nil, "[]", 1000, 1000,
+	)
+	if err != nil {
+		t.Fatalf("insert legacy budget task: %v", err)
+	}
+	// Insert a legacy paused question task that does NOT start with "Step budget exhausted".
+	_, err = db.Exec(`
+		INSERT INTO agent_tasks(id,session_id,goal,status,plan,steps_used,step_budget,summary,findings,question,last_error,checkpoint,tokens_used,parent_task_id,finding_records,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		"legacy-question", "sess-1", "scan target", string(StatusPaused), "[]", 3, 15, "", "[]",
+		"Should I test /admin as well?", "", "{}", 0, nil, "[]", 1001, 1001,
+	)
+	if err != nil {
+		t.Fatalf("insert legacy question task: %v", err)
+	}
+
+	reloaded, err := NewStore(db)
+	if err != nil {
+		t.Fatalf("reload store: %v", err)
+	}
+
+	budgetTask, ok := reloaded.Get("legacy-budget")
+	if !ok {
+		t.Fatal("legacy-budget task missing after reload")
+	}
+	if budgetTask.PauseKind != PauseStepBudget {
+		t.Fatalf("legacy-budget PauseKind = %q, want %q", budgetTask.PauseKind, PauseStepBudget)
+	}
+
+	questionTask, ok := reloaded.Get("legacy-question")
+	if !ok {
+		t.Fatal("legacy-question task missing after reload")
+	}
+	if questionTask.PauseKind == PauseStepBudget {
+		t.Fatalf("legacy-question unexpectedly got PauseStepBudget")
+	}
+}

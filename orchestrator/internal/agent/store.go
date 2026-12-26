@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -668,8 +669,17 @@ func (s *Store) loadFromDB() error {
 			t.PauseKind = t.Checkpoint.PauseKind
 			t.PauseID = t.Checkpoint.PauseID
 		}
-		if t.Status == StatusPaused && t.PauseID == "" {
-			t.PauseID = uuid.NewString()
+		if t.Status == StatusPaused {
+			// Legacy databases written before PauseKind existed identify
+			// step-budget pauses only by the question prefix. Keep this
+			// translation strictly at the DB load boundary so runtime code
+			// relies exclusively on PauseKind.
+			if t.PauseKind == "" && strings.HasPrefix(t.Question, "Step budget exhausted") {
+				t.PauseKind = PauseStepBudget
+			}
+			if t.PauseID == "" {
+				t.PauseID = uuid.NewString()
+			}
 		}
 		s.items[t.ID] = t
 	}
