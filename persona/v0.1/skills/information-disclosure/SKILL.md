@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/information-disclosure/SKILL.md
     tools: curl
     triggers: information disclosure, exposed git, backup files, actuator, spring boot actuator, stack trace, heapdump, sensitive data, env leak
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit web servers, cloud storage, and application frameworks for sensitive information disclosure with senior red-team precision.
 
@@ -51,6 +51,12 @@ Audit web servers, cloud storage, and application frameworks for sensitive infor
 5. VERIFICATION STANDARDS & MINIMAL STEPS:
    - Verify exposure using HTTP HEAD or byte-range GET requests (`curl -s -I`) to confirm availability without downloading multi-gigabyte heap dumps.
    - Document the exposed path, response status code, sensitive content sample, and business risk level deterministically.
+
+## Working method
+
+- Use byte-range and header-only requests (HEAD / Range: bytes=0-1024) to verify file presence without saturating network bandwidth.
+- Scrub sensitive PII or credentials in logs; document verified disclosure paths and risk severity deterministically.
+- Build backup names from the active endpoints (`.bak`, `.old`, `~`, `.swp`); also check the Symfony profiler, Django debug pages and `.env` files.
 
 ## Sources
 

@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/iot-embedded-security/SKILL.md
     tools: nmap, python3
     triggers: iot security, embedded security, firmware analysis, firmware extraction, uart, jtag, binwalk, default credentials, upnp, mdns, telnet attack, hardcoded secrets, iot pentest, embedded pentest, nvram
-    version: 3.0.0
+    version: 3.1.0
 ---
 IoT and embedded devices often run stripped-down Linux or RTOS with minimal security controls.
 Attack surface spans physical interfaces (UART/JTAG), network services (Telnet, HTTP, UPnP),
@@ -90,6 +90,15 @@ firmware binaries (hardcoded credentials, debug paths, cleartext secrets), and c
 
 IMPACT: Full device compromise, network lateral movement via compromised router/IoT,
 credential theft for cloud backends, firmware backdoor installation.
+
+## Working method
+
+- Always attempt passive network enumeration before active exploitation — IoT devices crash easily.
+- Minimize write operations on flash storage — IoT devices have limited write cycles.
+- Document UART/JTAG findings with photos and logic analyzer traces for the report.
+- Never flash or brick a device during an engagement without explicit written permission.
+- Default credentials must be tested before attempting any active attack vector.
+- Order: network and SNMP discovery, default credentials, firmware from vendor, OTA capture or UART, static analysis, binary analysis (format strings, command sinks, fixed keys), CGI testing, then authorised hardware access.
 
 ## Sources
 

@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/path-traversal-lfi/SKILL.md
     tools: curl
     triggers: path traversal, directory traversal, lfi, rfi, local file inclusion, php filter, procfs, log poisoning
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit file path handling, inclusion routines, and system introspection vectors with senior offensive engineering precision.
 
@@ -70,6 +70,13 @@ Audit file path handling, inclusion routines, and system introspection vectors w
      Linux: `/etc/issue`, `/etc/hosts`, `/proc/sys/kernel/hostname`.
      Windows: `C:\windows\win.ini`, `C:\windows\system32\drivers\etc\hosts`.
    - Document the exact traversal path, parameter name, encoding variant, and verified output.
+
+## Working method
+
+- Methodically test path encoding variations (double-encoding, nested traversal, overlong UTF-8, null byte truncation).
+- Verify inclusion using benign, universally present operating system files (/etc/hosts, /etc/issue, C:\Windows\win.ini) first.
+- Never execute destructive payloads; document exact parameter names, traversal depths, and verified file snippets.
+- Also try null-byte truncation and Windows canonicalisation; locate parameters behind file paths, templates, downloads and view rendering first.
 
 ## Sources
 

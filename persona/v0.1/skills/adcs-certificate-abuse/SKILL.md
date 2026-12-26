@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/adcs-certificate-abuse/SKILL.md
     tools: certipy, nmap
     triggers: adcs, certipy, esc1, esc2, esc3, esc4, esc8, pki, certificate template, pkinit, shadow credentials
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit Active Directory Certificate Services (ADCS) and PKI architectures with senior offensive domain engineering rigor.
 
@@ -47,6 +47,16 @@ Audit Active Directory Certificate Services (ADCS) and PKI architectures with se
 5. SAFE AUDITING STANDARDS:
    - Prioritize non-intrusive enumeration (`certipy find -stdout`) to catalog vulnerable templates without requesting certificates.
    - Never issue administrative certificates in production AD forests without explicit operator approval.
+
+## Working method
+
+- Enumerate Certificate Authorities and templates passively first using Certipy (`certipy find -stdout`).
+- Audit templates against high-risk misconfiguration patterns: ESC1 (enrollee supplies subject + client auth), ESC2, ESC3, ESC4, and ESC8.
+- Test Web Enrollment HTTP endpoints (`/certsrv/`) for NTLM authentication without Extended Protection for Authentication (EPA).
+- Utilize PKINIT to authenticate with issued certificates and recover administrative NTLM hashes non-destructively.
+- Maintain operational safety: never issue administrative certificates on production DCs without explicit operator approval.
+- List enterprise CAs, web enrollment services and revocation lists; check `ENROLLEE_SUPPLIES_SUBJECT`, client-auth EKU and manager approval.
+- Confirm a template with a test certificate for a low-privileged enrollee before anything higher.
 
 ## Sources
 

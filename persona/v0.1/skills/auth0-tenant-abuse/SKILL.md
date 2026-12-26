@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/auth0-tenant-abuse/SKILL.md
     tools: curl, httpx, ffuf
     triggers: auth0, tenant, universal login, management api, auth0 rules, auth0 actions, client_id, app_metadata, custom claims, auth0 misconfiguration
-    version: 3.0.0
+    version: 3.1.0
 ---
 Auth0 tenant attack surface spans Universal Login configuration, Application settings,
 Rules/Actions pipeline, API Resource Server authorization, and the Management API.
@@ -76,6 +76,15 @@ enforcing Auth0's authorization model (audience, scope, permissions, org_id).
 DETECTION: Successful exploit evidence — cross-org resource access, token accepted without
 required scope/permissions, account takeover via callback redirect, Mass user enumeration
 via Management API without rate limiting.
+
+## Working method
+
+- Test every token type (ID, access, refresh) across every API endpoint — never assume token type equals scope.
+- Always collect tokens for at least two principals at each privilege level before testing.
+- Audience confusion is the first attack; try every token against every API before deeper attacks.
+- MFA bypasses require evidence of the complete bypass flow — not just MFA not configured.
+- Same method for Okta and Cognito: collect tenant domain, client_id, audience, scopes and redirect URIs from bundles, mobile apps and OIDC discovery.
+- Build a token confusion matrix over unauthenticated, anonymous, user-A, user-B and admin tokens; test PKCE bypass, the implicit flow, step-up gaps and org_id boundaries.
 
 ## Sources
 

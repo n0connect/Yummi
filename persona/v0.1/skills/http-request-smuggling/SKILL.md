@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/http-request-smuggling/SKILL.md
     tools: curl
     triggers: request smuggling, http smuggling, hrs, cl.te, te.cl, h2.cl, h2.te, transfer-encoding, desync, request desync
-    version: 3.0.0
+    version: 3.1.0
 ---
 Assess HTTP Request Smuggling (HRS) and protocol desynchronization with senior red-team precision, targeting parser discrepancies across proxy chains.
 
@@ -48,6 +48,15 @@ Assess HTTP Request Smuggling (HRS) and protocol desynchronization with senior r
    - Front-End Access Control Bypass:
      Smuggle a request to an internal administrative route (e.g. `/admin`) that is blocked at the proxy edge but allowed on the internal backend connection.
    - Capture differential response status codes (e.g. 404/403 turning into 200) as definitive proof.
+
+## Working method
+
+- Establish calibrated timing oracles for request smuggling before attempting socket prefix poisoning.
+- Fingerprint serialization magic bytes (`rO0AB`, `AAEAAAD`, pickle) before testing gadget chains or unmarshaling logic.
+- Use HTTP/2 multiplexed single-packet synchronization to eliminate TCP network jitter during concurrency testing.
+- Test prototype pollution with benign non-colliding canary properties before inspecting execution sinks.
+- Document parser discrepancies, timing differentials, and state mutations with deterministic reproduction steps.
+- For parallel race tests use HTTP/2 single-packet synchronisation; the related skills are race-conditions, prototype-pollution, insecure-deserialization and ssti.
 
 ## Sources
 

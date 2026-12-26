@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/js-recon/SKILL.md
     tools: katana, curl, rg
     triggers: javascript, js, js mining, js analysis, client side, webpack, vite, react router, spa routing
-    version: 3.0.0
+    version: 3.1.0
 ---
 Extract hidden API endpoints, client-side routing tables, and single-page application (SPA) architectures with senior red-team precision.
 
@@ -45,6 +45,16 @@ Extract hidden API endpoints, client-side routing tables, and single-page applic
 5. VERIFICATION & PIPELINE EFFICIENCY:
    - Save all discovered endpoints to a unified file (`/home/pentester/work/discovered_endpoints.txt`) in a single pass.
    - Hand off discovered routes directly to `api-pentest` or `idor-bfla` for authorization evaluation.
+
+## Working method
+
+- Download and parse all referenced JavaScript bundles, chunks, and `.map` source map files safely.
+- Distinguish genuine API secrets and private tokens from public identifiers (e.g. Firebase API keys, Stripe publishable keys).
+- Automatically feed newly identified endpoints and hosts into the central attack surface inventory.
+- Emit findings with exact source code file names, bundle hashes, line offsets, and exposed token classifications.
+- Take script tags, dynamic imports and manifest JSON chunks from the target HTML; recover `.map` files and inline base64 source maps to rebuild the original source tree.
+- Mine AST and regex patterns for AWS keys, private tokens, bearer credentials, database strings and embedded cryptographic keys; collect environment variables.
+- Rebuild client router definitions (React Router, Vue Router, Next.js) and pass the secrets and route list on for API testing.
 
 ## Sources
 

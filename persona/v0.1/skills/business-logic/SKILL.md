@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/business-logic/SKILL.md
     tools: curl
     triggers: business logic, workflow, state machine, price tampering, negative quantity, coupon stacking, step skipping, business workflow, order tampering
-    version: 3.0.0
+    version: 3.1.0
 ---
 Analyze business workflows, transaction validation sequences, and multi-step state machines with principal offensive rigor.
 
@@ -64,6 +64,13 @@ Analyze business workflows, transaction validation sequences, and multi-step sta
 6. VERIFICATION STANDARDS & SAFETY:
    - Document exact parameter tampering, observed state transition anomalies, and financial/access delta.
    - Maintain non-destructive testing: never cause unrecoverable state loss or real-money deficits during testing.
+
+## Working method
+
+- Always execute differential privilege testing using distinct authenticated contexts (User A vs User B vs Anonymous).
+- Verify horizontal read access before attempting unauthorized state-modifying, update, or delete actions.
+- Set up two users of the same privilege tier, map the object identifiers (UUIDs, sequential IDs) each one owns, then replay one user's requests with the other's session and compare the bodies, anonymous included.
+- Record parameter differentials, status codes and proof of unauthorised data access.
 
 ## Sources
 

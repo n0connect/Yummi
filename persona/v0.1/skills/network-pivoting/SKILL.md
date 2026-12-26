@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/network-pivoting/SKILL.md
     tools: curl
     triggers: pivot, pivoting, tunnel, tunneling, socks, socks5, proxychains, chisel, ligolo, port forward, lateral movement
-    version: 3.0.0
+    version: 3.1.0
 ---
 Execute network pivoting and lateral traffic routing across dual-homed compromised hosts with senior red-team stealth and reliability.
 
@@ -44,6 +44,15 @@ Execute network pivoting and lateral traffic routing across dual-homed compromis
 
 5. LATERAL DISCOVERY LOCK:
    - Document intermediate jump hosts, established tunnel ports, and discovered internal assets as verified infrastructure.
+
+## Working method
+
+- Map intermediate host interfaces, CIDR blocks, and kernel routing tables before launching tunnel agents.
+- SOCKS proxies are TCP-only: never send ICMP ping or SYN half-open (-sS) packets through proxychains; strictly use full connect (`-sT -Pn -n`).
+- Prefer reverse SOCKS tunnels (e.g. Chisel client -> server) when strict outbound firewall egress rules are present.
+- Target single high-yield internal services (445 SMB, 88 Kerberos, 80/443 HTTP, 8080/8443 Web) to conserve tunnel bandwidth.
+- Ensure graceful cleanup and connection teardown upon completion to prevent orphaned listening ports.
+- Check the tunnel with a single TCP handshake to an internal gateway before sweeping; report topology, reachable subnets and hosts.
 
 ## Sources
 

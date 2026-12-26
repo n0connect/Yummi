@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/web-cache-deception/SKILL.md
     tools: curl
     triggers: web cache deception, cache deception, cache poisoning, wcd, delimiter discrepancy, unkeyed header, cache key poisoning, cache-control
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit reverse proxies, CDNs, and application caches for Web Cache Deception (WCD) and cache poisoning with senior red-team rigor.
 
@@ -53,6 +53,14 @@ Audit reverse proxies, CDNs, and application caches for Web Cache Deception (WCD
 5. REMEDIATION & SAFETY STANDARDS:
    - Edge caches must include authentication state (`Authorization`, session cookies) in cache keys or set `Cache-Control: no-store, private` on sensitive endpoints.
    - Never poison widely-shared static assets (e.g. `main.js`) in live multi-user environments. Test on unique canary paths.
+
+## Working method
+
+- Test unkeyed forwarding headers (X-Forwarded-Host, X-Host, X-Original-URL) on canary endpoints only to avoid collateral poisoning.
+- Inspect cache status headers (X-Cache, CF-Cache-Status, Age) to confirm edge persistence definitively.
+- Maintain strictly non-destructive testing: NEVER poison shared public asset keys or production static libraries.
+- Start with static assets to learn cache-control headers, TTLs and the cache key; map path normalisation with delimiters on harmless endpoints (Cloudflare, Fastly, Akamai, CloudFront).
+- Confirm edge persistence with `X-Cache`, `CF-Cache-Status` and `Age`.
 
 ## Sources
 

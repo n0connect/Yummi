@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/password-spraying-smart/SKILL.md
     tools: python3
     triggers: password spraying, smart spray, credential testing, lockout threshold, lockout duration, badpwdcount, kerberos preauth, user enumeration, credential stuffing
-    version: 3.0.0
+    version: 3.1.0
 ---
 Password spraying tests single common passwords against multiple user accounts, inverting
 traditional brute-forcing to bypass per-account lockout policies. A senior operator ALWAYS
@@ -64,6 +64,15 @@ discovers the domain lockout policy before sending a single authentication attem
 6. DOCUMENTATION & REVERSIBILITY:
    - Record every authentication attempt with target username, timestamp, and source IP.
    - Verify zero account lockouts occurred during the assessment window.
+
+## Working method
+
+- ALWAYS discover the domain lockout threshold and observation window before sending any authentication attempt.
+- Never exceed (lockoutThreshold - 2) attempts per account within the lockout reset duration window.
+- Exclude critical administrative, executive, and break-glass accounts from general password spraying lists.
+- Prioritize quiet protocols (Kerberos pre-authentication) over noisy interfaces (SMB, NTLM over HTTP).
+- Monitor LDAP badPwdCount attributes in real-time when query access is available to prune risky accounts.
+- Take lockoutThreshold, lockoutDuration and the reset window first; send one password per pass with randomised delays and sleep a full reset window before the next pass.
 
 ## Sources
 

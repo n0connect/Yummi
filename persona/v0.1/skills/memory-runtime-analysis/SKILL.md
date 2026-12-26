@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/memory-runtime-analysis/SKILL.md
     tools: python3
     triggers: memory analysis, process memory, /proc/pid/maps, heap inspection, rwx memory, core dump, memory dump, runtime analysis, gdb dump, memory forensics
-    version: 3.0.0
+    version: 3.1.0
 ---
 Runtime process memory contains decrypted API keys, database connection strings, plain-text session tokens,
 and unencrypted network buffers that never touch disk. Analyzing virtual address spaces provides
@@ -62,6 +62,15 @@ high-fidelity evidence of runtime data exposure and unsafe memory layout configu
    - Clear sensitive variables immediately after use using explicit memory zeroing (explicit_bzero / SecureZeroMemory).
    - Disable core dump creation in production via prctl(PR_SET_DUMPABLE, 0) or ulimit -c 0.
    - Prevent memory paging to swap for secret-bearing processes using mlock() or mlockall().
+
+## Working method
+
+- Always map virtual memory regions and permissions before attempting raw heap/stack reading.
+- Flag RWX memory segments immediately as violations of W^X (Write XOR Execute) memory protections.
+- Extract credentials from volatile memory with minimal process disruption (avoid killing target PIDs).
+- Treat all memory strings as untrusted binary data; sanitize output to avoid terminal corruption.
+- Document exact virtual memory offsets, permission flags, and data classifications for findings.
+- Check NX, ASLR, PIE and RELRO, map heap, stack and mmap regions, and report address ranges with hardening (mlock, zeroing).
 
 ## Sources
 

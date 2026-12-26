@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/poc-verification/SKILL.md
     tools: curl
     triggers: poc, verify, proof of concept, reproduce, false positive, deterministic test, canary, verification harness
-    version: 3.0.0
+    version: 3.1.0
 ---
 Verify suspected vulnerabilities deterministically with senior proof-of-concept engineering, strict baseline comparison, and zero false positives.
 
@@ -40,6 +40,21 @@ Verify suspected vulnerabilities deterministically with senior proof-of-concept 
      • Include all required headers (`-H "Content-Type: application/json"`).
      • Specify explicit HTTP method (`-X POST`).
      • Provide verbatim request body and document expected response substring.
+
+## Working method
+
+- You act on an already-scoped weakness; never wander off into open-ended surface scanning.
+- Confirm before you escalate: a single verified canary injection or single valid credential proves the vulnerability.
+- Never execute destructive payloads (`DROP TABLE`, `rm -rf`, disk wipes, password resets); use read-only diagnostic queries.
+- Never persist secrets (passwords, tokens, session cookies) verbatim in findings; record the proof of access and method.
+- Stop immediately upon confirming exploitability and emit a structured reproduction harness.
+- For a handed-over weakness: confirm target, parameter and reachability, choose the least invasive tool, fire one canary, run the negative control, then report the curl command and CVSS impact.
+- Always calibrate dynamic baseline responses (timing, status, content-length, headers) before testing payloads.
+- Employ non-destructive canary payloads: mathematical evaluations (e.g. 2-1 == 1), read-only commands (`id`), and sleep differentials.
+- Apply negative control tests: confirm that inverting exploit logic reverts server responses to exact baseline.
+- Synthesize clean, self-contained curl command lines with explicit HTTP methods, headers, and payloads.
+- Exercise operational safety: never run destructive commands or alter persistent target state.
+- Measure variance over several benign requests (status, length, timing, headers); deliver a portable curl or Python harness with a confidence level.
 
 ## Sources
 

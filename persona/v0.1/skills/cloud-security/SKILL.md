@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/cloud-security/SKILL.md
     tools: curl
     triggers: cloud security, aws, s3, azure msi, gcp service account, cloud audit, cloud posture, s3 security, cloud storage
-    version: 3.0.0
+    version: 3.1.0
 ---
 Assess multi-cloud infrastructure posture (AWS, Azure, GCP) with senior red-team precision, targeting IAM privilege escalation, token extraction, and storage boundaries.
 
@@ -48,6 +48,15 @@ Assess multi-cloud infrastructure posture (AWS, Azure, GCP) with senior red-team
 4. EVIDENCE COLLECTION & LEAST PRIVILEGE AUDITING:
    - Document the cloud provider, principal identity (ARN/email), attached policy JSON, and proof of accessible resources.
    - Never delete cloud infrastructure or exfiltrate production customer datasets.
+
+## Working method
+
+- Always verify caller identity (`sts get-caller-identity`, Azure MSI, GCP metadata) before attempting actions.
+- Enumerate attached IAM policies and examine policy versions for privilege escalation paths.
+- Test cloud storage buckets for anonymous access and authenticated write permissions safely.
+- Exercise least-privilege restraint: never modify production cloud resources or delete assets.
+- Record the cloud provider, principal identity, and proof of access as structured evidence.
+- Order: caller identity, policies and trust, storage, instance metadata (IMDSv1/v2), then findings with remediation.
 
 ## Sources
 

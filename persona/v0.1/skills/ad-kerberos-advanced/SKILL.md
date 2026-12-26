@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/ad-kerberos-advanced/SKILL.md
     tools: curl
     triggers: kerberos, kerberoast, asrep, as-rep, delegation, rbcd, bloodhound, spn, active directory kerberos
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit Active Directory Kerberos authentication mechanics, delegation trust models, and domain object ACL paths with senior red-team precision.
 
@@ -53,6 +53,14 @@ Audit Active Directory Kerberos authentication mechanics, delegation trust model
 6. SAFE VERIFICATION STANDARDS:
    - Perform all Kerberos and LDAP queries read-only.
    - Verify Kerberoastable SPN counts and AS-REP roasting exposure without launching destructive authentication storms.
+
+## Working method
+
+- Query LDAP and Active Directory read-only to enumerate accounts with SPNs or `DONT_REQ_PREAUTH` enabled.
+- Extract Kerberos service tickets methodically for offline cryptographic cracking without alerting SOC honeypots.
+- Trace ACL attack paths using graph relationship principles to identify shortest paths to Tier-0 administrative roles.
+- Maintain strictly non-intrusive operations: never lock user accounts or issue disruptive ticket-request floods.
+- Compare RC4-HMAC with AES when judging downgrade and cracking risk; map delegation across domains and review `msDS-AllowedToActOnBehalfOfOtherIdentity`.
 
 ## Sources
 

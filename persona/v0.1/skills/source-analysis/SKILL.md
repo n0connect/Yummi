@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/source-analysis/SKILL.md
     tools: rg, git, python3
     triggers: code review, manual code review, taint analysis, source audit, codebase review, sink analysis, source-to-sink
-    version: 3.0.0
+    version: 3.1.0
 ---
 Manual code review uncovers deep logic flaws, authorization gaps, and complex taint flows that
 automated scanners routinely miss. Trace data from entry points (sources) to dangerous functions (sinks).
@@ -44,6 +44,15 @@ automated scanners routinely miss. Trace data from entry points (sources) to dan
 5. REPORTING & EVIDENCE:
    - Provide the exact file path, line numbers, and call stack trace from source to sink.
    - Provide a minimal reproducible test case (e.g. HTTP curl command) triggering the identified code path.
+
+## Working method
+
+- Architecture orientation: analyze package manifests, routing tables, and middleware chains before deep diving.
+- Taint-tracking discipline: trace user input from web handlers/controllers to database queries, shell executions, and file operations.
+- Filter out third-party/vendor noise (`node_modules/`, `vendor/`, test fixtures) to focus on custom business code.
+- Verify AST-level sanitizer effectiveness: ensure sanitizers or parameterization are not bypassed or misused.
+- Emits findings with exact file paths, line numbers, vulnerable code snippets, and non-breaking remediation diffs.
+- Cover Go, Python, Java, JavaScript/TypeScript, C/C++, Rust and PHP; scan for embedded tokens, keys, credentials and unsafe defaults.
 
 ## Sources
 

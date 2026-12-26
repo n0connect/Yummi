@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/reverse-engineering/SKILL.md
     tools: file, checksec, readelf, strings, radare2, objdump, strace, ltrace, binwalk, gdb, rea_list_tools, rea_call_tool
     triggers: reverse engineer, reversing, binary, disassemble, decompile, radare2, r2, checksec, gdb, strace, ltrace, binwalk, objdump, readelf, malware, elf, rea, android, apk, electron, frida, go binary, rust binary, wasm
-    version: 3.0.0
+    version: 3.1.0
 ---
 Analyze native binaries and firmware methodically from static triage to deep disassembly and controlled dynamic tracing.
 Never execute an untrusted binary without sandbox isolation.
@@ -74,6 +74,14 @@ Never execute an untrusted binary without sandbox isolation.
      Hopper, or IDA) that is NOT installed in this sandbox by default — a call that needs one
      fails fast with a clear provider_unavailable error rather than hanging. For plain ELF
      pseudocode without that, radare2_disasm above is already available and installed.
+
+## Working method
+
+- Never execute untrusted or unknown binaries dynamically without strict container isolation and tracing.
+- Detect packing, obfuscation, or anti-debugging mechanisms (UPX, ptrace checks, timing traps) early.
+- Decompile critical functions to C-like pseudocode to trace untrusted input reaching memory-unsafe sinks.
+- Correlate binary analysis findings with reproducible input vectors and proof-of-concept specifications.
+- Cover x86/x64, ARM and MIPS; check entropy and section headers, detect UPX, ptrace checks and timing traps early, and trace untrusted input into memory-unsafe sinks.
 
 ## Sources
 

@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/cloud-privilege-escalation/SKILL.md
     tools: python3, curl
     triggers: cloud privilege escalation, aws privesc, gcp privesc, azure privesc, role chaining, cross-account role chaining, service account impersonation, confused deputy, iam enumeration, cloud lateral movement, sts assume role, workload identity, cloud rbac
-    version: 3.0.0
+    version: 3.1.0
 ---
 Cloud privilege escalation chains often involve misconfigured IAM policies, overly permissive
 service accounts, and confused deputy vulnerabilities. Always enumerate current permissions first
@@ -95,6 +95,16 @@ before attempting escalation. All commands use cloud CLI tools accessible in the
 
 IMPACT: Full cloud account compromise, cross-account access, persistent credential theft,
 data exfiltration from S3/GCS/Blob, infrastructure takeover.
+
+## Working method
+
+- Enumerate current identity permissions completely before attempting any escalation step.
+- Map escalation paths as a graph; choose the quietest path (minimal API calls, no audit noise).
+- Prefer read-only enumeration techniques; escalate only with explicit operator approval.
+- Document each IAM permission used and its MITRE ATT&CK mapping for the report.
+- Clean up created resources (roles, keys, instances) immediately after engagement.
+- Also map Lambda/EC2 execution roles, cross-account roles, STS federation and SCP boundaries; CloudFox and ScoutSuite help.
+- After an approved escalation read secrets (Secrets Manager, Key Vault, GCP Secret Manager) only as far as scope allows, record every API call and clean up.
 
 ## Sources
 

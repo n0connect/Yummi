@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/jwt-auth-attacks/SKILL.md
     tools: curl
     triggers: jwt, json web token, jws, jwe, alg none, algorithm confusion, jku, jwk, kid, token cracking
-    version: 3.0.0
+    version: 3.1.0
 ---
 Assess JSON Web Tokens (JWT) and cryptographic bearer tokens with senior offensive precision.
 
@@ -67,6 +67,15 @@ Assess JSON Web Tokens (JWT) and cryptographic bearer tokens with senior offensi
 7. EVIDENCE COLLECTION & REPORTING:
    - Record the baseline authorized response vs unauthenticated response vs manipulated token response.
    - Document exact header tampering, cryptographic mechanism exploited, and differential access granted.
+
+## Working method
+
+- Decode token headers and claims without signature verification to understand key IDs (kid) and algorithm choices.
+- Test signature exclusion (alg=none) and asymmetric-to-symmetric (RS256 -> HS256) algorithm confusion safely.
+- Audit OAuth authorization requests for redirect_uri tolerances, path traversal, and missing state parameters.
+- Verify key parameter injections (`jwk`, `jku`, `kid`) with benign keys or local file paths.
+- Document the exact cryptographic or protocol divergence and comparative authorization delta.
+- Cover JWE and OpenID Connect too; inspect `sub`, `iss`, `aud`, `exp`, `kid` and `alg` before any change, and report the authorisation delta.
 
 ## Sources
 

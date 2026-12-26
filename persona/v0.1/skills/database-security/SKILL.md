@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/database-security/SKILL.md
     tools: curl
     triggers: database security, dbms, mssql, postgresql, mysql, redis, xp_cmdshell, linked servers, copy from program, load data infile
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit enterprise database management systems (DBMS), privilege escalation vectors, and database post-exploitation paths with senior offensive engineering precision.
 
@@ -67,6 +67,15 @@ Audit enterprise database management systems (DBMS), privilege escalation vector
 5. SAFE AUDITING STANDARDS:
    - Limit queries to read-only version discovery (`SELECT @@version`, `SELECT version()`) and configuration audits (`sp_configure`, `SHOW VARIABLES`).
    - Never alter production crontab directories or overwrite live database files.
+
+## Working method
+
+- Non-destructively fingerprint database engine, exact version string, and active user privileges before testing execution primitives.
+- Audit configuration parameters (e.g. `sp_configure`, `show variables`, `CONFIG GET`) to verify prerequisites safely.
+- Exercise strict operational restraint: NEVER alter database schemas, DROP tables, or delete production data records.
+- Safely evaluate out-of-band exfiltration channels (UNC SMB paths, DNS query triggers) using controlled canaries.
+- Document database roles, linked server execution hops, and underlying OS execution vectors deterministically.
+- Check `secure_file_priv`, RPC Out on linked servers and role memberships; prove access with `whoami` or `@@version` only.
 
 ## Sources
 

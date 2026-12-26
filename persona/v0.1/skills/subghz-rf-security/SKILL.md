@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/subghz-rf-security/SKILL.md
     tools: python3
     triggers: subghz, sdr, rf security, radio frequency, rtl-sdr, hackrf, 433mhz, 868mhz, 315mhz, 915mhz, rolling code, signal replay, rtl_433
-    version: 3.0.0
+    version: 3.1.0
 ---
 Sub-GHz radio frequency signals control physical perimeters: gates, garage doors, industrial
 telemetry, wireless alarms, key fobs, and smart utility meters. Many legacy devices lack
@@ -56,6 +56,15 @@ cryptographic authentication, transmitting fixed binary sequences or vulnerable 
    - All RF testing MUST strictly adhere to local telecommunications regulations (FCC / ETSI / BTK).
    - NEVER transmit on restricted emergency, aviation, or licensed cellular bands.
    - Transmission power must be kept to minimum laboratory levels or conducted over coax attenuators.
+
+## Working method
+
+- Strictly observe telecommunications regulatory limits (FCC / ETSI / BTK); operate within authorized bands.
+- Capture signals passively first; analyze modulation (OOK/FSK) and bitstream structure before active tests.
+- Distinguish between fixed-code systems (replay vulnerable) and cryptographically secure rolling codes.
+- Maintain meticulous frequency, bandwidth, sample rate, and modulation records for every capture.
+- Conduct all transmission tests at minimum laboratory power levels or over direct coax attenuation.
+- Cover 315/433/868/915 MHz; check gain staging, pulse timing (PWM/Manchester) and preamble, and compare successive transmissions to tell fixed from rolling codes.
 
 ## Sources
 

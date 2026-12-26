@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/detection-rule-generation/SKILL.md
     tools: rg
     triggers: detection, sigma, splunk, kql, sentinel, blue team, siem, mitre att&ck, purple team, detection rule
-    version: 3.0.0
+    version: 3.1.0
 ---
 Bridge red-team offensive findings to blue-team defensive telemetry by engineering production-ready detection rules and MITRE ATT&CK mappings.
 
@@ -74,6 +74,15 @@ Bridge red-team offensive findings to blue-team defensive telemetry by engineeri
 
 5. ACTIONABLE REMEDIATION & DETECTION TESTING:
    - Provide the defensive team with both the prevention control (e.g. parameterized queries, strict input allowlisting) and the exact telemetry search to verify whether the attack was detected during testing.
+
+## Working method
+
+- Map every verified finding to accurate MITRE ATT&CK tactics, techniques, and sub-techniques.
+- Engineer portable, valid Sigma rules with specific log sources and defensive detection logic.
+- Formulate performant Splunk SPL queries targeting realistic sourcetypes (web access logs, auth logs, Windows Event Logs).
+- Formulate optimized Microsoft Sentinel KQL queries with realistic table joins and filters.
+- Provide both prevention engineering advice and detection telemetry verification logic.
+- Start from the executed command, payload and target OS; ship each rule with a SIEM validation command.
 
 ## Sources
 

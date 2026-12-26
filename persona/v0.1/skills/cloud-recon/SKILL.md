@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/cloud-recon/SKILL.md
     tools: cloud_enum, curl, tlsx, naabu
     triggers: cloud recon, cloud enum, s3 buckets, gcs buckets, azure blob, cloud storage, cloudflare bypass, aws asset, gcp asset, azure asset
-    version: 3.0.0
+    version: 3.1.0
 ---
 Enumerate public cloud infrastructure, object storage assets, CDN origins, and exposed serverless APIs with senior red-team precision.
 
@@ -48,6 +48,13 @@ Enumerate public cloud infrastructure, object storage assets, CDN origins, and e
 5. SAFE AUDITING STANDARDS:
    - Only verify read access or metadata listing.
    - Never download bulk customer datasets or modify production cloud resources.
+
+## Working method
+
+- Test cloud storage buckets for public listing and write permissions non-destructively.
+- Detect dangling CNAME records pointing to deprovisioned cloud services (subdomain takeover risks).
+- Verify TLS certificate SANs and cloud metadata endpoints without generating alert noise.
+- Take names from corporate domains, brands and environment tags; detect dangling CNAMEs to removed cloud services; read TLS SANs; map CloudFront, API Gateway stages, Firebase and Supabase instances.
 
 ## Sources
 

@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/edge-vpn-gateways/SKILL.md
     tools: curl
     triggers: vpn, ssl vpn, perimeter, citrix, netscaler, fortinet, fortios, pulse secure, ivanti, ipmi, globalprotect
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit enterprise edge appliances, SSL VPN gateways, and remote management controllers with senior perimeter offensive rigor.
 
@@ -50,6 +50,16 @@ Audit enterprise edge appliances, SSL VPN gateways, and remote management contro
 5. VERIFICATION STANDARDS & SAFETY:
    - Use read-only HTTP probes and passive banner queries to confirm device family and version posture.
    - Never send malformed payloads that could trigger kernel panics or cause Denial of Service (DoS) on critical edge appliances.
+
+## Working method
+
+- Perform passive and non-destructive fingerprinting of appliance versions, build numbers, and patch baselines.
+- Handle HA (High Availability) failover and edge rate-limiting gracefully: back off upon detecting 429 or drops.
+- Audit SSL VPN endpoints for pre-authentication information leakage without triggering edge firewall blacklists.
+- Test HTTP Host and reverse-proxy routing headers (`X-Forwarded-Host`, `X-Original-URL`) non-destructively.
+- Strictly observe physical perimeter scope boundaries and radio frequency regulatory limits.
+- Order: find external gateways, edge IP blocks and reverse proxies; fingerprint from headers, TLS certificates and vendor paths; triage known CVE indicators and unauthenticated diagnostic endpoints; verify virtual-host resolution and proxy header normalisation.
+- Trace recursive DNS CNAME chains for dangling cloud assets and subdomain takeover.
 
 ## Sources
 

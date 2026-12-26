@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/attack-chain-discovery/SKILL.md
     tools: curl, nmap
     triggers: attack chain, exploit chain, kill chain, attack path, multi step, attack graph, finding correlation, chain analysis
-    version: 3.0.0
+    version: 3.1.0
 ---
 Synthesize multi-hop exploit chains and attack path graphs by correlating isolated findings with senior offensive systems engineering rigor.
 
@@ -36,6 +36,16 @@ Synthesize multi-hop exploit chains and attack path graphs by correlating isolat
      • Confirm Entry: Verify that the initial disclosure is reproducible and provides valid credentials/endpoints.
      • Confirm Pivot: Test network reachability and authentication using non-destructive probes (`whoami`, `INFO`, `SELECT version()`).
      • Halt Before Destructive Impact: When the full chain is proven feasible, stop and document the complete path rather than altering persistent production data.
+
+## Working method
+
+- Correlate findings across distinct kill-chain stages: Entry Point -> Intermediate Pivot -> Critical Objective.
+- Enforce strict context boundaries: never map Active Directory attack chains onto pure cloud/serverless targets without a domain bridge.
+- Prioritize high-impact chains: Web-to-Cloud (SSRF -> IMDS -> STS), Web-to-Shell (Upload -> Traversal -> RCE), and Perimeter-to-Domain.
+- Validate each link in the attack chain using non-destructive canary probes before escalating to subsequent stages.
+- Document the complete multi-hop trajectory with verifiable evidence for each intermediate transition.
+- High-value chains: Web-to-Cloud (SSRF -> IMDS -> STS), Web-to-Shell (upload -> traversal -> RCE), Perimeter-to-Domain.
+- Report the whole trajectory with the step where defence can break it.
 
 ## Sources
 

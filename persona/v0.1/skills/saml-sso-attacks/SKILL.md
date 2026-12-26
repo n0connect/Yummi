@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/saml-sso-attacks/SKILL.md
     tools: curl
     triggers: saml, sso, xsw, xml signature wrapping, saml assertion, shibboleth, acs, federation
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit SAML 2.0 Single Sign-On (SSO) identity federations and Assertion Consumer Service (ACS) endpoints with senior offensive rigor.
 
@@ -54,6 +54,14 @@ Audit SAML 2.0 Single Sign-On (SSO) identity federations and Assertion Consumer 
 6. SAFE AUDITING STANDARDS:
    - Always test with non-destructive canary identifiers before testing administrative targets.
    - Document exact XML structural manipulation and SP parser resolution behavior.
+
+## Working method
+
+- Establish a clean baseline rejection on target login and Assertion Consumer Service (ACS) endpoints before testing payloads.
+- Test LDAP filter breakouts per RFC 4515, checking for status code flips and authenticated session cookie issuance.
+- Use benign canary identifiers before proposing administrative identity claims.
+- Read IdP/SP metadata, ACS endpoints and signing certificates, capture a real SAMLResponse and map its signature references; run the wrapping variants XSW1 through XSW8.
+- For directory-backed logins test LDAP filter breakouts (RFC 4515, see ldap-injection).
 
 ## Sources
 

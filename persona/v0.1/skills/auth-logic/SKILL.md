@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/auth-logic/SKILL.md
     tools: curl, ffuf
     triggers: auth logic, authentication logic, password reset, 2fa bypass, mfa bypass, session fixation, authentication bypass, session hijacking, account lockout, kimlik doğrulama
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit application authentication architectures, state machine transitions, and multi-factor validation flows with senior red-team precision.
 
@@ -46,6 +46,14 @@ Audit application authentication architectures, state machine transitions, and m
      `X-Forwarded-For: 10.0.0.$i`, `X-Real-IP: 192.168.1.$i`, `Client-IP: 172.16.0.$i`.
    - Denial-of-Service via Lockout:
      Test whether unauthenticated login attempts trigger system-wide account lockouts for administrative accounts, enabling denial-of-service against legitimate operators.
+
+## Working method
+
+- Inspect token structure, signature verification algorithms, and expiration claims before active fuzzing.
+- Probe OAuth2 redirection endpoints for open redirects and state parameter Cross-Site Request Forgery flaws.
+- Never execute high-volume password brute-forcing that could trigger user account lockouts.
+- Map the identity provider, login flows, cookie flags and token formats first.
+- Probe OAuth2 redirect endpoints for open redirect and `state` CSRF; check that logout, password change and privilege change revoke sessions.
 
 ## Sources
 

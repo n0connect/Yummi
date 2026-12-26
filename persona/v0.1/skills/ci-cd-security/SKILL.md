@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/ci-cd-security/SKILL.md
     tools: curl
     triggers: ci-cd, cicd, github actions, gitlab ci, pipeline, runner escape, workflow injection, supply chain, pull_request_target
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit automated CI/CD pipelines, build runners, and software supply chains with principal DevSecOps offensive rigor.
 
@@ -57,6 +57,15 @@ Audit automated CI/CD pipelines, build runners, and software supply chains with 
 6. SAFE AUDITING RULES:
    - Audit pipeline configuration files statically whenever repository source access is available.
    - In live assessments, use benign proof-of-concept markers (`echo "YUMMI_PIPELINE_VERIFY"`) rather than attempting persistent runner modification.
+
+## Working method
+
+- Inspect workflow configurations statically for untrusted context evaluation (`pull_request_target`, inline expressions).
+- Check runner container environments for mounted Docker sockets (`/var/run/docker.sock`) or privileged capabilities.
+- Review build artifacts and logs for unredacted secrets or sensitive configuration templates.
+- Audit package manifests for internal, unnamespaced package dependencies vulnerable to dependency confusion.
+- Maintain strictly non-destructive testing: never modify pipeline configurations or publish malicious packages.
+- Read GitHub Actions, GitLab CI and Jenkinsfiles; follow PR titles, branch names and issue bodies into shell steps; check self-hosted runner network reach.
 
 ## Sources
 

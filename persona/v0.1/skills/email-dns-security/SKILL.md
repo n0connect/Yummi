@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/email-dns-security/SKILL.md
     tools: python3
     triggers: email security, spf, dkim, dmarc, email spoofing, smtp relay, mail security, mx record, dns txt, email authentication
-    version: 3.0.0
+    version: 3.1.0
 ---
 Email authentication relies on three interrelated protocols: SPF (Sender Policy Framework),
 DKIM (DomainKeys Identified Mail), and DMARC (Domain-based Message Authentication, Reporting, and Conformance).
@@ -65,6 +65,15 @@ from the target domain, bypassing spam filters and anti-phishing protections.
    - CRITICAL: SPF '+all' OR DMARC missing with SPF '?all' -> Trivial email spoofing accepted by major providers.
    - HIGH: DMARC 'p=none' on primary corporate domain -> Spoofed emails delivered to inbox.
    - MEDIUM: Subdomain lacking explicit SPF/DMARC while parent has p=reject -> Subdomain spoofing possible.
+
+## Working method
+
+- Systematically evaluate SPF, DKIM, and DMARC together — they operate as a unified defense fabric.
+- Flag SPF lookup counts exceeding 10 as critical PermError risks that degrade to fail-open.
+- DMARC with p=none must be reported as monitoring-only with no spoofing protection.
+- Test SMTP relaying with non-destructive canary envelopes without sending actual spam or phishing.
+- Provide precise DNS TXT record remediation templates for SPF, DKIM, and DMARC.
+- Count SPF lookups and check the terminal mechanism, `sp=`, `aspf`/`adkim` and DKIM key lengths, on the apex and subdomains.
 
 ## Sources
 

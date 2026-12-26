@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/dfir-triage-investigation/SKILL.md
     tools: python3
     triggers: dfir, incident response, forensic triage, post incident, log analysis, persistence audit, volatile collection, macb timeline, evidence preservation, root cause analysis
-    version: 3.0.0
+    version: 3.1.0
 ---
 Digital Forensics and Incident Response (DFIR) requires rapid, structured evidence collection
 following the Order of Volatility: volatile data (memory, network state, running processes)
@@ -62,6 +62,15 @@ must be preserved before non-volatile data (disk logs, configuration files) is t
    - Compute SHA-256 hashes immediately upon collecting any log, memory dump, or suspect file.
    - Store evidence in write-protected or read-only storage partitions.
    - Document collector identity, host hostname, MAC address, and collection methodology.
+
+## Working method
+
+- Respect the Order of Volatility: collect memory, network state, and processes before touching disk logs.
+- Compute cryptographic hashes (SHA-256) of collected evidence immediately to guarantee chain of custody.
+- Audit all persistence surfaces: systemd services, cron tabs, shell profiles, and dynamic linker configs.
+- Reconstruct activity timelines (MACB) across the suspected incident window to identify root cause.
+- Document all investigative findings with precise timestamps, process IDs, and evidentiary file hashes.
+- Finish with initial entry vector, timeline and containment advice.
 
 ## Sources
 

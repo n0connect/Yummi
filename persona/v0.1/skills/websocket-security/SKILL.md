@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/websocket-security/SKILL.md
     tools: curl
     triggers: websocket, ws, wss, cswsh, websocket hijacking, socket.io, upgrade header, real-time api
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit WebSocket connections, real-time message streams, and handshake origin validation with senior offensive rigor.
 
@@ -56,6 +56,14 @@ Audit WebSocket connections, real-time message streams, and handshake origin val
    - Probe handshake endpoints using curl to verify origin tolerance:
      `curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "Origin: https://evil.internal" "https://target.local/ws"`
    - Document status code (101 vs 403), origin handling policy, and proof of cross-origin connection establishment.
+
+## Working method
+
+- Query gRPC server reflection to extract service schemas and hidden RPC methods without needing local .proto files.
+- Test WebSocket handshakes against third-party and null Origin headers to detect Cross-Site WebSocket Hijacking.
+- Audit per-message authorization on established real-time duplex connections rather than assuming handshake auth suffices.
+- Test gRPC metadata header propagation, context deadlines, and unauthenticated administrative method calls safely.
+- Order: fingerprint gRPC and WebSocket ports, rebuild service contracts and frame formats, check handshake Origin, cookie and CSRF token binding, then send structured frames against authorisation and input validation.
 
 ## Sources
 

@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/command-injection/SKILL.md
     tools: curl
     triggers: command injection, rce, shell injection, argument injection, blind rce, filter bypass, subshell, ifs
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit operating system command injection vulnerabilities and shell filter evasion with principal systems engineering rigor.
 
@@ -64,6 +64,15 @@ Audit operating system command injection vulnerabilities and shell filter evasio
    - Use strictly benign discovery commands for verification: `id`, `uname -a`, `whoami`, `hostname`, `expr 1337 + 1`.
    - Never issue destructive commands (`rm -rf`, system reboots, disk formatting).
    - Document the injection vector, shell context, bypass payload, and verified output.
+
+## Working method
+
+- Map target filter constraints methodically (restricted spaces, characters, binary names, shell separators).
+- Use POSIX-compliant character evasion (${IFS}, brace expansion, quote splicing, variable slicing) before complex pipelines.
+- Employ differential timing oracles (`sleep`, calculating loops) to confirm blind command execution reliably.
+- Never issue destructive commands; always verify execution using benign discovery primitives (`id`, `whoami`, `uname`).
+- Document the exact filter evasion mechanism, grammar ruleset bypassed, and resulting command output.
+- Probe single characters (`|`, `&`, `;`, `$`, space, `/`) to map the block list, for POSIX shells and Windows cmd/PowerShell, and calibrate a baseline against a 5-second delay before trusting a timing result.
 
 ## Sources
 

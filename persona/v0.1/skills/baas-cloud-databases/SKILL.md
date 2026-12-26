@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/baas-cloud-databases/SKILL.md
     tools: curl, python3
     triggers: baas, pocketbase, appwrite, parse server, directus, serverless database, client database
-    version: 3.0.0
+    version: 3.1.0
 ---
 Backend-as-a-Service (BaaS) architectures (PocketBase, Appwrite, Parse Server, Directus) expose
 database tables and file storage directly to client-side applications through auto-generated REST APIs.
@@ -57,6 +57,15 @@ Vulnerabilities arise when collection API rules, schema definitions, or admin in
 5. VERIFICATION & REMEDIATION DISCIPLINE:
    - Document exact collection names, exposed document attributes, and missing access rules.
    - Never modify, delete, or create rogue records in production collections during testing.
+
+## Working method
+
+- Query database roots and collection endpoints with shallow/limit parameters to evaluate access cleanly.
+- Audit Supabase PostgREST schemas for tables lacking Row Level Security policies (`ENABLE ROW LEVEL SECURITY`).
+- Inspect client JavaScript bundles for leaked administrative service role keys vs anon public keys.
+- Test cloud storage buckets for unauthenticated public read/write permissions safely.
+- Exercise strict non-destructive restraint: never write or modify records on production customer collections.
+- For Firebase, Firestore and Supabase RLS see firebase-security and supabase-security; take project URLs and anon keys from client bundles, then probe each collection with anon and authenticated tokens.
 
 ## Sources
 

@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/active-directory/SKILL.md
     tools: netexec, rpcclient, python3
     triggers: active directory, ad, domain controller, bloodhound, ldap enum, dacl abuse, gpo abuse, domain trusts, laps
-    version: 3.0.0
+    version: 3.1.0
 ---
 Assess Active Directory enterprise environments with senior red-team precision. Focus on structural
 identity graphs, object ownership, discretionary access control lists (DACLs), and group policy objects.
@@ -52,6 +52,15 @@ identity graphs, object ownership, discretionary access control lists (DACLs), a
    - If Kerberos pre-authentication or LDAP signing is enforced (`LDAP_STRONG_AUTH_REQUIRED`):
      Switch transport to LDAPS (Port 636) with certificate validation flags.
    - Document all queried principals, edge traversal paths, and permission grants.
+
+## Working method
+
+- Enumerate identity and lockout policies before sending any active authentication requests (`badPwdCount` awareness).
+- Respect domain lockout thresholds: prefer offline roasting (AS-REP / Kerberoasting) over online password attacks.
+- BloodHound first: map DACL abuse paths, unconstrained delegation, and shortest paths to Tier-0 assets.
+- Audit AD CS certificate templates (ESC1-ESC17) early; they represent the highest-yield domain escalation paths.
+- Never modify Domain Controller configurations, reset user passwords, or alter production Group Policy Objects.
+- Order: find domain controllers, rootDSE and lockout policy; enumerate users and service accounts; collect BloodHound CE data; then check AD CS templates and constrained/unconstrained delegation.
 
 ## Sources
 

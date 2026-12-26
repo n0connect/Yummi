@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/network-sniffing-mitm/SKILL.md
     tools: responder, nmap
     triggers: mitm, responder, llmnr, nbt-ns, smb relay, ntlmrelayx, wpad, arp spoofing, smb signing
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit internal broadcast domains, link-layer name resolution protocols, and SMB relay opportunities with senior offensive engineering precision.
 
@@ -46,6 +46,15 @@ Audit internal broadcast domains, link-layer name resolution protocols, and SMB 
    - Passive analysis first: Always run Responder in analyze-only mode (`-A`) first to measure broadcast traffic volume.
    - Never poison broadcast traffic on production networks where service availability could be degraded.
    - Document the percentage of endpoints with SMB signing disabled and active LLMNR/NBT-NS broadcast traffic.
+
+## Working method
+
+- Always run Responder in analyze-only passive mode (-A) initially to map broadcast volume without answering or poisoning.
+- Audit SMB message signing across all target endpoints before attempting any active relay attack.
+- Relay un-signed SMB authentications using ntlmrelayx to capture administrative access or dump local SAM hashes non-destructively.
+- Exercise operational restraint: never flood broadcast domains or trigger network loop storms.
+- Document captured NetNTLM challenge-response pairs, SMB signing enforcement states, and relay paths deterministically.
+- Answer queries only for non-critical test targets; record SMB signing state per host, captured challenge-response pairs and relay paths, with GPO signing fixes.
 
 ## Sources
 

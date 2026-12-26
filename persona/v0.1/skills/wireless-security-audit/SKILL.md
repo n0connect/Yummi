@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/wireless-security-audit/SKILL.md
     tools: aircrack-ng, nmap
     triggers: wireless, wifi, wpa2, wpa3, pmkid, 802.11, aircrack, bluetooth, ble, rogue ap, evil twin
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit IEEE 802.11 wireless networks, Bluetooth Low Energy (BLE) perimeters, and RF trust boundaries with senior operational restraint.
 
@@ -45,6 +45,15 @@ Audit IEEE 802.11 wireless networks, Bluetooth Low Energy (BLE) perimeters, and 
 5. SAFE AUDITING & RF COMPLIANCE STANDARDS:
    - Never emit continuous deauthentication floods on production corporate networks.
    - Ensure all RF testing strictly observes authorized physical site boundaries and regulatory spectral frequency allocations.
+
+## Working method
+
+- Prioritize passive monitoring to map SSIDs, BSSIDs, channel allocations, and cipher suites without transmitting packets.
+- Prefer client-less PMKID extraction via association frames over aggressive deauthentication frame flooding.
+- Audit 802.1X Enterprise networks for missing client-side server certificate validation without capturing user credentials.
+- Enumerate Bluetooth LE peripheral devices, discovering unauthenticated GATT services, characteristics, and handles safely.
+- Strictly observe physical perimeter scope boundaries and radio frequency regulatory limits.
+- Start by mapping in-scope BSSIDs and hidden SSIDs; report rogue access points and policy fixes.
 
 ## Sources
 

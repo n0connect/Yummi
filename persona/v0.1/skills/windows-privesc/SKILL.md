@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/windows-privesc/SKILL.md
     tools: netexec
     triggers: windows privesc, windows escalation, unquoted service path, alwaysinstallelevated, seimpersonate, potato, sweetpotato, godpotato, sam dump, dpapi
-    version: 3.0.0
+    version: 3.1.0
 ---
 Perform Windows local privilege escalation analysis with senior red-team precision and zero guesswork.
 
@@ -48,6 +48,15 @@ Perform Windows local privilege escalation analysis with senior red-team precisi
      `reg save HKLM\SYSTEM system.save`
    - Extract local Administrator hashes offline:
      `secretsdump.py -sam sam.save -system system.save LOCAL`
+
+## Working method
+
+- Enumerate assigned token privileges (`whoami /priv`) immediately; check for SeImpersonate, SeAssignPrimaryToken, and SeBackupPrivilege.
+- Audit unquoted service paths and weak service permissions (sc.exe / accesschk) before attempting binary deployment.
+- Verify registry privilege escalation vectors (`AlwaysInstallElevated`, AutoRun keys) non-destructively.
+- If administrative rights are achieved, dump credentials safely without locking live registry hives.
+- Exercise operational restraint: avoid crashing services or leaving orphaned binaries in system directories.
+- Start with `whoami /all`; also review AutoRun keys and stored registry credentials, and prove elevation with a harmless query such as `whoami`.
 
 ## Sources
 

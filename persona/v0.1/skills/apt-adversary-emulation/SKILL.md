@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/apt-adversary-emulation/SKILL.md
     tools: python3
     triggers: apt emulation, adversary emulation, mitre attack, apt campaign, lolbas, lolbas execution, low and slow, stealth campaign, threat actor emulation, ttp modeling
-    version: 3.0.0
+    version: 3.1.0
 ---
 Adversary emulation tests enterprise defensive postures (EDR, SIEM, SOC alert rules) by replicating
 the observed tactics, techniques, and procedures (TTPs) of sophisticated threat actors.
@@ -55,6 +55,15 @@ and 100% reversible.
      - Correlate each emulated technique with the MITRE ATT&CK technique ID (e.g. T1059, T1087, T1053).
      - Review SOC alerts generated during the emulation window.
      - Identify detection blindspots: Did EDR flag the LOLBAS execution? Did network sensors alert on egress?
+
+## Working method
+
+- Always follow the TRACE evaluation loop (Think, Plan, Act, Observe, Decide) before significant actions.
+- Prioritize living-off-the-land techniques over dropping external binaries to minimize detection noise.
+- Implement low-and-slow operational tempo with randomized jitter to evaluate detection thresholds.
+- Every simulated action MUST have an explicit, recorded rollback command for 100% reversibility.
+- Map every executed procedure directly to MITRE ATT&CK technique IDs for purple-team gap analysis.
+- Correlate each step with the EDR/SIEM alerts it raised and finish with a detection coverage matrix.
 
 ## Sources
 

@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/supply-chain-security/SKILL.md
     tools: python3, semgrep
     triggers: supply chain, dependency confusion, typosquatting, malicious package, npm audit, pip audit, slsa, sbom, artifact signing, github actions injection, workflow poisoning, dockerfile security, package registry, sigstore
-    version: 3.0.0
+    version: 3.1.0
 ---
 Supply chain attacks compromise software by targeting the build pipeline, dependencies, or
 distribution infrastructure rather than the application directly. Modern CI/CD pipelines
@@ -96,6 +96,16 @@ with hundreds of transitive dependencies create a large attack surface.
 
 IMPACT: Remote code execution via malicious transitive dependency, secret exfiltration from
 CI/CD pipelines, supply chain compromise affecting all downstream consumers.
+
+## Working method
+
+- Map every transitive dependency before looking for injection points.
+- Never treat scanner CVE output as final truth — verify reachability before reporting.
+- Document exact lockfile path, package version, and advisory CVSS for each finding.
+- Check artifact signing and SLSA level before recommending remediation priority.
+- OPSEC: run dependency scanners offline where possible to avoid alerting monitored registries.
+- Build an SBOM (syft/trivy) over npm, PyPI, Go, Maven and Cargo; run trivy fs with pip-audit or npm audit, CVSS >= 7.0 first; scan the full git history with gitleaks and trufflehog.
+- One finding per CVE with lockfile path, fixed version and exploitability.
 
 ## Sources
 

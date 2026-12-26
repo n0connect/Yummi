@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/mobile-security-assessment/SKILL.md
     tools: jadx, apktool, curl, rg
     triggers: mobile, apk, android, ipa, ios, jadx, apktool, androidmanifest, deeplink, mobile security
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit mobile application packages (Android APK and iOS IPA) with senior reverse engineering and mobile application security verification standards (OWASP MASVS).
 
@@ -47,6 +47,15 @@ Audit mobile application packages (Android APK and iOS IPA) with senior reverse 
      Search for dangerous WebView configurations in decompiled code:
      `rg -n -i -e 'setJavaScriptEnabled\(true\)' -e 'addJavascriptInterface' -e 'setAllowFileAccess\(true\)' /home/pentester/work/jadx_out/`
      (Using `addJavascriptInterface` on Android < 4.2 leads to direct RCE; on modern Android, improperly validated URLs loaded in WebViews expose exported JavaScript bridges).
+
+## Working method
+
+- Decompile application packages methodically using apktool and jadx before probing runtime components.
+- Audit AndroidManifest.xml for unauthenticated exported activities, services, broadcast receivers, and content providers (`exported="true"`).
+- Scan decompiled code for exposed API keys, cloud tokens, private cryptographic keys, and backend endpoints.
+- Review network security configurations for cleartext traffic permissions (`cleartextTrafficPermitted`) and missing certificate pinning.
+- Test custom URL scheme deep links and WebViews for input validation and JavaScript interface injection flaws.
+- Cover ART/Dalvik and Mach-O, broadcast receivers and content providers, and backend URLs found in the package.
 
 ## Sources
 

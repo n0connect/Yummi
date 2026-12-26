@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/deserialization-attacks/SKILL.md
     tools: python3, curl
     triggers: ysoserial, gadget chain, jackson polymorphic, urldns oracle, java gadget, yaml.load, viewstate, readobject
-    version: 3.0.0
+    version: 3.1.0
 ---
 Advanced deserialization targets polymorphic type resolvers and Java gadget chains where
 the receiving parser reconstructs objects according to embedded class names and reflection.
@@ -48,6 +48,16 @@ the receiving parser reconstructs objects according to embedded class names and 
      Remote classloading over LDAP/RMI is blocked by `trustURLCodebase=false`.
      Pivot to local gadget chains (Tomcat BeanFactory, Groovy) instead of remote classloading.
    - Document exact library versions, vulnerable class name, and verification DNS interaction.
+
+## Working method
+
+- Confirm every sink with a non-destructive OAST callback before firing exec gadgets.
+- Fingerprint language runtime and library versions before chain selection — wrong chain = noise.
+- Prefer impact-bounded commands (id, hostname) over destructive payloads on production-like targets.
+- Never hardcode RCE commands in generated payloads without explicit operator approval.
+- Look for magic bytes in cookies, API parameters, uploads and WebSocket frames (`rO0`, `ac ed 00 05`, `O:`, pickle); in white-box work grep the source and strings.
+- Cover PHP POP chains and .NET BinaryFormatter too; take versions from `pom.xml`, `requirements.txt` or stack traces and match gadget chains (CC1-7, Spring1/2, Groovy1, Laravel/RCE9).
+- Report the sink function, class name, data flow, injection point, gadget chain and impact class.
 
 ## Sources
 

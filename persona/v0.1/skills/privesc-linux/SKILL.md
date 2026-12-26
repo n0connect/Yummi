@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/privesc-linux/SKILL.md
     tools: find, id, sudo, getcap, stat, ss
     triggers: privesc, privilege escalation, linux privesc, root, sudoers, gtfobins, linpeas, capabilities, getcap, suid privesc, yetki yükseltme
-    version: 3.0.0
+    version: 3.1.0
 ---
 Assess Linux local privilege escalation systematically like a senior red-team operator, moving from non-invasive posture checks to deterministic escalation vectors.
 
@@ -57,6 +57,15 @@ Assess Linux local privilege escalation systematically like a senior red-team op
      If writable: `docker -H unix:///var/run/docker.sock run -v /:/host -it alpine chroot /host`
    - Privileged Container Capabilities:
      `capsh --print` (look for `cap_sys_admin`, allowing device node creation or cgroup release_agent escapes).
+
+## Working method
+
+- Always execute non-interactive sudo checks (`sudo -l -n`) first to avoid blocking stdin or generating auth alert storms.
+- Detect container and virtualization boundaries (`/.dockerenv`, `/proc/1/cgroup`) immediately upon session initialization.
+- Verify mandatory access controls (SELinux `getenforce`, AppArmor `aa-status`) before testing system-level primitives.
+- Prioritize native Living-off-the-Land commands (GTFOBins) over dropping foreign binary toolkits onto disk.
+- Use read-only or non-destructive verification (e.g. `id`, `whoami` via target binary) without altering system files or leaving persistent backdoors.
+- Also audit systemd timers, writable PATH entries and loopback-only listeners (`ss -tulpn`).
 
 ## Sources
 

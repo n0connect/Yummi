@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/cloud-iam-privesc/SKILL.md
     tools: curl
     triggers: cloud iam, iam privesc, aws iam, azure rbac, gcp iam, passrole, assumerole, imds, managed identity, sts
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit multi-cloud IAM permissions, role trust relationships, and metadata services with senior offensive cloud engineering rigor.
 
@@ -49,6 +49,13 @@ Audit multi-cloud IAM permissions, role trust relationships, and metadata servic
 5. SAFE AUDITING STANDARDS:
    - Restrict commands to read-only metadata enumeration and permission simulation (`aws iam simulate-principal-policy`).
    - Never attach persistent administrative policies to unmanaged user accounts in production cloud environments.
+
+## Working method
+
+- Probe instance metadata services safely across AWS (IMDSv1 vs IMDSv2), Azure Managed Identities, and GCP metadata.
+- Exercise operational containment: never assign wildcards (`*`) or create permanent administrative accounts in target environments.
+- Document discovered IAM policies, privilege escalation graphs, and temporary credential scopes deterministically.
+- Think in AWS policy evaluation, Azure RBAC and GCP impersonation: fetch managed and inline policies, then walk trust relationships across accounts with `sts:AssumeRole` and draw the escalation graph.
 
 ## Sources
 

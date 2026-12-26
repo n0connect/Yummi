@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/k8s-cluster-security/SKILL.md
     tools: curl
     triggers: kubernetes, k8s, kubelet, etcd, rbac, clusterrole, serviceaccount, container breakout, pod escape
-    version: 3.0.0
+    version: 3.1.0
 ---
 Audit Kubernetes control plane components, workload security contexts, and RBAC configurations with senior cloud-native offensive rigor.
 
@@ -58,6 +58,13 @@ Audit Kubernetes control plane components, workload security contexts, and RBAC 
 5. VERIFICATION STANDARDS & SAFETY:
    - Always verify access read-only: demonstrate authorization to read secrets or query API endpoints without deleting cluster workloads.
    - Document the complete attack chain: pod compromise -> SA token -> RBAC evaluation -> node access.
+
+## Working method
+
+- Enumerate current execution context and RBAC verbs (`kubectl auth can-i --list`) before executing commands.
+- Verify access read-only: demonstrate authorization to read secrets or pods without modifying or destroying workloads.
+- Document the full cluster escalation path deterministically from initial pod to cluster administrator.
+- Start with the mounted ServiceAccount token, namespace and CA, then Kubelet (10250/10255), etcd (2379) and anonymous API access; give PodSecurity admission fixes.
 
 ## Sources
 

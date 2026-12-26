@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/container-security/SKILL.md
     tools: curl, find
     triggers: container, docker, docker escape, docker socket, cgroup, privileged container, container breakout, containerd
-    version: 3.0.0
+    version: 3.1.0
 ---
 Assess container runtime configurations and isolation boundaries for host breakout opportunities
 with senior red-team precision.
@@ -54,6 +54,15 @@ with senior red-team precision.
 5. EVIDENCE & CLEANUP:
    - Demonstrate host-level access non-destructively: read `/etc/hostname` of host vs container hostname.
    - Unmount any temporarily mounted block devices immediately after verification.
+
+## Working method
+
+- Validate the container runtime environment (`/.dockerenv`, `/proc/1/cgroup`) before executing container-specific tools.
+- Check for exposed Docker socket (`/var/run/docker.sock`) immediately; if present, verify host-level control non-destructively.
+- Inspect effective Linux capabilities via `capsh --print`; audit cgroups release_agent boundaries when CAP_SYS_ADMIN is present.
+- In Kubernetes environments, extract the ServiceAccount token and test API RBAC permissions via `kubectl auth can-i`.
+- Never modify host filesystem binaries, destroy container images, or disrupt co-located container workloads.
+- Check PID namespaces, root mount flags and dangerous `/dev` nodes as well; report the exact escape vector, token scope and hardening.
 
 ## Sources
 

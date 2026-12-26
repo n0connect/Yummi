@@ -6,7 +6,7 @@ metadata:
     source: persona/v0.1/skills/spa-modern-recon/SKILL.md
     tools: katana, httpx, curl, python3
     triggers: spa, single page application, source maps, js.map, react recon, vue recon, angular recon, client side routing, postmessage, dom xss
-    version: 3.0.0
+    version: 3.1.0
 ---
 Modern Single-Page Applications (React, Vue, Angular, Svelte) bundle complex client-side routing,
 API clients, state managers, and authentication logic into JavaScript chunks. Standard scanners
@@ -63,6 +63,13 @@ frequently miss entire API attack surfaces because they do not deconstruct clien
 VALIDATION & REPORTING:
    - Document exact bundle URL, line numbers, and recovered source snippet.
    - Provide reproducible curl command for any unauthenticated backend endpoint discovered.
+
+## Working method
+
+- Verify origin checks in postMessage event listeners before crafting cross-origin message proofs.
+- Test all unauthenticated endpoints found in frontend bundles using non-destructive HEAD or GET probes.
+- Document client-side secret exposures with reproducible extraction steps and impact rating.
+- Think in client-to-server data contracts and DOM sink dataflows: compare every client route with the backend endpoints it needs and check their authorisation.
 
 ## Sources
 
