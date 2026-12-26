@@ -1,6 +1,6 @@
 export type EventCursor = { epoch: string | null; sequence: number }
 
-export const EVENT_SCHEMA_VERSION = 1
+const EVENT_SCHEMA_VERSION = 1
 
 type ControlHello = {
   type: 'control.hello'

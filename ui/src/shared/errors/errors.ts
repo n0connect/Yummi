@@ -11,7 +11,7 @@ const UI_CODES = {
   'UI-FIL-001': 'error.fileUnreadable'
 } as const satisfies Record<string, StringKey>
 
-export type UICode = keyof typeof UI_CODES
+type UICode = keyof typeof UI_CODES
 
 type Problem = {
   code?: string

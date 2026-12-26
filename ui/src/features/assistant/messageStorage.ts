@@ -14,7 +14,7 @@ import type { Message } from './messageTypes'
 // Real sessions persist server-side (chat_messages); only the legacy "default"
 // ad-hoc bucket still uses sessionStorage so a quick unsaved chat survives a
 // reload. STORAGE_MSGS is therefore scoped to the default bucket only.
-export const STORAGE_MSGS = 'yummi:chat:messages:default'
+const STORAGE_MSGS = 'yummi:chat:messages:default'
 const STORAGE_MODE = 'yummi:agent:approvalMode'
 export const WELCOME: Omit<Message, 'id' | 'timestamp'> = {
   role: 'system',

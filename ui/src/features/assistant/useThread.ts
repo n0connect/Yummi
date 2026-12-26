@@ -7,7 +7,7 @@ import { LIVE_OUTPUT_CAP } from './MessageRenderers'
 import { capMessageContent, loadDefaultMessages, nextId } from './messageStorage'
 import type { Message } from './messageTypes'
 
-export type NewMessage = Omit<Message, 'id' | 'timestamp'>
+type NewMessage = Omit<Message, 'id' | 'timestamp'>
 export type AppendMessage = (msg: NewMessage) => void
 
 /** The message thread: what was said, the execution cards and their live output. */

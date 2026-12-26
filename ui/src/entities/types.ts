@@ -112,7 +112,7 @@ export type TaskStatus =
   | 'interrupted'
   | string
 
-export type PlanStepStatus =
+type PlanStepStatus =
   | 'pending'
   | 'running'
   | 'done'
@@ -132,10 +132,10 @@ export type PlanStep = {
 // orchestrator/internal/agent/verdict.go — a verdict is computed server-side
 // by checking the finding's cited evidence against the real recorded output
 // of the plan step it names, never taken on the model's word.
-export type FindingVerdict = 'candidate' | 'verified' | 'unsupported' | string
-export type OracleKind = 'tool_evidence' | string
+type FindingVerdict = 'candidate' | 'verified' | 'unsupported' | string
+type OracleKind = 'tool_evidence' | string
 
-export type FindingRecord = {
+type FindingRecord = {
   title: string
   verdict: FindingVerdict
   oracle_kind?: OracleKind
@@ -248,7 +248,7 @@ export type Target = {
 
 // ─── Attack Surface Management (ASM) & Asset Graph types ────────────────────
 
-export type AssetType =
+type AssetType =
   | 'domain'
   | 'subdomain'
   | 'ip'
@@ -260,7 +260,7 @@ export type AssetType =
   | 'secret'
   | string
 
-export type AssetNode = {
+type AssetNode = {
   id: string
   session_id: string
   parent_id?: string
