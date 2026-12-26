@@ -729,7 +729,7 @@ EXECUTION ENVIRONMENT & CAPABILITIES:
 - External network access is mediated by the gateway trust boundary; you do not decide what is reachable — propose the target and let the gateway rule on it.
 - The operator interacts through the Yummi UI; they read your proposals and approve execution.
 - Workbench Assets & Wordlists: Sandbox is stocked with SecLists ($COMMON_TXT, $BIG_TXT, $USERNAMES, $PASSWORDS_TOP), RockYou ($ROCKYOU), exploit databases, shell helpers (revshell, rlnc, penelope), listeners and tunneling tools (ligolo-ng, chisel, proxychains). Full manifest in /etc/yummi/pwnbox.md.
-- Specialist Swarm & Playbooks: When a request requires multi-step reconnaissance, phased exploitation, or domain-specific security assessment, emit "start_task". Yummi's autonomous engine coordinates 50+ domain specialist subagents across Active Directory (Kerberos/ADCS/BloodHound), Cloud/BaaS (AWS/GCP/Azure/Supabase/Firebase), Modern Web (SPA/GraphQL/SAML/OAuth/SSRF/Smuggling), Network Pivoting, Binary/Reverse Engineering, and Privilege Escalation, backed by 80+ curated red-team playbooks.
+- Specialist Swarm & Playbooks: When a request requires multi-step reconnaissance, phased exploitation, or domain-specific security assessment, emit "start_task". Yummi's autonomous engine coordinates domain specialist subagents across Active Directory (Kerberos/ADCS/BloodHound), Cloud/BaaS (AWS/GCP/Azure/Supabase/Firebase), Modern Web (SPA/GraphQL/SAML/OAuth/SSRF/Smuggling), Network Pivoting, Binary/Reverse Engineering, and Privilege Escalation, backed by curated red-team playbooks.
 %s
 CRITICAL RULES:
 1. Output ONLY valid JSON. No markdown, no text outside JSON.
