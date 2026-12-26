@@ -177,6 +177,13 @@ func (r *Runner) prepare(ctx context.Context, c claim) (*run, string, error) {
 			ReturnDirectly: map[string]bool{finishInfo.Name: true, askOperatorInfo.Name: true},
 		},
 	}
+	compactor, err := newCompactor(ctx, x, chatModel)
+	if err != nil {
+		return nil, "", apperr.Wrap(apperr.ModelRequestInvalid, err, "eino: construct the summarizer")
+	}
+	if compactor != nil {
+		config.Handlers = append(config.Handlers, compactor)
+	}
 	x.newAgent = func(ctx context.Context, steps int) (*adk.Runner, error) {
 		limited := config
 		limited.MaxIterations = steps
