@@ -76,8 +76,8 @@ func scanTactic(rows *sql.Rows, extra ...any) (Tactic, error) {
 	if err != nil {
 		return Tactic{}, err
 	}
-	// Older versions stored a command with only its first target removed. The
-	// rows stay as they are on disk, but no address in them is handed out.
+	// Opening the store rewrites what older versions left in a row. Scrubbing
+	// again here keeps a row written since then from handing anything out.
 	pattern, ok := scrubTarget(t.CommandPattern)
 	if !ok {
 		return Tactic{}, apperr.New(apperr.RowCorrupt, "tactic %s holds a target that cannot be removed", t.ID)

@@ -101,13 +101,13 @@ const targetPlaceholder = "<TARGET>"
 // instead of inserting a duplicate. A command whose extracted target cannot be
 // removed from the string is skipped (fail-closed for privacy).
 func (s *Store) RecordTactic(ctx context.Context, command, outcome string, tags []string, note string) error {
-	tool := CommandTool(command)
-	if tool == "" {
-		return nil // nothing to learn from an empty command
-	}
 	pattern, ok := scrubTarget(command)
 	if !ok {
 		return nil // fail-closed: could not guarantee target removal
+	}
+	tool := CommandTool(pattern) // of the pattern: the name must hold no secret
+	if tool == "" {
+		return nil // nothing to learn from an empty command
 	}
 	// Self-poisoning guard: live-tested 2026-10-08, a model that fumbled a
 	// recalled tactic's <TARGET> placeholder emitted a command containing
@@ -226,13 +226,12 @@ func (s *Store) ListTactics(tool string, limit int) []Tactic {
 var placeholderToken = regexp.MustCompile(`<[A-Za-z][A-Za-z0-9_]{1,40}>`)
 
 // hasForeignPlaceholder reports whether pattern contains a bracketed
-// placeholder OTHER than the one scrubTarget itself is allowed to have
-// inserted. Called after scrubTarget, so a bare targetPlaceholder match is
-// expected and fine; anything else means the original command was never a
-// real, executable command.
+// placeholder OTHER than those scrubTarget itself is allowed to have inserted.
+// Called after scrubTarget, so those two are expected and fine; anything else
+// means the original command was never a real, executable command.
 func hasForeignPlaceholder(pattern string) bool {
 	for _, m := range placeholderToken.FindAllString(pattern, -1) {
-		if m != targetPlaceholder {
+		if m != targetPlaceholder && m != secretPlaceholder {
 			return true
 		}
 	}
@@ -248,10 +247,12 @@ var embeddedHost = regexp.MustCompile(`(?:@|//)([0-9A-Za-z][0-9A-Za-z.\-]*[0-9A-
 // continues it ("10.0.0.5.nip.io", "10.0.0.5.txt").
 var dottedAddress = regexp.MustCompile(`\d{1,3}(?:\.\d{1,3}){3}(?:\.[0-9A-Za-z\-]+)*`)
 
-// scrubTarget replaces every host and address in a command with the placeholder.
+// scrubTarget replaces every host, address and credential in a command with a
+// placeholder.
 // In doubt it removes too much: a bare "words.txt" has the shape of a host name.
 // Returns ok=false (fail-closed) when a target was extracted but its literal text
-// is not in the command, so that it cannot be replaced.
+// is not in the command, so that it cannot be replaced, or when a quote is left
+// open, so that the words cannot be told apart.
 //
 // Scrubbing twice changes nothing, so stored patterns can be scrubbed again.
 func scrubTarget(command string) (string, bool) {
@@ -270,15 +271,17 @@ func scrubTarget(command string) (string, bool) {
 	for _, target := range targets {
 		command = strings.ReplaceAll(command, target, targetPlaceholder)
 	}
-	return command, true
+	return scrubSecrets(command)
 }
 
-// CommandTool names the tool a command runs: its first word. Tactics are stored
-// and looked up under this name.
+// CommandTool names the tool a command runs: its first word that is not a
+// variable assignment. Tactics are stored and looked up under this name.
 func CommandTool(command string) string {
-	fields := strings.Fields(command)
-	if len(fields) == 0 {
-		return ""
+	words, _ := commandWords(command)
+	for _, w := range words {
+		if !assignmentWord.MatchString(w.text) {
+			return w.text
+		}
 	}
-	return fields[0]
+	return ""
 }

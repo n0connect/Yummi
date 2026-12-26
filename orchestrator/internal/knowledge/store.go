@@ -124,6 +124,9 @@ func NewStore(db *sql.DB) (*Store, error) {
 				return nil, err
 			}
 		}
+		if err := s.scrubStoredTactics(context.Background()); err != nil {
+			return nil, err
+		}
 	}
 	return s, nil
 }

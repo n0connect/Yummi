@@ -13,7 +13,7 @@ var (
 	ipv4Pattern   = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
 	urlPattern    = regexp.MustCompile(`(?i)\bhttps?://[^\s"']+`)
 	emailPattern  = regexp.MustCompile(`\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b`)
-	secretPattern = regexp.MustCompile(`(?i)\b(password|passwd|token|api[_-]?key|secret|authorization)\s*[:=]\s*[^\s,;]+`)
+	secretPattern = regexp.MustCompile(`(?i)\b(` + threatscan.SecretNames + `)\s*[:=]\s*[^\s,;]+`)
 )
 
 // SanitizeTrajectory removes engagement identifiers and credentials before a
@@ -52,6 +52,7 @@ func sanitizeTrajectoryText(text string, maxRunes int) string {
 	text = ipv4Pattern.ReplaceAllString(text, "<TARGET_IP>")
 	text = emailPattern.ReplaceAllString(text, "<EMAIL>")
 	text = secretPattern.ReplaceAllString(text, "$1=<REDACTED>")
+	text = threatscan.TokenShapes.ReplaceAllString(text, "<REDACTED>")
 	if threatscan.FirstThreatMessage(text, threatscan.ScopeStrict) != "" {
 		return ""
 	}
