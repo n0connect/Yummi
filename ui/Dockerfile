@@ -1,7 +1,7 @@
 FROM node:22-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci --silent
+RUN npm ci --no-audit --no-fund --loglevel=error
 COPY . .
 # Build-time UI language (en|tr) — read by Vite via import.meta.env in
 # ui/src/shared/i18n/strings.ts. Set from the host's YUMMI_LANG (.yummi.conf)
