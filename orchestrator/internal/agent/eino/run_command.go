@@ -60,11 +60,11 @@ func (rc *runCommandTool) InvokableRun(ctx context.Context, argumentsInJSON stri
 	if strings.TrimSpace(args.Command) == "" {
 		return "command cannot be empty", nil
 	}
-	call := toolCall{command: args.Command, rationale: args.Rationale, riskLevel: args.RiskLevel}
+	call := toolCall{Command: args.Command, Rationale: args.Rationale, RiskLevel: args.RiskLevel}
 	// A small model that knows the tool "term_open" still likes to write it as a
 	// command line, which no shell can run. It means the tool, so it gets the tool.
 	if name, mcpArgs, ok := sandboxmcp.CallFromShell(args.Command); ok && rc.pipe.mcpExec != nil {
-		call.command, call.mcpTool, call.mcpArgs = sandboxmcp.RenderCommand(name, mcpArgs), name, mcpArgs
+		call.Command, call.MCPTool, call.MCPArgs = sandboxmcp.RenderCommand(name, mcpArgs), name, mcpArgs
 	}
 	return rc.pipe.run(ctx, call)
 }

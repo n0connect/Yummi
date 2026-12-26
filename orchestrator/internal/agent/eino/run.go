@@ -14,6 +14,7 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/llm"
+	"github.com/n0connect/yummi/orchestrator/internal/logging"
 	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
 	"github.com/n0connect/yummi/orchestrator/internal/skillcurator"
 )
@@ -85,6 +86,8 @@ func (r *Runner) claim(taskID, answer string) (*claim, error) {
 	return c, r.store.Transition(taskID, agent.StatusRunning, func(t *agent.Task) {
 		t.Question = ""
 		t.PauseKind = ""
+		// It said how to start this run; a later pause waits for the operator.
+		t.Checkpoint.ResumeAfterRestart = false
 	})
 }
 
@@ -114,6 +117,8 @@ type run struct {
 	newAgent func(ctx context.Context, steps int) (*adk.Runner, error)
 
 	trace    *runTrace
+	pipe     *pipeline
+	held     *heldCall // the approval that the first conversation still waits for
 	finish   capture[report]
 	question capture[string]
 
@@ -162,6 +167,10 @@ func (r *Runner) prepare(ctx context.Context, c claim) (*run, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	tools := r.tools(x)
+	if task.Checkpoint.ResumeAfterRestart {
+		x.held = x.heldBefore(ctx)
+	}
 	config := adk.ChatModelAgentConfig{
 		Name:        "yummi",
 		Description: "an autonomous penetration-testing operator assistant",
@@ -169,10 +178,11 @@ func (r *Runner) prepare(ctx context.Context, c claim) (*run, string, error) {
 		Model:       chatModel,
 		ToolsConfig: adk.ToolsConfig{
 			ToolsNodeConfig: compose.ToolsNodeConfig{
-				Tools: r.tools(x),
+				Tools: tools,
 				// The gate holds one approval per task, so its calls must not overlap.
 				ExecuteSequentially: true,
 				UnknownToolsHandler: unknownToolHandler,
+				ToolCallMiddlewares: x.pipe.hold.middleware(),
 			},
 			ReturnDirectly: map[string]bool{finishInfo.Name: true, askOperatorInfo.Name: true},
 		},
@@ -191,7 +201,7 @@ func (r *Runner) prepare(ctx context.Context, c claim) (*run, string, error) {
 		if err != nil {
 			return nil, apperr.Wrap(apperr.ModelRequestInvalid, err, "eino: construct agent")
 		}
-		return adk.NewRunner(ctx, adk.RunnerConfig{Agent: loop}), nil
+		return adk.NewRunner(ctx, adk.RunnerConfig{Agent: loop, CheckPointStore: r.store.HeldRuns()}), nil
 	}
 	return x, opening, nil
 }
@@ -204,10 +214,14 @@ func (x *run) remaining() int {
 
 // tools lists what the model can call in this run.
 func (r *Runner) tools(x *run) []tool.BaseTool {
-	pipe := &pipeline{
+	x.pipe = &pipeline{
 		taskRef: x.taskRef, exec: r.exec, mcpExec: r.cfg.MCPExec, gate: r.gate, validator: r.validator,
 		approvalMode: r.ApprovalMode, approvalTimeout: r.cfg.ApprovalTimeout, trace: x.trace, loop: &loopGuard{},
 	}
+	if x.durable() {
+		x.pipe.hold = &hold{}
+	}
+	pipe := x.pipe
 	tools := []tool.BaseTool{
 		newRunCommandTool(pipe),
 		newRememberTool(rememberDeps{taskRef: x.taskRef, knowledge: r.cfg.Knowledge, origin: "agent"}),
@@ -256,7 +270,7 @@ func (x *run) loop(ctx context.Context, message string) error {
 		case ctx.Err() != nil:
 			return x.store.Stop(x.taskID) // no-op after an operator's stop
 		case errors.Is(err, agent.ErrApprovalTimeout):
-			return nil // the pipeline has paused the task
+			return nil // the wait has paused the task
 		case isBudgetExhausted(err):
 			return x.store.Transition(x.taskID, agent.StatusPaused, func(t *agent.Task) {
 				t.PauseKind = agent.PauseStepBudget
@@ -291,14 +305,44 @@ func (x *run) attempt(ctx context.Context, message string) (last *schema.Message
 	if err != nil {
 		return nil, err
 	}
-	events := runner.Run(ctx, []*schema.Message{schema.UserMessage(x.opening(message))})
+	events, err := x.start(ctx, runner, message)
+	for err == nil {
+		var held *heldCall
+		if last, held, err = x.follow(events, last); err != nil || held == nil {
+			break
+		}
+		events, err = x.resume(ctx, runner, held)
+	}
+	return last, err
+}
+
+// start opens the conversation, or continues the one that a restart interrupted.
+func (x *run) start(ctx context.Context, runner *adk.Runner, message string) (*adk.AsyncIterator[*adk.AgentEvent], error) {
+	if held := x.held; held != nil {
+		x.held = nil
+		events, err := x.resume(ctx, runner, held)
+		if apperr.CodeOf(err) != apperr.StoreRead {
+			return events, err
+		}
+		// An update may have changed what the saved conversation is made of.
+		logging.Failure("held conversation not continued, starting a new one", err, "task", x.taskID)
+	}
+	return runner.Run(ctx, []*schema.Message{schema.UserMessage(x.opening(message))}, adk.WithCheckPointID(x.taskID)), nil
+}
+
+// follow reads a conversation until it ends or stops at a call that needs an approval.
+func (x *run) follow(events *adk.AsyncIterator[*adk.AgentEvent], before *schema.Message) (last *schema.Message, held *heldCall, err error) {
+	last = before
 	for {
 		event, ok := events.Next()
 		if !ok {
-			return last, err
+			return last, held, err
 		}
 		if event.Err != nil {
 			err = event.Err
+		}
+		if event.Action != nil && event.Action.Interrupted != nil && err == nil {
+			held, err = stoppedAt(event.Action.Interrupted)
 		}
 		if event.Output == nil || event.Output.MessageOutput == nil || event.Output.MessageOutput.IsStreaming {
 			continue

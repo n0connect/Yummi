@@ -53,6 +53,9 @@ func NewStore(db *sql.DB) (*Store, error) {
 	if err := s.loadFromDB(); err != nil {
 		return nil, apperr.Wrap(apperr.StoreRead, err, "agent load")
 	}
+	if err := s.HeldRuns().sweep(); err != nil {
+		return nil, err
+	}
 	if err := s.recoverInterrupted(); err != nil {
 		return nil, apperr.Wrap(apperr.StoreWrite, err, "agent recover interrupted tasks")
 	}
