@@ -206,6 +206,10 @@ func HandleSetApprovalMode(runner agent.TaskRunner) http.HandlerFunc {
 // HandleApproveTask resolves the pending risk-gate verdict.
 // POST /api/v1/tasks/{id}/approve {"proposal_id":"...","approved":true,"reason":""}
 func HandleApproveTask(runner agent.TaskRunner, store *agent.Store) http.HandlerFunc {
+	return handleApproveTaskWithDecisions(NewDecisionService(nil, nil, store, runner, nil, nil, nil, nil))
+}
+
+func handleApproveTaskWithDecisions(decisions *DecisionService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		taskID := chi.URLParam(r, "id")
 		if !isValidSessionID(taskID) {
@@ -229,7 +233,11 @@ func HandleApproveTask(runner agent.TaskRunner, store *agent.Store) http.Handler
 			reject(w, apperr.FieldTooLong, "reason cannot exceed 500 characters")
 			return
 		}
-		if err := runner.Approve(taskID, req.ProposalID, req.Approved, req.Reason); err != nil {
+		if decisions == nil || decisions.runner == nil {
+			writeError(w, apperr.AgentUnavailable, nil)
+			return
+		}
+		if _, err := decisions.ResolveTaskApproval("", taskID, req.ProposalID, req.Approved, false, req.Reason); err != nil {
 			writeError(w, apperr.ApprovalNotPending, err)
 			return
 		}

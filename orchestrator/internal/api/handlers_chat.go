@@ -266,6 +266,10 @@ func launchTaskFromChat(ctx context.Context, resp conductor.ChatResponse, sessio
 }
 
 func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore, executions *execution.Store, sm *session.Manager, taskRunner agent.TaskRunner, taskStore *agent.Store, chatTimeout time.Duration) http.HandlerFunc {
+	return handleChatWithDecisions(assistant, approvals, executions, sm, taskRunner, taskStore, chatTimeout, nil)
+}
+
+func handleChatWithDecisions(assistant *conductor.Engine, approvals *conductor.ApprovalStore, executions *execution.Store, sm *session.Manager, taskRunner agent.TaskRunner, taskStore *agent.Store, chatTimeout time.Duration, decisions *DecisionService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		req, ok := decodeChatRequest(w, r)
 		if !ok {
@@ -335,7 +339,7 @@ func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore,
 			mode = taskRunner.ApprovalMode()
 		}
 		pendingProposals, autoExecutedCount, approvalWarning := processChatProposals(
-			r.Context(), sessionID, resp.Proposals, mode, approvals, executions, sm,
+			r.Context(), sessionID, resp.Proposals, mode, approvals, executions, sm, decisions,
 		)
 		resp.Proposals = pendingProposals
 		approvalRequiredCount := len(pendingProposals)
@@ -387,6 +391,7 @@ func processChatProposals(
 	approvals *conductor.ApprovalStore,
 	executions *execution.Store,
 	sm *session.Manager,
+	decisions *DecisionService,
 ) (pending []conductor.Proposal, autoCount int, warning string) {
 	for i := range proposals {
 		p := proposals[i]
@@ -413,6 +418,9 @@ func processChatProposals(
 		p.RequiresApproval = true
 		if approvals != nil {
 			approvals.Put(sessionID, p)
+		}
+		if decisions != nil {
+			decisions.notifyChanged(sessionID, "prop_"+p.ID, "pending")
 		}
 		pending = append(pending, p)
 	}
@@ -489,8 +497,12 @@ func persistChatTurn(sm *session.Manager, sessionID, userMessage string, resp co
 
 // HandleChatApprove runs a command the operator approved in the chat.
 func HandleChatApprove(approvals *conductor.ApprovalStore, executions *execution.Store, sm *session.Manager) http.HandlerFunc {
+	return handleChatApproveWithDecisions(NewDecisionService(approvals, executions, nil, nil, nil, sm, nil, nil))
+}
+
+func handleChatApproveWithDecisions(decisions *DecisionService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if approvals == nil {
+		if decisions == nil || decisions.approvals == nil {
 			writeError(w, apperr.ProposalsUnavailable, nil)
 			return
 		}
@@ -515,43 +527,18 @@ func HandleChatApprove(approvals *conductor.ApprovalStore, executions *execution
 			return
 		}
 
-		sessionID := normalizeSessionID(req.SessionID)
-		item, err := approvals.Approve(sessionID, req.ProposalID)
-		if err != nil {
-			appendAuditSafe(sm, sessionID, "assistant.proposal.approve_failed", "user", map[string]any{
-				"proposal_id": req.ProposalID,
-				"error":       err.Error(),
-			})
-			writeError(w, apperr.ProposalNotFound, err)
+		decisionID := "prop_" + req.ProposalID
+		if !decisions.tryClaim(decisionID) {
+			writeError(w, apperr.DecisionAlreadyResolved, nil)
 			return
 		}
-		// Audit the approval before attempting execution so we always have a
-		// record of intent even if Enqueue fails.
-		appendAuditSafe(sm, sessionID, "assistant.proposal.approved", "user", map[string]any{
-			"proposal_id": req.ProposalID,
-			"command":     item.Proposal.Command,
-			"risk_level":  item.Proposal.RiskLevel,
-			"mode":        "assistant_loop",
-		})
+		defer decisions.release(decisionID)
 
-		var executionPayload any = nil
-		assistantMessage := "Proposal approved. Run in terminal."
-		if executions != nil {
-			rec, err := enqueueProposal(r.Context(), executions, sessionID, item.Proposal)
-			if err != nil {
-				slog.Warn("approve: enqueue failed; falling back to manual terminal",
-					"session", sessionID, "proposal", item.Proposal.ID, "error", err)
-				appendAuditSafe(sm, sessionID, "assistant.proposal.enqueue_failed", "system", map[string]any{
-					"proposal_id": req.ProposalID,
-					"error":       err.Error(),
-				})
-			} else {
-				executionPayload = map[string]any{
-					"id":     rec.ID,
-					"status": rec.Status,
-				}
-				assistantMessage = "Approved. Running in sandbox; result will appear in chat shortly."
-			}
+		sessionID := normalizeSessionID(req.SessionID)
+		item, executionPayload, assistantMessage, err := decisions.ApproveProposal(r.Context(), sessionID, req.ProposalID)
+		if err != nil {
+			writeError(w, apperr.ProposalNotFound, err)
+			return
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{

@@ -160,9 +160,21 @@ func NewEventHub(executions *execution.Store, tasks *agent.Store, agg *health.Ag
 		_, ch, err := executions.Subscribe(128)
 		if err == nil {
 			go func() {
+				held := make(map[string]bool)
 				for evt := range ch {
 					replayable := evt.Type != "execution.output"
 					h.publish("execution.status", evt.Type, evt.Timestamp, evt.Record.SessionID, "", evt.Record, replayable)
+					nowHeld := evt.Record.Status == execution.StatusAwaitingEgressApproval || evt.Record.Status == execution.StatusAwaitingThreatApproval
+					if nowHeld || held[evt.Record.ID] {
+						action := "resolved"
+						if nowHeld {
+							action = "pending"
+							held[evt.Record.ID] = true
+						} else {
+							delete(held, evt.Record.ID)
+						}
+						h.PublishDecisionChanged(evt.Record.SessionID, evt.Record.ID, action)
+					}
 				}
 			}()
 		}
@@ -171,8 +183,20 @@ func NewEventHub(executions *execution.Store, tasks *agent.Store, agg *health.Ag
 		_, taskCh, err := tasks.Subscribe(128)
 		if err == nil {
 			go func() {
+				pending := make(map[string]bool)
 				for evt := range taskCh {
 					h.publish("task.status", evt.Type, evt.Timestamp, evt.Task.SessionID, "", evt.Task, true)
+					nowPending := evt.Task.Status == agent.StatusAwaitingApproval || evt.Task.Status == agent.StatusPaused
+					if nowPending || pending[evt.Task.ID] {
+						action := "resolved"
+						if nowPending {
+							action = "pending"
+							pending[evt.Task.ID] = true
+						} else {
+							delete(pending, evt.Task.ID)
+						}
+						h.PublishDecisionChanged(evt.Task.SessionID, evt.Task.ID, action)
+					}
 				}
 			}()
 		}

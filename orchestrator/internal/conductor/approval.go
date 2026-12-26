@@ -61,6 +61,15 @@ func (s *ApprovalStore) Put(sessionID string, proposal Proposal) {
 
 // Approve marks a proposal approved and removes it from the pending store.
 func (s *ApprovalStore) Approve(sessionID, proposalID string) (PendingProposal, error) {
+	return s.take(sessionID, proposalID)
+}
+
+// Reject removes a pending proposal so it cannot be approved later.
+func (s *ApprovalStore) Reject(sessionID, proposalID string) (PendingProposal, error) {
+	return s.take(sessionID, proposalID)
+}
+
+func (s *ApprovalStore) take(sessionID, proposalID string) (PendingProposal, error) {
 	if s == nil {
 		return PendingProposal{}, apperr.New(apperr.ProposalsUnavailable, "approval store not configured")
 	}
@@ -69,6 +78,25 @@ func (s *ApprovalStore) Approve(sessionID, proposalID string) (PendingProposal, 
 		return PendingProposal{}, apperr.New(apperr.ProposalNotFound, "proposal not found")
 	}
 	return item.Value(), nil
+}
+
+// OwnerSession reports which session currently owns an unexpired proposalID, if any.
+// Used to distinguish a cross-session request from a missing/expired proposal
+// without exposing the proposal's command or rationale.
+func (s *ApprovalStore) OwnerSession(proposalID string) (string, bool) {
+	if s == nil || proposalID == "" {
+		return "", false
+	}
+	for _, item := range s.cache.Items() {
+		if item.IsExpired() {
+			continue
+		}
+		v := item.Value()
+		if v.Proposal.ID == proposalID {
+			return v.SessionID, true
+		}
+	}
+	return "", false
 }
 
 // PurgeExpired removes expired proposals from memory and returns how many were removed.

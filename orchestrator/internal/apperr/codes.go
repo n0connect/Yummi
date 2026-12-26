@@ -105,6 +105,13 @@ var (
 	ProposalsUnavailable = define("OR-PRP-001", http.StatusServiceUnavailable, Failed, "Proposals are not available.")
 	ProposalNotFound     = define("OR-PRP-002", http.StatusNotFound, Refused, "This proposal does not exist or has expired. Ask for it again.")
 
+	// Decisions.
+	DecisionIDInvalid       = define("OR-DEC-001", http.StatusBadRequest, Refused, "The decision ID is not valid.")
+	DecisionNotFound        = define("OR-DEC-002", http.StatusNotFound, Refused, "This decision does not exist or has expired.")
+	DecisionAlreadyResolved = define("OR-DEC-003", http.StatusConflict, Refused, "This decision has already been answered.")
+	DecisionSessionMismatch = define("OR-DEC-004", http.StatusForbidden, Refused, "This decision belongs to a different session.")
+	DecisionChoiceInvalid   = define("OR-DEC-005", http.StatusBadRequest, Refused, "The selected decision choice is not valid.")
+
 	// Models.
 	ModelNotConfigured  = define("OR-LLM-001", http.StatusServiceUnavailable, Failed, "No model is configured. Run make conf.")
 	ModelUnreachable    = define("OR-LLM-002", http.StatusBadGateway, Failed, "The model server cannot be reached. Check that it is running.")
