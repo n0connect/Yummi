@@ -106,6 +106,10 @@ type Checkpoint struct {
 	ResumeAfterRestart bool   `json:"resume_after_restart,omitempty"`
 	PauseKind          string `json:"pause_kind,omitempty"`
 	PauseID            string `json:"pause_id,omitempty"`
+	// Guidance is what the operator has told the running task so far. It stands in
+	// front of every new conversation of the task: a limit the operator set must not
+	// end with the conversation it was said in.
+	Guidance []string `json:"guidance,omitempty"`
 }
 
 // Task is the persistent state of one agentic task.

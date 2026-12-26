@@ -187,6 +187,7 @@ func cloneTaskSlices(t *Task) {
 	t.Findings = append([]string(nil), t.Findings...)
 	t.FindingRecords = append([]FindingRecord(nil), t.FindingRecords...)
 	t.PendingGuidance = append([]string(nil), t.PendingGuidance...)
+	t.Checkpoint.Guidance = append([]string(nil), t.Checkpoint.Guidance...)
 	t.PendingThreatRules = append([]string(nil), t.PendingThreatRules...)
 }
 
@@ -305,7 +306,9 @@ func (s *Store) DrainGuidance(id string) []string {
 		s.mu.Unlock()
 		return nil
 	}
+	cloneTaskSlices(&t)
 	drained := t.PendingGuidance
+	t.Checkpoint.Guidance = append(t.Checkpoint.Guidance, drained...)
 	t.PendingGuidance = nil
 	t.UpdatedAt = time.Now().Unix()
 	if err := s.persist(t); err != nil {

@@ -291,7 +291,7 @@ func (x *run) attempt(ctx context.Context, message string) (last *schema.Message
 	if err != nil {
 		return nil, err
 	}
-	events := runner.Run(ctx, []*schema.Message{schema.UserMessage(prefixBrief(x.brief, message))})
+	events := runner.Run(ctx, []*schema.Message{schema.UserMessage(x.opening(message))})
 	for {
 		event, ok := events.Next()
 		if !ok {
@@ -310,6 +310,17 @@ func (x *run) attempt(ctx context.Context, message string) (last *schema.Message
 			x.store.Amend(x.taskID, func(t *agent.Task) { t.StepsUsed++ })
 		}
 	}
+}
+
+// opening is the first message of a conversation: the brief, what the operator has
+// said since the task began, and message.
+func (x *run) opening(message string) string {
+	brief := x.brief
+	if task, _ := x.state(); len(task.Checkpoint.Guidance) > 0 {
+		brief += "\n[OPERATOR GUIDANCE — given earlier in this task and still in force]\n- " +
+			strings.Join(task.Checkpoint.Guidance, "\n- ")
+	}
+	return prefixBrief(brief, message)
 }
 
 // recovery returns the message for another attempt after err, or "" when there is
