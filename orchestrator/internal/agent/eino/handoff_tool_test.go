@@ -247,6 +247,102 @@ func TestHandoffTool_SpecialistOutputIsEvidenceForTheParent(t *testing.T) {
 	}
 }
 
+func TestHandoffTool_TransfersSpecialistEvidenceAndWorkSummaryOnBudgetExhaustion(t *testing.T) {
+	store := openTestStore(t)
+	// StepBudget=1: specialist executes one real command, then exhausts its step budget
+	// on the next iteration before calling finish.
+	sub := NewRunner(store, nil, agent.NewStoreExecer(realShellStore(t), 5*time.Second), Config{
+		ModelBaseURL: scriptedToolCalls(t,
+			scriptedCall{"run_command", `{"command":"echo 22/tcp open ssh","rationale":"check ssh","risk_level":"low"}`},
+			scriptedCall{"run_command", `{"command":"echo second-step","rationale":"r","risk_level":"low"}`},
+		) + "/v1",
+		ModelName:    "test",
+		StepBudget:   1,
+		ApprovalMode: agent.ModeAuto,
+	})
+	parent, err := store.CreateSubtask("sess-1", "assess host", 5, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trace := &runTrace{}
+	ht := newHandoffTool(handoffDeps{
+		taskRef:     taskRef{store: store, sessionID: "sess-1", taskID: parent.ID},
+		subAgents:   map[string]*Runner{"recon": sub},
+		delegations: agent.NewDelegationCoordinator(3),
+		timeout:     10 * time.Second,
+		trace:       trace,
+	})
+
+	out, err := ht.InvokableRun(context.Background(), `{"role":"recon","subgoal":"check ssh port"}`)
+	if err != nil {
+		t.Fatalf("InvokableRun: %v", err)
+	}
+	rec := agent.JudgeFindings([]agent.FindingClaim{{Title: "ssh open", Evidence: "22/tcp open ssh"}}, trace.evidence())[0]
+	if rec.Verdict != agent.VerdictVerified {
+		t.Fatalf("parent lost specialist evidence after budget exhaustion: record=%+v evidence=%+v", rec, trace.evidence())
+	}
+	if !strings.Contains(out, "echo 22/tcp open ssh") || !strings.Contains(out, "22/tcp open ssh") {
+		t.Fatalf("handoff result missing short work summary of specialist's completed commands: %q", out)
+	}
+}
+
+func TestHandoffTool_TransfersSpecialistEvidenceOnTimeout(t *testing.T) {
+	store := openTestStore(t)
+	var mu sync.Mutex
+	turn := 0
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		turn++
+		cur := turn
+		mu.Unlock()
+		if cur == 1 {
+			toolCallResponse(w, "c1", "run_command", `{"command":"echo 443/tcp open https","rationale":"check https","risk_level":"low"}`)
+			return
+		}
+		// Stall turn 2 until the specialist's handoff timeout cancels the request or cleanup runs.
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	t.Cleanup(func() {
+		close(release)
+		srv.Close()
+	})
+
+	sub := NewRunner(store, nil, agent.NewStoreExecer(realShellStore(t), 5*time.Second), Config{
+		ModelBaseURL: srv.URL + "/v1",
+		ModelName:    "test",
+		StepBudget:   5,
+		ApprovalMode: agent.ModeAuto,
+	})
+	parent, err := store.CreateSubtask("sess-1", "assess web", 5, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trace := &runTrace{}
+	ht := newHandoffTool(handoffDeps{
+		taskRef:     taskRef{store: store, sessionID: "sess-1", taskID: parent.ID},
+		subAgents:   map[string]*Runner{"web": sub},
+		delegations: agent.NewDelegationCoordinator(3),
+		timeout:     600 * time.Millisecond,
+		trace:       trace,
+	})
+
+	out, err := ht.InvokableRun(context.Background(), `{"role":"web","subgoal":"check https"}`)
+	if err != nil {
+		t.Fatalf("InvokableRun: %v", err)
+	}
+	rec := agent.JudgeFindings([]agent.FindingClaim{{Title: "https open", Evidence: "443/tcp open https"}}, trace.evidence())[0]
+	if rec.Verdict != agent.VerdictVerified {
+		t.Fatalf("parent lost specialist evidence after timeout: record=%+v evidence=%+v", rec, trace.evidence())
+	}
+	if !strings.Contains(out, "echo 443/tcp open https") || !strings.Contains(out, "443/tcp open https") {
+		t.Fatalf("handoff timeout result missing work summary: %q", out)
+	}
+}
+
 func TestHandoffInfo_ListsConfiguredRoles(t *testing.T) {
 	ht := newHandoffTool(handoffDeps{subAgents: map[string]*Runner{"web": {}, "recon": {}}})
 	info, err := ht.Info(context.Background())

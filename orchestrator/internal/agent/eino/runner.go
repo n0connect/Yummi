@@ -163,19 +163,22 @@ func (r *Runner) create(sessionID, goal, parentTaskID string) (agent.Task, error
 }
 
 // runSubtask runs one subtask of parent to its end. created hears the id of the new
-// task before it starts.
+// task before it starts. Even on error or non-completion (step budget exhaustion,
+// timeout), the persisted specialist task is returned so the caller can transfer
+// any command evidence and summarize completed work for the parent task.
 func (r *Runner) runSubtask(ctx context.Context, parent taskRef, goal string, created func(taskID string)) (agent.Task, error) {
 	task, err := r.create(parent.sessionID, goal, parent.taskID)
 	if err != nil {
 		return agent.Task{}, err
 	}
 	created(task.ID)
-	if err := r.Run(ctx, task.ID); err != nil {
-		return agent.Task{}, err
-	}
+	runErr := r.Run(ctx, task.ID)
 	task, _ = r.store.Get(task.ID)
+	if runErr != nil {
+		return task, runErr
+	}
 	if task.Status != agent.StatusCompleted {
-		return agent.Task{}, apperr.New(apperr.TaskStateConflict, "the specialist ended %s: %s", task.Status, task.Question)
+		return task, apperr.New(apperr.TaskStateConflict, "the specialist ended %s: %s", task.Status, task.Question)
 	}
 	return task, nil
 }

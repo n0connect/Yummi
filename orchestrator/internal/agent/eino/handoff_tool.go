@@ -118,12 +118,23 @@ func (ht *handoffTool) delegate(ctx context.Context, sub *Runner, id string, tar
 		ht.deps.delegations.BindTask(id, taskID)
 	})
 	ht.deps.delegations.Finish(id, err)
+
+	// What the specialist's commands printed can back a finding of the parent task
+	// even if the specialist later hit its step budget, timed out, or failed.
+	var calls []traceCall
+	if res.ID != "" {
+		calls = priorCalls(ht.deps.store, res.ID)
+		for _, c := range calls {
+			ht.deps.trace.record(c.Command, c.Result, c.worth)
+		}
+	}
+
 	if err != nil {
 		reason := err.Error()
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			reason = fmt.Sprintf("timed out after %s", ht.deps.timeout)
 		}
-		return ht.refused(target, reason)
+		return ht.refusedWithWork(target, reason, calls)
 	}
 
 	// The summary is a model's text about output that the target controls, so it is
@@ -143,16 +154,26 @@ func (ht *handoffTool) delegate(ctx context.Context, sub *Runner, id string, tar
 			fmt.Fprintf(&b, "  - %s\n", f)
 		}
 	}
-	// What its commands printed can back a finding of this task too.
-	for _, c := range priorCalls(ht.deps.store, res.ID) {
-		ht.deps.trace.record(c.Command, c.Result, c.worth)
-	}
 	ht.deps.emit(agent.ActHandoffOut, target.Role+" specialist completed the subtask", summary)
 	return b.String()
 }
 
 // refused reports a specialist that could not start or did not get through.
 func (ht *handoffTool) refused(target handoffTarget, reason string) string {
+	return ht.refusedWithWork(target, reason, nil)
+}
+
+func (ht *handoffTool) refusedWithWork(target handoffTarget, reason string, calls []traceCall) string {
 	ht.deps.emit(agent.ActHandoffOut, target.Role+" specialist could not complete the subtask", reason)
-	return fmt.Sprintf("Sub-agent %q failed on subtask %q: %s; handle it yourself or finish\n", target.Role, target.Subgoal, reason)
+	var b strings.Builder
+	fmt.Fprintf(&b, "Sub-agent %q failed on subtask %q: %s; handle it yourself or finish\n", target.Role, target.Subgoal, reason)
+	if digest := threatscan.StripANSI(workLog(calls)); digest != "" {
+		b.WriteString("Work completed before stopping:\n")
+		b.WriteString(digest)
+		b.WriteString("\n")
+		if banner := threatscan.Banner(digest); banner != "" {
+			fmt.Fprintf(&b, "%s\n", banner)
+		}
+	}
+	return b.String()
 }
