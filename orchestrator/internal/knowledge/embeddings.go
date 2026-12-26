@@ -45,66 +45,127 @@ func (s *Store) embedAndSave(ctx context.Context, sourceTable, sourceID, text st
 	}
 }
 
-// NearestContexts returns session-scoped persistent contexts ordered by
-// embedding similarity. Contexts below the relevance floor are omitted so a
-// goal does not receive unrelated engagement notes merely to fill a quota.
-func (s *Store) NearestContexts(ctx context.Context, model string, queryVec []float32, sessionID string, limit int) ([]PersistentContext, error) {
+// defaultSearchLimit applies when a caller of a vector search gives no limit.
+const defaultSearchLimit = 5
+
+// minSimilarity is the relevance floor of notes and findings: better to return
+// fewer than to fill a quota with unrelated ones.
+const minSimilarity = 0.35
+
+// vectorSearch says what differs between the searches over stored vectors.
+type vectorSearch[T any] struct {
+	operation string // names the search in an error
+	table     string // the records' table, and the source_table of their vectors
+	columns   string // of a record, under the alias p
+	where     string // narrows the records; empty for all
+	whereArgs []any
+	read      rowReader[T]
+	records   map[string]T    // the records of a store without a database
+	matches   func(T) bool    // what where says, for such a store
+	weight    func(T) float64 // scales the similarity; nil leaves it as it is
+	recency   func(T) int64   // higher goes first among equal scores; nil keeps the order read
+	floor     float64         // a lower score is left out
+}
+
+type scoredRecord[T any] struct {
+	record T
+	score  float64
+}
+
+func (v vectorSearch[T]) scored(record T, queryVec, vector []float32) scoredRecord[T] {
+	score := cosineSimilarity(queryVec, vector)
+	if v.weight != nil {
+		score *= v.weight(record)
+	}
+	return scoredRecord[T]{record, score}
+}
+
+// nearest returns up to limit records that have a vector of model, the most
+// similar to queryVec first. The result is empty, not an error, when there is
+// nothing to rank.
+func nearest[T any](ctx context.Context, s *Store, model string, queryVec []float32, limit int, search vectorSearch[T]) ([]T, error) {
 	if limit <= 0 {
-		limit = 5
+		limit = defaultSearchLimit
 	}
-	type scored struct {
-		pc    PersistentContext
-		score float64
-	}
-	var candidates []scored
+	var candidates []scoredRecord[T]
 	if s.db != nil {
-		rows, err := s.db.QueryContext(ctx,
-			`SELECT p.id,p.session_id,p.key,p.value,COALESCE(p.origin,'agent'),p.created_at,p.updated_at,e.vector
-			 FROM embeddings e JOIN persistent_context p ON p.id=e.source_id
-			 WHERE e.source_table='persistent_context' AND e.model=? AND p.session_id=? LIMIT ?`,
-			model, sessionID, procedureCandidateCap)
-		if err != nil {
-			return nil, apperr.Wrap(apperr.StoreRead, err, "nearest contexts")
-		}
-		candidates, err = readRows(rows, "nearest contexts", func(rows *sql.Rows, _ ...any) (scored, error) {
-			var blob []byte
-			pc, err := scanContext(rows, &blob)
-			return scored{pc: pc, score: cosineSimilarity(queryVec, decodeVector(blob))}, err
-		})
-		if err != nil {
+		var err error
+		if candidates, err = search.fromDatabase(ctx, s.db, model, queryVec); err != nil {
 			return nil, err
 		}
 	} else {
-		s.mu.RLock()
-		for _, row := range s.embeddings {
-			if row.SourceTable != "persistent_context" || row.Model != model {
-				continue
-			}
-			pc, ok := s.contexts[row.SourceID]
-			if !ok || pc.SessionID != sessionID {
-				continue
-			}
-			candidates = append(candidates, scored{pc: pc, score: cosineSimilarity(queryVec, row.Vector)})
-		}
-		s.mu.RUnlock()
+		candidates = search.fromMemory(s, model, queryVec)
 	}
-	sort.SliceStable(candidates, func(i, j int) bool {
-		if candidates[i].score != candidates[j].score {
-			return candidates[i].score > candidates[j].score
+	return search.best(candidates, limit), nil
+}
+
+func (v vectorSearch[T]) fromDatabase(ctx context.Context, db *sql.DB, model string, queryVec []float32) ([]scoredRecord[T], error) {
+	query := "SELECT " + v.columns + ",e.vector FROM embeddings e JOIN " + v.table + " p ON p.id=e.source_id" +
+		" WHERE e.source_table=? AND e.model=?"
+	if v.where != "" {
+		query += " AND " + v.where
+	}
+	args := append([]any{v.table, model}, v.whereArgs...)
+	rows, err := db.QueryContext(ctx, query+" LIMIT ?", append(args, procedureCandidateCap)...)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.StoreRead, err, "%s", v.operation)
+	}
+	return readRows(rows, v.operation, func(rows *sql.Rows, _ ...any) (scoredRecord[T], error) {
+		var blob []byte
+		record, err := v.read(rows, &blob)
+		if err != nil {
+			return scoredRecord[T]{}, err
 		}
-		return candidates[i].pc.UpdatedAt > candidates[j].pc.UpdatedAt
+		return v.scored(record, queryVec, decodeVector(blob)), nil
 	})
-	out := make([]PersistentContext, 0, min(limit, len(candidates)))
-	for _, candidate := range candidates {
-		if candidate.score < 0.35 {
+}
+
+func (v vectorSearch[T]) fromMemory(s *Store, model string, queryVec []float32) []scoredRecord[T] {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var candidates []scoredRecord[T]
+	for _, row := range s.embeddings {
+		if row.SourceTable != v.table || row.Model != model {
 			continue
 		}
-		out = append(out, candidate.pc)
+		if record, ok := v.records[row.SourceID]; ok && v.matches(record) {
+			candidates = append(candidates, v.scored(record, queryVec, row.Vector))
+		}
+	}
+	return candidates
+}
+
+func (v vectorSearch[T]) best(candidates []scoredRecord[T], limit int) []T {
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].score != candidates[j].score || v.recency == nil {
+			return candidates[i].score > candidates[j].score
+		}
+		return v.recency(candidates[i].record) > v.recency(candidates[j].record)
+	})
+	out := make([]T, 0, min(limit, len(candidates)))
+	for _, candidate := range candidates {
+		if candidate.score < v.floor {
+			continue
+		}
+		out = append(out, candidate.record)
 		if len(out) == limit {
 			break
 		}
 	}
-	return out, nil
+	return out
+}
+
+// NearestContexts returns a session's persistent contexts, the most similar
+// first and the newer first among equals. Those below minSimilarity are omitted.
+func (s *Store) NearestContexts(ctx context.Context, model string, queryVec []float32, sessionID string, limit int) ([]PersistentContext, error) {
+	return nearest(ctx, s, model, queryVec, limit, vectorSearch[PersistentContext]{
+		operation: "nearest contexts", table: "persistent_context", columns: contextColumns,
+		where: "p.session_id=?", whereArgs: []any{sessionID},
+		read: scanContext, records: s.contexts,
+		matches: func(pc PersistentContext) bool { return pc.SessionID == sessionID },
+		recency: func(pc PersistentContext) int64 { return pc.UpdatedAt },
+		floor:   minSimilarity,
+	})
 }
 
 const embeddingsSchema = `
@@ -200,133 +261,31 @@ const minTacticSimilarity = 0.5
 // slice, not an error — callers (SemanticRetrieval) treat "nothing to rank" as
 // a normal, non-fatal case.
 func (s *Store) NearestTactics(ctx context.Context, model string, queryVec []float32, tool string, limit int) ([]Tactic, error) {
-	if limit <= 0 {
-		limit = 5
+	search := vectorSearch[Tactic]{
+		operation: "nearest tactics", table: "procedural_memory", columns: tacticColumns,
+		read: scanTactic, records: s.tactics,
+		matches: func(t Tactic) bool { return tool == "" || t.Tool == tool },
+		weight:  func(t Tactic) float64 { return outcomeWeight(t.Outcome) },
+		floor:   minTacticSimilarity,
 	}
-	type scored struct {
-		t     Tactic
-		score float64
+	// An empty tool is no filter: the gain over StructuredRetrieval is that an
+	// nmap tactic can surface for a masscan query.
+	if tool != "" {
+		search.where, search.whereArgs = "p.tool=?", []any{tool}
 	}
-	var candidates []scored
-
-	if s.db != nil {
-		// tool == "" means no tool filter: semantic retrieval's value-add over
-		// StructuredRetrieval is cross-tool generalization (e.g. an nmap tactic
-		// surfacing for a masscan query), so an empty tool must scan all tools,
-		// not just skip filtering to zero rows.
-		query := `SELECT p.id,p.tool,p.command_pattern,p.outcome,COALESCE(p.context_tags,''),COALESCE(p.note,''),
-		                 p.hit_count,p.last_used_at,p.created_at,e.vector
-		          FROM embeddings e JOIN procedural_memory p ON p.id = e.source_id
-		          WHERE e.source_table='procedural_memory' AND e.model=?`
-		args := []any{model}
-		if tool != "" {
-			query += ` AND p.tool=?`
-			args = append(args, tool)
-		}
-		query += ` LIMIT ?`
-		args = append(args, procedureCandidateCap)
-		rows, err := s.db.QueryContext(ctx, query, args...)
-		if err != nil {
-			return nil, apperr.Wrap(apperr.StoreRead, err, "nearest tactics")
-		}
-		candidates, err = readRows(rows, "nearest tactics", func(rows *sql.Rows, _ ...any) (scored, error) {
-			var blob []byte
-			t, err := scanTactic(rows, &blob)
-			return scored{t, cosineSimilarity(queryVec, decodeVector(blob)) * outcomeWeight(t.Outcome)}, err
-		})
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		s.mu.RLock()
-		for _, row := range s.embeddings {
-			if row.SourceTable != "procedural_memory" || row.Model != model {
-				continue
-			}
-			tac, ok := s.tactics[row.SourceID]
-			if !ok || (tool != "" && tac.Tool != tool) {
-				continue
-			}
-			candidates = append(candidates, scored{tac, cosineSimilarity(queryVec, row.Vector) * outcomeWeight(tac.Outcome)})
-		}
-		s.mu.RUnlock()
-	}
-
-	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
-	filtered := candidates[:0]
-	for _, c := range candidates {
-		if c.score >= minTacticSimilarity {
-			filtered = append(filtered, c)
-		}
-	}
-	candidates = filtered
-	if len(candidates) > limit {
-		candidates = candidates[:limit]
-	}
-	out := make([]Tactic, len(candidates))
-	for i, c := range candidates {
-		out[i] = c.t
-	}
-	return out, nil
+	return nearest(ctx, s, model, queryVec, limit, search)
 }
 
-// NearestFindings returns up to limit findings for sessionID, ranked by
-// cosine similarity of their stored embedding to queryVec (descending).
+// NearestFindings returns a session's findings, the most similar first. Those
+// below minSimilarity are omitted.
 func (s *Store) NearestFindings(ctx context.Context, model string, queryVec []float32, sessionID string, limit int) ([]Finding, error) {
-	if limit <= 0 {
-		limit = 5
-	}
-	type scored struct {
-		f     Finding
-		score float64
-	}
-	var candidates []scored
-
-	if s.db != nil {
-		rows, err := s.db.QueryContext(ctx,
-			`SELECT f.id,f.session_id,COALESCE(f.target_id,''),f.severity,f.title,COALESCE(f.description,''),
-			        COALESCE(f.evidence,''),COALESCE(f.source,'manual'),COALESCE(f.task_id,''),f.created_at,e.vector
-			 FROM embeddings e JOIN findings f ON f.id = e.source_id
-			 WHERE e.source_table='findings' AND e.model=? AND f.session_id=?
-			 LIMIT ?`, model, sessionID, procedureCandidateCap)
-		if err != nil {
-			return nil, apperr.Wrap(apperr.StoreRead, err, "nearest findings")
-		}
-		candidates, err = readRows(rows, "nearest findings", func(rows *sql.Rows, _ ...any) (scored, error) {
-			var blob []byte
-			f, err := scanFinding(rows, &blob)
-			return scored{f, cosineSimilarity(queryVec, decodeVector(blob))}, err
-		})
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		s.mu.RLock()
-		for _, row := range s.embeddings {
-			if row.SourceTable != "findings" || row.Model != model {
-				continue
-			}
-			f, ok := s.findings[row.SourceID]
-			if !ok || f.SessionID != sessionID {
-				continue
-			}
-			candidates = append(candidates, scored{f, cosineSimilarity(queryVec, row.Vector)})
-		}
-		s.mu.RUnlock()
-	}
-
-	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
-	out := make([]Finding, 0, min(limit, len(candidates)))
-	for _, candidate := range candidates {
-		if candidate.score < 0.35 {
-			continue
-		}
-		out = append(out, candidate.f)
-		if len(out) == limit {
-			break
-		}
-	}
-	return out, nil
+	return nearest(ctx, s, model, queryVec, limit, vectorSearch[Finding]{
+		operation: "nearest findings", table: "findings", columns: findingColumns,
+		where: "p.session_id=?", whereArgs: []any{sessionID},
+		read: scanFinding, records: s.findings,
+		matches: func(f Finding) bool { return f.SessionID == sessionID },
+		floor:   minSimilarity,
+	})
 }
 
 // cosineSimilarity returns the cosine similarity of a and b in [-1, 1].

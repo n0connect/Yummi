@@ -204,8 +204,7 @@ func (s *Store) ListTactics(tool string, limit int) []Tactic {
 		// low-hit-count-but-high-value tactic could be cut before it's ever
 		// scored.
 		rows, err := s.db.Query(
-			`SELECT id,tool,command_pattern,outcome,COALESCE(context_tags,''),COALESCE(note,''),hit_count,last_used_at,created_at
-			 FROM procedural_memory WHERE tool=? LIMIT ?`, tool, procedureCandidateCap)
+			"SELECT "+tacticColumns+" FROM procedural_memory p WHERE tool=? LIMIT ?", tool, procedureCandidateCap)
 		return rankTactics(listRows(rows, err, "list tactics", scanTactic), limit)
 	}
 	s.mu.RLock()

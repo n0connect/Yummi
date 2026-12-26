@@ -160,9 +160,7 @@ func (s *Store) RecordFinding(ctx context.Context, f Finding) error {
 func (s *Store) ListFindings(sessionID string) []Finding {
 	if s.db != nil {
 		rows, err := s.db.Query(
-			`SELECT id,session_id,COALESCE(target_id,''),severity,title,COALESCE(description,''),
-			        COALESCE(evidence,''),COALESCE(source,'manual'),COALESCE(task_id,''),created_at
-			 FROM findings WHERE session_id=? ORDER BY created_at DESC`, sessionID)
+			"SELECT "+findingColumns+" FROM findings p WHERE session_id=? ORDER BY created_at DESC", sessionID)
 		return listRows(rows, err, "list findings", scanFinding)
 	}
 	s.mu.RLock()
@@ -321,8 +319,7 @@ func (s *Store) DeleteContext(ctx context.Context, sessionID, key string) error 
 func (s *Store) ListContexts(sessionID string) []PersistentContext {
 	if s.db != nil {
 		rows, err := s.db.Query(
-			`SELECT id,session_id,key,value,COALESCE(origin,'agent'),created_at,updated_at
-			 FROM persistent_context WHERE session_id=? ORDER BY updated_at DESC`, sessionID)
+			"SELECT "+contextColumns+" FROM persistent_context p WHERE session_id=? ORDER BY updated_at DESC", sessionID)
 		return listRows(rows, err, "list contexts", scanContext)
 	}
 	s.mu.RLock()
@@ -367,7 +364,6 @@ func (s *Store) ListAllTactics(limit int) []Tactic {
 		return out
 	}
 	rows, err := s.db.Query(
-		`SELECT id,tool,command_pattern,outcome,COALESCE(context_tags,''),COALESCE(note,''),hit_count,last_used_at,created_at
-		 FROM procedural_memory ORDER BY hit_count DESC, last_used_at DESC LIMIT ?`, limit)
+		"SELECT "+tacticColumns+" FROM procedural_memory p ORDER BY hit_count DESC, last_used_at DESC LIMIT ?", limit)
 	return listRows(rows, err, "list all tactics", scanTactic)
 }

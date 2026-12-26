@@ -59,6 +59,15 @@ func decodeColumn(text string, into any, operation string) {
 	}
 }
 
+// The columns of each record under the alias p, in the order its scanner reads them.
+const (
+	tacticColumns = `p.id,p.tool,p.command_pattern,p.outcome,COALESCE(p.context_tags,''),COALESCE(p.note,''),
+		p.hit_count,p.last_used_at,p.created_at`
+	findingColumns = `p.id,p.session_id,COALESCE(p.target_id,''),p.severity,p.title,COALESCE(p.description,''),
+		COALESCE(p.evidence,''),COALESCE(p.source,'manual'),COALESCE(p.task_id,''),p.created_at`
+	contextColumns = `p.id,p.session_id,p.key,p.value,COALESCE(p.origin,'agent'),p.created_at,p.updated_at`
+)
+
 func scanTactic(rows *sql.Rows, extra ...any) (Tactic, error) {
 	var t Tactic
 	var tags string
