@@ -2,6 +2,114 @@
 
 > Historical release/commit history. For current behavior and commands, use the [documentation index](docs/README.md).
 
+## [2.0.0](https://github.com/n0connect/Yummi/compare/v1.1.1...v2.0.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **agent:** YUMMI_AGENT_BACKEND has no effect any more and can be removed from .yummi.conf. Stored tasks still load.
+
+### Features
+
+* **api:** add unified Decision service, routes, and decision.changed events ([156e5ac](https://github.com/n0connect/Yummi/commit/156e5ac2d24b4c40b181a055cdfb96d860cba954))
+* **api:** preserve SGR styling in agent terminal display while stripping hostile escapes ([854f8ee](https://github.com/n0connect/Yummi/commit/854f8eeb6208fb241386d42629405a5ca2eb1d75))
+* **conductor:** forward operator decision rejections to model history and audit log ([c461dbc](https://github.com/n0connect/Yummi/commit/c461dbc520fd3d6ca1fc51aaf1449db9500540c2))
+* **decisions:** surface all matched threat rule names on output_release cards ([fff1554](https://github.com/n0connect/Yummi/commit/fff1554ebec966320c83a98a3e13b1cea54ccd2f))
+* **handoff:** give a specialist a brief with goal, known and expected ([0a5e517](https://github.com/n0connect/Yummi/commit/0a5e517c354358737ada4254df17346cd90b12d4))
+* **handoff:** report every outcome in one result format ([c6584db](https://github.com/n0connect/Yummi/commit/c6584db350341d76510f5f2fa99fd901728d50aa))
+* **memory:** show the age and writer of recalled notes and findings ([2412740](https://github.com/n0connect/Yummi/commit/2412740130efa3a1a9681ae7627392f731878548))
+* **persona:** teach the model to use REA and Burp reliably ([bef9bae](https://github.com/n0connect/Yummi/commit/bef9bae2442427b7d11ad4e87bc8885bec40fb11))
+* **sandbox:** bridge REA and Burp Suite MCP servers into the sandbox ([dc1ee67](https://github.com/n0connect/Yummi/commit/dc1ee67fe628cc8a67f37d557d7a203c39c49410))
+* **skillcurator:** draft from the patterns a task proved ([6ec181b](https://github.com/n0connect/Yummi/commit/6ec181ba9723f275ceb4b77ea04288a1e1c2c5e7))
+* **skillcurator:** write approved drafts as SKILL.md ([4e97185](https://github.com/n0connect/Yummi/commit/4e971854ae6514ad83531c76b129df19cf08656e))
+* **skill:** load skills in the Agent Skills SKILL.md format ([7fcd667](https://github.com/n0connect/Yummi/commit/7fcd667d9ed0766e67af82b81d33f2ae4105a8fb))
+* **skills:** move the working method of the specialist roles into their skills ([aa32aff](https://github.com/n0connect/Yummi/commit/aa32aff7274d2a9f7bb2d7aef2563bbbfa010a71))
+* **subagents:** show a routing text of at most 80 characters per role ([4ca70ed](https://github.com/n0connect/Yummi/commit/4ca70edde0c29af2b4df86b448908313d3ef30f0))
+* **ui:** add prev/next navigation and accurate position counter to DecisionCard ([05e5e4c](https://github.com/n0connect/Yummi/commit/05e5e4cbde45cf1e82588e4504a29b5191418fa8))
+* **ui:** group the pages under Agent, Terminal, Trace and System ([aac0a11](https://github.com/n0connect/Yummi/commit/aac0a113af17feb6d681617e698512a254a93418))
+* **ui:** one input, one look on every page ([6b281d7](https://github.com/n0connect/Yummi/commit/6b281d7f3a0a040a92b446cc7e6adfdb8e00610e))
+* **ui:** put the chat controls on one line below the input, with one running indicator ([0b0e716](https://github.com/n0connect/Yummi/commit/0b0e7160614bb0daccfbb12a86773a61342097ab))
+* **ui:** render assistant markdown via react-markdown and remark-gfm ([c3f496f](https://github.com/n0connect/Yummi/commit/c3f496f488caefba87dc8f3115f97a88385c1f35))
+* **ui:** render read-only agent terminals via xterm ([009378a](https://github.com/n0connect/Yummi/commit/009378ac1d43666a22943caac8074bf4efd65654))
+* **ui:** replace the trust strip with one status dot that opens on a problem ([83b17d8](https://github.com/n0connect/Yummi/commit/83b17d8c395785906fbb26bb9162e81f1b63cfbc))
+* **ui:** show passing notes as a toast instead of chat messages ([380771a](https://github.com/n0connect/Yummi/commit/380771a47565e8779cf2966a86fbc6f05f6681e0))
+* **ui:** show the model's token count and what auto mode still asks ([6cc0860](https://github.com/n0connect/Yummi/commit/6cc08606e2295793f0dbf09851901cd1f8230f4b))
+
+
+### Bug Fixes
+
+* **agent:** cancel an execution that nobody waits for any more ([702cbd4](https://github.com/n0connect/Yummi/commit/702cbd4daf67c08b40ebd4266df29c426d319f1d))
+* **agent:** close returning specialists and scope paused chat answers to top-level tasks ([5c532fe](https://github.com/n0connect/Yummi/commit/5c532fe53dd0d6ff0547a8667130b6e905ad783d))
+* **agent:** end every approval wait with a verdict, a stop or a timeout ([5407664](https://github.com/n0connect/Yummi/commit/5407664680976239e9dfd8fcc7dffc099f10b8ef))
+* **agent:** give every limit one home and honour a raised command timeout ([0bdb33d](https://github.com/n0connect/Yummi/commit/0bdb33d52a71130e95aeddc5451f623721bc3756))
+* **agent:** identify step-budget pauses by PauseKind instead of question prefix ([b0e8783](https://github.com/n0connect/Yummi/commit/b0e87839978a7560829de7dbda9b510ecbbb7728))
+* **agent:** infer PauseStepBudget for legacy paused tasks on DB load only ([607edb5](https://github.com/n0connect/Yummi/commit/607edb535f9543ecafe4b0f9a05b13c27d92a6c9))
+* **agent:** preserve specialist evidence and work summary on budget exhaustion or timeout ([d9a4f46](https://github.com/n0connect/Yummi/commit/d9a4f46ad9c70899db7192535c56cb700b4baa31))
+* **agent:** stop on budget pause only when entire answer is stop words ([bcb921e](https://github.com/n0connect/Yummi/commit/bcb921e507c6821cebf923fb92c2b1ddab115a53))
+* **approval:** enforce auto-mode proposal gating on server ([0414364](https://github.com/n0connect/Yummi/commit/041436446c1526449b551a6ab183c4d16634a9a2))
+* **build:** never take the sandbox tool set from a public registry ([0ef9460](https://github.com/n0connect/Yummi/commit/0ef94607608426ba38c7adb2161f51cae630d8c6))
+* **conductor:** do not let the model invent command results in a chat ([74e222b](https://github.com/n0connect/Yummi/commit/74e222b8f2a8c6caa08f9aae734b99db55a0e13a))
+* **conductor:** refuse pipelines the safe-pipeline check cannot read ([3f47207](https://github.com/n0connect/Yummi/commit/3f472070617238bdceac090b839f92784ba66edb))
+* **decisions:** assign unique PauseID per pause and reject stale answers with OR-DEC-003 ([210ae0b](https://github.com/n0connect/Yummi/commit/210ae0bbf59471d89dc3e446670c172e43c5c0c2))
+* **decisions:** require session_id on POST /api/v1/decisions/{id} ([4915bc6](https://github.com/n0connect/Yummi/commit/4915bc699077e5a6f4b665912f507360b91446c4))
+* **deps:** drop the vulnerable orjson from the brain ([200dc8b](https://github.com/n0connect/Yummi/commit/200dc8b2c2d3ba7a890bb31cb4e68be2cd1f1f9c))
+* **deps:** raise certifi and PyJWT past their critical advisories ([870e15a](https://github.com/n0connect/Yummi/commit/870e15aefa63cc9160cba3f6c3f8d9212268e5b6))
+* **docker-proxy:** copy internal/modeltext into image build context ([50b179b](https://github.com/n0connect/Yummi/commit/50b179b14f4c9e97b1fe85551302680d1aae7d51))
+* **docker:** copy internal/security/threatscan in Dockerfile.docker-proxy ([8a67fb1](https://github.com/n0connect/Yummi/commit/8a67fb14e57ad745736d0bb4af33fde4615c8822))
+* **doctor:** never open all egress for the canary, always restore the mode ([80b166a](https://github.com/n0connect/Yummi/commit/80b166a8ff48266604d925dc29956db5bc88f13d))
+* **eino:** count the step budget over the whole task ([e12ea24](https://github.com/n0connect/Yummi/commit/e12ea24710f53eb66ce8f1b1820430009ad6e89f))
+* **eino:** read the approval mode under its lock ([d77b0b9](https://github.com/n0connect/Yummi/commit/d77b0b9894d3bc742f0d92563561f7b320de66da))
+* **eino:** send the OpenRouter attribution as request headers ([920a004](https://github.com/n0connect/Yummi/commit/920a0046ab8768dc65686800eacbe78476d07bce))
+* **gateway:** derive kernel rules from policy and add error and log modules ([9b4d68b](https://github.com/n0connect/Yummi/commit/9b4d68b54b7b18300ed485c44bea02203d097c60))
+* **gateway:** raise the crates with open security advisories ([6669a82](https://github.com/n0connect/Yummi/commit/6669a8209be1295eeddf95f4831e75f1f201ec86))
+* **handoff:** keep a specialist's text from forging result fields ([2bfb389](https://github.com/n0connect/Yummi/commit/2bfb3892238d026c7d741e4526576e9c0d6e572b))
+* **knowledge:** close the remaining gaps in credential scrubbing ([528920f](https://github.com/n0connect/Yummi/commit/528920feb2f7f8638d3a0c409236527e536439dd))
+* **knowledge:** drop commands whose piped password cannot be followed ([13b656e](https://github.com/n0connect/Yummi/commit/13b656e81a9d04dc15001ddfab2e7a4083550498))
+* **knowledge:** drop groups, substitutions and files that feed a password ([82c63fb](https://github.com/n0connect/Yummi/commit/82c63fb674dfe195cd426444f04eded8cdc831a7))
+* **knowledge:** keep commands whose quotes are only data ([b19e6cc](https://github.com/n0connect/Yummi/commit/b19e6cce49b0fbd54bccee2e3911333c3d483669))
+* **knowledge:** keep credentials out of procedural memory ([b7e6bf8](https://github.com/n0connect/Yummi/commit/b7e6bf8d50610f5ce58bd82cf5b03ea84342e52a))
+* **knowledge:** read open quotes both ways before keeping a command ([3648420](https://github.com/n0connect/Yummi/commit/36484206fb39396a541ae91b7eb0ebb373bebdea))
+* **knowledge:** remove every target from remembered commands ([4bcb3da](https://github.com/n0connect/Yummi/commit/4bcb3da088c4c3c7aee3a7ebc84ac20fa04666f1))
+* **memory:** tell retrieval which commands and tools the task already used ([bcf7d81](https://github.com/n0connect/Yummi/commit/bcf7d81fe1fc8e21501ff6adf6a924a1a0530fea))
+* **models:** resolve provider context window and stop fabricating default in UI ([3bd227b](https://github.com/n0connect/Yummi/commit/3bd227b6382ca3a855c34d7eff41541c846a44cf))
+* **orchestrator:** open egress only on approval, add error and log modules ([449d0a3](https://github.com/n0connect/Yummi/commit/449d0a3dfb2f699d11fe150072dbe1ffaf461263))
+* **orchestrator:** raise go-sqlite3 to a fixed SQLite ([25a68fb](https://github.com/n0connect/Yummi/commit/25a68fbae848d1025de6d8e200a41a82f58d3ac5))
+* **persona:** no role and playbook counts in the prompts ([a331a46](https://github.com/n0connect/Yummi/commit/a331a4601a5cc4b5e61063462446eb466339fa09))
+* **qa:** recognize exact source citations with prose punctuation ([0806454](https://github.com/n0connect/Yummi/commit/08064540c5278f23fc149b6bd9a6cae613fa780a))
+* **sandbox-mcp:** report failed browser actions, add error and log modules ([2ce3d86](https://github.com/n0connect/Yummi/commit/2ce3d862b803096c7edf1b2c147cf640c39cb32a))
+* **security:** allow only known severities in a finding ([0603f7a](https://github.com/n0connect/Yummi/commit/0603f7a4edcbd3d3eeafdfde4cafeaf7312a25f2))
+* **security:** bind MCP approvals and verify control boundaries ([05b8ab6](https://github.com/n0connect/Yummi/commit/05b8ab6ff62a77fc5c362e10004ceb7a869cdc9f))
+* **security:** enforce fail-closed boundaries, isolate docker proxy, and fix browser behaviors ([f725410](https://github.com/n0connect/Yummi/commit/f72541004ed9650ace83a13c04afa04fdbde2f9a))
+* **security:** show and judge a tool call by the arguments that run ([61e2f52](https://github.com/n0connect/Yummi/commit/61e2f528515eeb24630838ba83e398246cfd68cf))
+* **security:** show every argument of a tool call before approval ([1c22641](https://github.com/n0connect/Yummi/commit/1c22641db0ce2058e020de66c387aa49d4e9a965))
+* **security:** verify nodejs/REA fetches via apt signatures, not curl|bash ([20a6c64](https://github.com/n0connect/Yummi/commit/20a6c64c5ea19873d482e7ffc66494861250cf7d))
+* **skill:** match triggers on whole-word boundaries instead of substrings ([c79472e](https://github.com/n0connect/Yummi/commit/c79472ed5226dc6ffcc496b877d5e8847ffdd3ef))
+* **skills:** read a backslash in single quotes as a shell does ([ef70156](https://github.com/n0connect/Yummi/commit/ef701560f069072fff32e7fc5194622fd92f5410))
+* **skills:** redact quoted secrets with escapes or an open quote ([2bc6269](https://github.com/n0connect/Yummi/commit/2bc626978d53e06e38bbab725d254791cd7c7e3f))
+* **subagents:** leave out only the faulty role instead of failing the load ([9619c28](https://github.com/n0connect/Yummi/commit/9619c286415c8f8e51616bc6340b25344353c859))
+* **subagents:** refuse an unknown skill name and attach the unused skills ([f5b1183](https://github.com/n0connect/Yummi/commit/f5b1183f1abca40378b90244d20e281674d8a572))
+* **tasks:** render threat output approvals with preview and distinct actions ([9779469](https://github.com/n0connect/Yummi/commit/9779469dc1fe915f361159768636e71be2817af4))
+* **terminal:** capture tmux colors only for UI term_read and strip SGR 8 conceal ([eb94152](https://github.com/n0connect/Yummi/commit/eb941522c8ba9eb7e0b3897ff9cc689cb04d9725))
+* **threat:** center output preview on matched rule and show rule and truncation notice ([cf527ea](https://github.com/n0connect/Yummi/commit/cf527eac9b9acf3103030c4a298c103e41d2f233))
+* **ui:** add the Turkish texts of two role error codes ([8acadf0](https://github.com/n0connect/Yummi/commit/8acadf05e3f31f383cf782249e64742d64758f93))
+* **ui:** dock the sandbox preview in the line below the input ([893e252](https://github.com/n0connect/Yummi/commit/893e252c10fb6c59b1862bf3dab1a014decbcebf))
+* **ui:** guard replacement DecisionCard approval buttons against double-clicks ([f258d46](https://github.com/n0connect/Yummi/commit/f258d46f1726c9142892422b0c598934da21f2b4))
+* **ui:** ignore mutable last prompt line when computing terminal top drop ([efe0d65](https://github.com/n0connect/Yummi/commit/efe0d65b2549f7e6aaacdcdeab8da49d456b7705))
+* **ui:** isolate jsdom origin from live localhost:3000 in vitest ([2d27d1a](https://github.com/n0connect/Yummi/commit/2d27d1ad4353b8d968176638ddf22e0f1f05ac62))
+* **ui:** keep local TanStack Query polling active when browser reports offline ([dcae442](https://github.com/n0connect/Yummi/commit/dcae442905f09072047db50426fb3d484f1b7998))
+* **ui:** keep the line breaks of a reply ([3976da8](https://github.com/n0connect/Yummi/commit/3976da86f1829c20c5729c773916c28a302de63d))
+* **ui:** one row for the menu, one place for a new chat ([4e94115](https://github.com/n0connect/Yummi/commit/4e9411590f030330921edbb6667deec801aa3bc7))
+* **ui:** preserve agent terminal scroll position when follow is off ([2bab217](https://github.com/n0connect/Yummi/commit/2bab217fb2bd2a4a7253f714c47f6549f5f23bba))
+* **ui:** remove noise and a wrong count from the chat screen ([1ed7f9f](https://github.com/n0connect/Yummi/commit/1ed7f9f7ef7e092acae6254ca74d973d197c69b5))
+* **ui:** remove WebLinksAddon from agent terminals and share xterm theme ([b82191a](https://github.com/n0connect/Yummi/commit/b82191a722f88cbd87305b6adb49cc42599b55e3))
+* **ui:** render streaming replies with the same Markdown renderer ([5ed2a54](https://github.com/n0connect/Yummi/commit/5ed2a5474d89b7dbfb15e93ec7837499218f2d0c))
+* **ui:** the top bar as in the readme screenshot ([4f05558](https://github.com/n0connect/Yummi/commit/4f05558b0212c0263f34627e78ed5f9e59a945b6))
+
+
+### Code Refactoring
+
+* **agent:** remove the graph engine and keep Eino as the only one ([3db430c](https://github.com/n0connect/Yummi/commit/3db430cfba44ccf92d6ca75f8e80505e5cdc7ef9))
+
 ## [Unreleased]
 
 ### Breaking Changes
