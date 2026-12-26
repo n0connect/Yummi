@@ -259,7 +259,7 @@ body::before {
    item's own box from being squeezed narrower than its content by the
    sibling nav segment — with overflow: hidden that silently hard-clipped
    "YUMMI" down to "YUM" on any viewport too narrow to fit both the full logo
-   and all six nav labels (worse once nav labels localize to longer Turkish
+   and all the nav labels (worse once nav labels localize to longer Turkish
    text). Never shrinking below the logo's natural width is the fix; .right
    gives the nav segment room to scroll instead when space is genuinely tight. */
 .left { display: flex; align-items: center; gap: var(--space-sm); min-width: max-content; flex: 0 0 auto; }
@@ -283,20 +283,11 @@ body::before {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   /* Scrolls internally rather than forcing the logo to clip (see .left's
-     comment) once six nav labels no longer fit the available width. */
+     comment) once the nav labels no longer fit the available width. */
   overflow-x: auto;
   scrollbar-width: none;
 }
 .nav-seg::-webkit-scrollbar { display: none; }
-/* Refined divider between the core agent group and the infrastructure group in the top nav. */
-.nav-divider {
-  flex: none;
-  width: 1px;
-  height: 16px;
-  margin: 0 10px;
-  background: var(--border-strong);
-  opacity: 0.65;
-}
 .status-nav-link {
   cursor: pointer;
   text-decoration: none;
@@ -318,6 +309,19 @@ body::before {
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 1px rgba(45,212,191,0.25);
 }
+
+/* Pages of one menu group. */
+.app-shell.has-subnav { --app-chrome-height: 120px; }
+.sub-nav {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 var(--space-xl);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.sub-nav .status-nav-link { padding-block: 3px; }
 
 /* Theme toggle — icon button trailing the nav segment. */
 .theme-toggle-btn {
