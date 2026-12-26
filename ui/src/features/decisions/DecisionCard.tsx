@@ -21,6 +21,11 @@ const KIND_TITLE: Record<Decision['kind'], StringKey> = {
 
 const HIGH_RISK = new Set(['high', 'critical'])
 
+// Brief arming delay applied to approval buttons whenever a card directly
+// replaces another card in the dock, so a stray second click from a fast
+// double-click cannot silently approve a newly surfaced command.
+const REPLACEMENT_APPROVE_GUARD_MS = 450
+
 const INVISIBLE_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g
 
 function revealInvisible(text: string): string {
@@ -31,6 +36,7 @@ type DecisionCardProps = {
   decision: Decision
   total: number
   busy: boolean
+  replaced?: boolean
   onResolve: (choice: string, reason?: string) => void | Promise<void>
   onCopy: () => void
 }
@@ -41,15 +47,18 @@ type DecisionCardProps = {
  * decision at a time with a "1 / N" counter, never truncates commands, and
  * disables Enter shortcuts for high/critical risk decisions.
  */
-export function DecisionCard({ decision, total, busy, onResolve, onCopy }: DecisionCardProps): JSX.Element {
+export function DecisionCard({ decision, total, busy, replaced = false, onResolve, onCopy }: DecisionCardProps): JSX.Element {
   const [text, setText] = useState('')
   const [showRejectReason, setShowRejectReason] = useState(false)
+  const [arming, setArming] = useState(replaced)
 
   useEffect(() => {
-    setText('')
-    setShowRejectReason(false)
-  }, [decision.id])
+    if (!arming) return
+    const timer = setTimeout(() => setArming(false), REPLACEMENT_APPROVE_GUARD_MS)
+    return () => clearTimeout(timer)
+  }, [arming])
 
+  const approveDisabled = busy || arming
   const riskKey = (decision.risk ?? '').toLowerCase()
   const isHighRisk = HIGH_RISK.has(riskKey) || decision.kind === 'output_release' || decision.kind === 'egress'
   const choiceIDs = new Set(decision.choices.map(c => c.id))
@@ -60,7 +69,7 @@ export function DecisionCard({ decision, total, busy, onResolve, onCopy }: Decis
     // High/critical decisions (and output/egress gates) never allow an Enter
     // shortcut — the operator must explicitly focus and activate a button.
     if (e.key !== 'Enter') return
-    if (isHighRisk) {
+    if (isHighRisk || approveDisabled) {
       if ((e.target as HTMLElement)?.tagName !== 'BUTTON') {
         e.preventDefault()
       }
@@ -170,7 +179,7 @@ export function DecisionCard({ decision, total, busy, onResolve, onCopy }: Decis
                 key={id}
                 type="button"
                 className="decision-btn decision-btn-budget"
-                disabled={busy}
+                disabled={approveDisabled}
                 onClick={() => void onResolve(id)}
               >
                 +{id.replace('grant_', '')}
@@ -223,7 +232,7 @@ export function DecisionCard({ decision, total, busy, onResolve, onCopy }: Decis
               <button
                 type="button"
                 className="decision-btn decision-btn-primary"
-                disabled={busy}
+                disabled={approveDisabled}
                 onClick={() => void onResolve('approve')}
               >
                 {t('decision.run')}
@@ -240,7 +249,7 @@ export function DecisionCard({ decision, total, busy, onResolve, onCopy }: Decis
                 <button
                   type="button"
                   className="decision-btn decision-btn-secondary"
-                  disabled={busy}
+                  disabled={approveDisabled}
                   onClick={() => void onResolve('approve_auto')}
                 >
                   {t('decision.approveAutoRest')}
@@ -254,7 +263,7 @@ export function DecisionCard({ decision, total, busy, onResolve, onCopy }: Decis
               <button
                 type="button"
                 className="decision-btn decision-btn-primary"
-                disabled={busy}
+                disabled={approveDisabled}
                 onClick={() => void onResolve('approve')}
               >
                 {t('decision.showOutput')}
@@ -275,7 +284,7 @@ export function DecisionCard({ decision, total, busy, onResolve, onCopy }: Decis
               <button
                 type="button"
                 className="decision-btn decision-btn-primary"
-                disabled={busy}
+                disabled={approveDisabled}
                 onClick={() => void onResolve('approve')}
               >
                 {allowEgressLabel}
@@ -296,7 +305,7 @@ export function DecisionCard({ decision, total, busy, onResolve, onCopy }: Decis
               <button
                 type="button"
                 className="decision-btn decision-btn-primary"
-                disabled={busy}
+                disabled={approveDisabled}
                 onClick={() => {
                   void onResolve('reply', text.trim())
                   setText('')

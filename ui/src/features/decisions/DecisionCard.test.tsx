@@ -286,4 +286,44 @@ describe('DecisionCard and useDecisions (unified model)', () => {
     expect(screen.getByText('Modelden uzak tut')).toBeTruthy()
     expect(screen.queryByText('Onayla & gerisini otomatik onayla')).toBeNull()
   })
+
+  it('D1 prevents accidental double-click approval on a replacement card within 150ms', async () => {
+    pending = [
+      {
+        id: 'prop_first',
+        kind: 'command',
+        session_id: 's1',
+        subject: 'ls -la',
+        risk: 'low',
+        created_at: 100,
+        choices: [{ id: 'approve', style: 'primary' }, { id: 'deny', style: 'danger' }],
+      },
+      {
+        id: 'prop_second',
+        kind: 'command',
+        session_id: 's1',
+        subject: 'rm -rf /srv',
+        risk: 'critical',
+        forced_reason: 'Destructive delete',
+        created_at: 101,
+        choices: [{ id: 'approve', style: 'primary' }, { id: 'deny', style: 'danger' }],
+      },
+    ]
+
+    const view = renderDock()
+    await screen.findByText('$ ls -la')
+
+    // First click approves card 1.
+    fireEvent.click(screen.getByText('Çalıştır'))
+    await screen.findByText('$ rm -rf /srv')
+
+    // Second click 150ms later must NOT approve the newly surfaced critical card.
+    await new Promise(resolve => setTimeout(resolve, 150))
+    fireEvent.click(screen.getByText('Çalıştır'))
+    await new Promise(resolve => setTimeout(resolve, 50))
+
+    expect(resolvedBodies).toHaveLength(1)
+    expect(resolvedBodies[0].path).toBe('/api/v1/decisions/prop_first')
+    view.unmount()
+  })
 })
