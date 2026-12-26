@@ -13,7 +13,6 @@ import (
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/logging"
-	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
 	"github.com/n0connect/yummi/orchestrator/internal/skillcurator"
 )
@@ -44,8 +43,8 @@ var skillFilenameSanitizer = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
 // HandleApprovePendingSkill promotes a pending draft to a live, loaded skill.
 // POST /api/v1/skills/pending/{id}/approve {"reason":""}
 //
-// Re-scans the draft with threatscan before writing anything — defense in
-// depth, independent of Curator.ProposeFromTask's own scan, in case a row
+// Validates the draft, threat scan included, before writing anything — defense
+// in depth, independent of Curator.ProposeFromTask's own scan, in case a row
 // ever reaches "pending" status through a path that didn't already scan it.
 func HandleApprovePendingSkill(store *skillcurator.Store, reg *skill.Registry, skillDir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -69,13 +68,9 @@ func HandleApprovePendingSkill(store *skillcurator.Store, reg *skill.Registry, s
 			writeError(w, apperr.SkillNotActivated, err)
 			return
 		}
-		if msg := threatscan.FirstThreatMessage(s.Name+"\n"+s.Description+"\n"+s.Knowledge, threatscan.ScopeStrict); msg != "" {
-			writeError(w, apperr.SkillThreat, apperr.New(apperr.SkillThreat, "%s", msg))
-			return
-		}
 		s = skill.Normalize(s)
 		if err := skill.Validate(s); err != nil {
-			writeError(w, apperr.SkillInvalid, err)
+			writeError(w, apperr.CodeOf(err), err)
 			return
 		}
 

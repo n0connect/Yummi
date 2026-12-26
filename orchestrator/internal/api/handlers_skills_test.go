@@ -25,6 +25,15 @@ func newSkillsTestRouter(store *skillcurator.Store, reg *skill.Registry, skillDi
 	return r
 }
 
+// skillNames lists the registry's skill names in load order.
+func skillNames(reg *skill.Registry) []string {
+	var out []string
+	for _, s := range reg.All() {
+		out = append(out, s.Name)
+	}
+	return out
+}
+
 const cleanDraftYAML = "name: recon-sweep\ndescription: fast port sweep\ntriggers:\n  - sweep\ntools:\n  - masscan\nknowledge: run masscan across all ports first, then nmap -sV on open ones\n"
 
 func seedPending(t *testing.T, store *skillcurator.Store, id, status, draftYAML string) {
@@ -84,7 +93,7 @@ func TestHandleApprovePendingSkillWritesFileAndUpdatesRegistry(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
-	if names := reg.Names(); len(names) != 1 || names[0] != "recon-sweep" {
+	if names := skillNames(reg); len(names) != 1 || names[0] != "recon-sweep" {
 		t.Fatalf("expected the approved skill to be live in the registry, got %v", names)
 	}
 	entries, err := os.ReadDir(dir)
@@ -132,8 +141,8 @@ func TestHandleApprovePendingSkillReScansAsDefenseInDepth(t *testing.T) {
 	if w.Code == http.StatusOK {
 		t.Fatalf("expected the re-scan to block approval of a flagged draft, got 200: %s", w.Body.String())
 	}
-	if len(reg.Names()) != 0 {
-		t.Fatalf("expected the flagged skill to NEVER reach the live registry, got %v", reg.Names())
+	if len(skillNames(reg)) != 0 {
+		t.Fatalf("expected the flagged skill to NEVER reach the live registry, got %v", skillNames(reg))
 	}
 }
 
@@ -154,8 +163,8 @@ func TestHandleApprovePendingSkillReScansNameField(t *testing.T) {
 	if w.Code == http.StatusOK {
 		t.Fatalf("expected the re-scan to block a threat pattern in Name, got 200: %s", w.Body.String())
 	}
-	if len(reg.Names()) != 0 {
-		t.Fatalf("expected the flagged skill to NEVER reach the live registry, got %v", reg.Names())
+	if len(skillNames(reg)) != 0 {
+		t.Fatalf("expected the flagged skill to NEVER reach the live registry, got %v", skillNames(reg))
 	}
 }
 
@@ -195,7 +204,7 @@ func TestHandleApprovePendingSkillConcurrentApprovesAddOnce(t *testing.T) {
 	if oks != 1 {
 		t.Fatalf("expected exactly 1 of %d concurrent approve requests to succeed, got %d", n, oks)
 	}
-	if names := reg.Names(); len(names) != 1 {
+	if names := skillNames(reg); len(names) != 1 {
 		t.Fatalf("expected the skill to be added to the registry exactly once, got %v", names)
 	}
 }
@@ -220,8 +229,8 @@ func TestHandleApprovePendingSkillWriteFailureRollsBackToPending(t *testing.T) {
 	if !ok || got.Status != "pending" || !strings.Contains(got.RejectReason, "activation failed") {
 		t.Fatalf("write failure left a false approval instead of retryable pending: %+v", got)
 	}
-	if len(reg.Names()) != 0 {
-		t.Fatalf("failed persistence must not activate registry entry: %v", reg.Names())
+	if len(skillNames(reg)) != 0 {
+		t.Fatalf("failed persistence must not activate registry entry: %v", skillNames(reg))
 	}
 }
 

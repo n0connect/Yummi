@@ -74,7 +74,7 @@ func TestProposeFromTaskThreatFlaggedDraftIsRejectedNotQueued(t *testing.T) {
 
 // TestProposeFromTaskThreatInNameFieldIsRejected proves the scan covers the
 // drafted Name, not just Description/Knowledge — Name is rendered verbatim
-// into the agent's step prompt by skill.Registry.Render, so it's an equally
+// into the agent's step prompt by skill.RenderBody, so it's an equally
 // valid injection vector as Knowledge.
 func TestProposeFromTaskThreatInNameFieldIsRejected(t *testing.T) {
 	store, err := NewStore(nil)

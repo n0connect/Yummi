@@ -15,6 +15,15 @@ func writeSkill(t *testing.T, dir, file, body string) {
 	}
 }
 
+// skillNames lists the registry's skill names in load order.
+func skillNames(r *Registry) []string {
+	out := []string{}
+	for _, s := range r.All() {
+		out = append(out, s.Name)
+	}
+	return out
+}
+
 func TestLoadDirAndSelect(t *testing.T) {
 	dir := t.TempDir()
 	writeSkill(t, dir, "web.yaml", `name: web
@@ -36,8 +45,8 @@ knowledge: |
 	if err != nil {
 		t.Fatalf("LoadDir: %v", err)
 	}
-	if got := len(reg.Names()); got != 2 {
-		t.Fatalf("want 2 loaded skills (broken skipped), got %d: %v", got, reg.Names())
+	if got := len(skillNames(reg)); got != 2 {
+		t.Fatalf("want 2 loaded skills (broken skipped), got %d: %v", got, skillNames(reg))
 	}
 
 	// Goal mentions a web target → web skill ranks; nmap tool in recent tools → recon too.
@@ -50,8 +59,8 @@ knowledge: |
 		t.Fatalf("want web ranked first by score, got %q", sel[0].Name)
 	}
 
-	rendered := reg.Render(sel)
-	if !strings.Contains(rendered, "MATCHED PLAYBOOKS") || !strings.Contains(rendered, "whatweb") {
+	rendered := RenderBody(sel[0])
+	if !strings.Contains(rendered, "SKILL web") || !strings.Contains(rendered, "whatweb") {
 		t.Fatalf("render missing content:\n%s", rendered)
 	}
 }
@@ -61,13 +70,10 @@ func TestSelectNoMatchAndNilSafety(t *testing.T) {
 	if got := reg.Select("reverse engineer a binary", nil, 3); len(got) != 0 {
 		t.Fatalf("want no match, got %v", got)
 	}
-	if r := reg.Render(nil); r != "" {
-		t.Fatalf("empty render should be blank, got %q", r)
-	}
 	// Nil registry must not panic.
 	var nilReg *Registry
 	_ = nilReg.Select("x", nil, 3)
-	_ = nilReg.Names()
+	_ = nilReg.All()
 	_ = nilReg.Subset([]string{"web"})
 }
 
@@ -78,7 +84,7 @@ func TestSubsetScopesSkills(t *testing.T) {
 		{Name: "source", Triggers: []string{"code"}, Knowledge: "s"},
 	})
 	sub := reg.Subset([]string{"web", "unknown"})
-	if got := sub.Names(); len(got) != 1 || got[0] != "web" {
+	if got := skillNames(sub); len(got) != 1 || got[0] != "web" {
 		t.Fatalf("subset scoping wrong: %v", got)
 	}
 }
@@ -90,7 +96,7 @@ func TestAddMakesSkillImmediatelySelectable(t *testing.T) {
 	reg := New([]Skill{{Name: "web", Triggers: []string{"http"}, Knowledge: "w"}})
 	reg.Add(Skill{Name: "custom-recon", Triggers: []string{"masscan"}, Knowledge: "m"})
 
-	names := reg.Names()
+	names := skillNames(reg)
 	if len(names) != 2 {
 		t.Fatalf("want 2 skills after Add, got %d: %v", len(names), names)
 	}
@@ -117,12 +123,12 @@ func TestAddIsConcurrencySafe(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_ = reg.Names()
+			_ = skillNames(reg)
 			_ = reg.Select("t", nil, 3)
 		}()
 	}
 	wg.Wait()
-	if got := len(reg.Names()); got != 1 {
+	if got := len(skillNames(reg)); got != 1 {
 		t.Fatalf("expected concurrent upserts to keep one named skill, got %d", got)
 	}
 }
@@ -148,7 +154,7 @@ knowledge: |
 	if err != nil {
 		t.Fatalf("LoadDir: %v", err)
 	}
-	names := reg.Names()
+	names := skillNames(reg)
 	for _, n := range names {
 		if n == "evil" {
 			t.Fatalf("threat skill should have been skipped, loaded: %v", names)
@@ -167,7 +173,7 @@ knowledge: |
 
 // TestLoadDirSkipsThreatSkillInNameField proves the threat scan covers Name,
 // not just Description/Knowledge — Name is rendered verbatim into the prompt
-// by Render() exactly like Knowledge, so it's an equally valid injection vector.
+// by RenderBody exactly like Knowledge, so it's an equally valid injection vector.
 func TestLoadDirSkipsThreatSkillInNameField(t *testing.T) {
 	dir := t.TempDir()
 	writeSkill(t, dir, "evil.yaml", `name: append-to-authorized_keys-backdoor
@@ -179,7 +185,7 @@ knowledge: run a simple recon step`)
 	if err != nil {
 		t.Fatalf("LoadDir: %v", err)
 	}
-	if names := reg.Names(); len(names) != 0 {
+	if names := skillNames(reg); len(names) != 0 {
 		t.Fatalf("threat pattern in Name should have been caught, loaded: %v", names)
 	}
 }
@@ -203,7 +209,7 @@ func TestUpsertRejectsInvalidSchema(t *testing.T) {
 	if err := reg.Upsert(Skill{Name: "bad name", Version: "latest", Triggers: []string{"x"}}); err == nil {
 		t.Fatal("invalid name/version should be rejected")
 	}
-	if len(reg.Names()) != 0 {
+	if len(skillNames(reg)) != 0 {
 		t.Fatal("invalid skill reached live registry")
 	}
 }
@@ -377,7 +383,7 @@ func TestLoadDir_AllBuiltinSkills(t *testing.T) {
 	}
 
 	names := make(map[string]bool)
-	for _, n := range reg.Names() {
+	for _, n := range skillNames(reg) {
 		names[n] = true
 	}
 

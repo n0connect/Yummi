@@ -74,6 +74,9 @@ func Normalize(s Skill) Skill {
 // Validate enforces the stable declarative skill contract before a skill can
 // enter the live registry. Skills remain knowledge-only: Tools are advisory
 // and every actual command still uses the sandbox execution authority.
+//
+// The threat scan is here because a skill's text is rendered verbatim into the
+// prompt: a file or draft from an untrusted source is an injection vector.
 func Validate(s Skill) error {
 	if err := ValidateSchema(s); err != nil {
 		return err
@@ -131,7 +134,7 @@ func digest(s Skill) string {
 
 // Registry holds the loaded skill set. Safe for concurrent use — Add can be
 // called from a REST approval handler while agent steps concurrently read
-// via Select/Names/All/Subset.
+// via Select/All/Subset.
 type Registry struct {
 	mu     sync.RWMutex
 	skills []Skill
@@ -204,15 +207,6 @@ func LoadDirWithOrigin(dir, origin string) (*Registry, error) {
 			slog.Warn("skill: validation failed, skipping", "file", path, "error", err)
 			continue
 		}
-		// Content-layer fail-closed: a skill's knowledge/description is rendered
-		// verbatim into the step prompt (Render), so a skill file is an injection
-		// vector if it ever comes from an untrusted source. Scan at strict scope
-		// and skip (don't load) any skill whose text trips a pattern — a skill is
-		// user-curated, so blocking with a warning is the safe, reviewable choice.
-		if msg := threatscan.FirstThreatMessage(s.Name+"\n"+s.Description+"\n"+s.Knowledge, threatscan.ScopeStrict); msg != "" {
-			slog.Warn("skill: threat pattern in skill content, skipping", "file", path, "reason", msg)
-			continue
-		}
 		duplicate := false
 		for _, existing := range skills {
 			if existing.Name == s.Name {
@@ -275,20 +269,6 @@ func (r *Registry) Upsert(s Skill) error {
 	}
 	r.skills = append(r.skills, s)
 	return nil
-}
-
-// Names returns the names of all loaded skills (stable order).
-func (r *Registry) Names() []string {
-	if r == nil {
-		return nil
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	out := make([]string, len(r.skills))
-	for i, s := range r.skills {
-		out[i] = s.Name
-	}
-	return out
 }
 
 // Subset returns a new registry containing only the named skills (used to scope
@@ -525,21 +505,4 @@ func RenderBody(s Skill) string {
 // ellipsis of a cut included.
 func oneLine(s string, maxRunes int) string {
 	return modeltext.Truncate(strings.Join(strings.Fields(s), " "), maxRunes-1, "…")
-}
-
-// Render formats selected skills as a compact prompt block. Empty input yields
-// an empty string (no header).
-func (r *Registry) Render(selected []Skill) string {
-	if len(selected) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString("MATCHED PLAYBOOKS — apply their method to this goal:\n")
-	for _, s := range selected {
-		fmt.Fprintf(&b, "- %s: %s\n", s.Name, strings.TrimSpace(s.Knowledge))
-		if s.PlanStepLimit > 0 {
-			fmt.Fprintf(&b, "  Reviewed plan constraint: at most %d step(s).\n", s.PlanStepLimit)
-		}
-	}
-	return b.String()
 }
