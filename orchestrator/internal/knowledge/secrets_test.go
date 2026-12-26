@@ -255,6 +255,9 @@ func TestUnreliableFormsAreDropped(t *testing.T) {
 		"sh -c 'echo Example-Pass1' | passwd bob",
 		"cat <(echo Example-Pass1) | passwd bob",
 		"cat pass.txt | sudo -S id",
+		"(echo Example-Pass1; echo Example-Pass1)2>/dev/null | passwd bob",
+		"passwd bob < <(echo Example-Pass1)",
+		"cat > /tmp/f <<EOF\nbob:Example-Pass1\nEOF\nchpasswd < /tmp/f",
 	} {
 		if kept, ok := scrubTarget(command); ok {
 			t.Errorf("%q was kept: %s", command, kept)

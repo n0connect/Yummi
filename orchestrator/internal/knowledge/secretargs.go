@@ -29,6 +29,11 @@ func positionalSecrets(words []commandWord) (map[int]bool, bool) {
 	hidden := map[int]bool{}
 	var pipeline [][]commandWord
 	commands := simpleCommands(words)
+	// A here-document holds the password on lines of its own, and may reach the
+	// reader through a file.
+	if slices.ContainsFunc(commands, readsPassword) && slices.ContainsFunc(commands, hasHereDocument) {
+		return nil, false
+	}
 	for i, command := range commands {
 		if !command[0].piped {
 			pipeline = nil
@@ -38,8 +43,7 @@ func positionalSecrets(words []commandWord) (map[int]bool, bool) {
 			return nil, false
 		}
 		if readsPassword(command) {
-			// A here-document holds the password on lines of its own.
-			if hasHereDocument(command) {
+			if slices.ContainsFunc(command, substitutesProcess) {
 				return nil, false
 			}
 			if command[0].piped {
@@ -83,13 +87,18 @@ func hasHereDocument(command []commandWord) bool {
 	})
 }
 
+// substitutesProcess reports input from the output of another command, "<(...)".
+func substitutesProcess(w commandWord) bool {
+	return w.quote == 0 && strings.Contains(w.text, "<(")
+}
+
 // isNotDirectPrint reports a pipeline stage that is more than one echo or printf,
-// such as another tool, a here-document or the end of a group.
+// such as another tool or the end of a group.
 func isNotDirectPrint(command []commandWord) bool {
 	name := path.Base(command[0].text)
-	return name != "echo" && name != "printf" || hasHereDocument(command) ||
+	return name != "echo" && name != "printf" ||
 		slices.ContainsFunc(command, func(w commandWord) bool {
-			return w.quote == 0 && (strings.HasSuffix(w.text, ")") || strings.HasSuffix(w.text, "}"))
+			return w.quote == 0 && strings.ContainsAny(w.text, "(){}")
 		})
 }
 
