@@ -267,13 +267,13 @@ See [proxy bridge](api-reference.md).
 ```text
 Parent Agent Task (Top-Level)
       |
-      +---> handoff {"handoffs": [{"role": "api-hunter", ...}, {"role": "js-miner", ...}]}
+      +---> handoff {"handoffs": [{"role": "api", ...}, {"role": "recon", ...}]}
               |
-              +---> Child 1: api-hunter (own run, scoped to API skills)
+              +---> Child 1: api (own run, scoped to API skills)
               |       |---> Records findings -> Shares Knowledge Store
               |       +---> Emits brief summary -> Merged into Parent Observation
               |
-              +---> Child 2: js-miner (own run, scoped to JS mining)
+              +---> Child 2: recon (own run, scoped to recon skills)
                       |---> Extracts endpoints -> Updates ASM Asset Tree
                       +---> Emits brief summary -> Merged into Parent Observation
 ```

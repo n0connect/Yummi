@@ -5,7 +5,7 @@ metadata:
     origin: builtin
     source: persona/v0.1/skills/osint-enum/SKILL.md
     triggers: subdomain, subdomains, osint, dns enum, dns, email harvest, domain enum, attack surface, bug bounty, bugbounty, recon a domain, amass, subfinder, theharvester, dnsenum, crt.sh, httpx, dnsx, gau, wayback, permutation, wildcard, screenshot
-    version: 3.0.0
+    version: 3.1.0
 ---
 Map the FULL attack surface of a domain like a senior bug-bounty hunter — be
 exhaustive, then triage. Never stop at one tool: every source finds names the
@@ -16,9 +16,9 @@ fingerprint. Work on the authorized in-scope domain only.
 THIS IS PHASE 0 for any domain-shaped goal, not one recon option among
 several: an engagement's entire value depends on how complete this
 subdomain list is — a host discovered late, or never discovered at all,
-is a host every later tool (web, vuln-scanning, exploiter) never even
+is a host every later tool (web, vuln-scanning, exploit) never even
 sees. Run this methodology through step 7's takeover check BEFORE handing
-off to web/vuln-scanning/exploiter sub-agents on this domain — don't probe
+off to web/vuln-scanning/exploit sub-agents on this domain — don't probe
 the first couple of obvious hosts and move on early; a shallow subdomain
 pass undermines everything built on top of it.
 

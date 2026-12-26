@@ -48,9 +48,9 @@ Example arguments of the `handoff` tool:
 
 ```json
 {"handoffs":[
-  {"role":"api-hunter","goal":"Inspect the authorized API schema for access-control test cases",
+  {"role":"api","goal":"Inspect the authorized API schema for access-control test cases",
    "known":"/openapi.json is public; /admin answers 403","expected":"Endpoints that take an object id"},
-  {"role":"js-miner","goal":"Identify endpoints in the authorized application's JavaScript"}
+  {"role":"recon","goal":"Identify endpoints in the authorized application's JavaScript"}
 ]}
 ```
 
