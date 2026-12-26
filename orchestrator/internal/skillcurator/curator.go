@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/n0connect/yummi/orchestrator/internal/logging"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
-	"go.yaml.in/yaml/v3"
 )
 
 // Curator drafts a candidate skill from a task trajectory and quarantines it.
@@ -26,8 +26,8 @@ func NewCurator(store *Store, chat ChatFunc, registry *skill.Registry) *Curator 
 }
 
 // ProposeFromTask drafts a skill from traj, scans it with the exact same
-// content-layer check skill.LoadDir already applies to hand-authored skill
-// YAML, and stores the result — "pending" if clean, "rejected" (with the
+// content-layer check skill.LoadDir already applies to hand-authored skills,
+// and stores the result — "pending" if clean, "rejected" (with the
 // scan result, for audit) if flagged. A flagged draft NEVER reaches the
 // pending queue an operator reviews.
 //
@@ -55,9 +55,9 @@ func (c *Curator) ProposeFromTask(ctx context.Context, traj Trajectory) {
 		return
 	}
 
-	yamlBytes, err := yaml.Marshal(drafted)
+	draft, err := skill.Encode(drafted)
 	if err != nil {
-		slog.Warn("skillcurator: marshal draft failed", "error", err, "task_id", traj.TaskID)
+		logging.Failure("skillcurator: encode draft", err, "task_id", traj.TaskID)
 		return
 	}
 	trajJSON, err := json.Marshal(traj)
@@ -71,7 +71,7 @@ func (c *Curator) ProposeFromTask(ctx context.Context, traj Trajectory) {
 		TaskID:     traj.TaskID,
 		SessionID:  traj.SessionID,
 		Name:       drafted.Name,
-		DraftYAML:  string(yamlBytes),
+		DraftYAML:  string(draft),
 		Trajectory: string(trajJSON),
 	}
 	if msg := threatscan.FirstThreatMessage(drafted.Name+"\n"+drafted.Description+"\n"+drafted.Knowledge, threatscan.ScopeStrict); msg != "" {
@@ -110,8 +110,9 @@ func (c *Curator) isDuplicate(ctx context.Context, candidate skill.Skill) (bool,
 		return false, ""
 	}
 	for _, ps := range pending {
-		var existing skill.Skill
-		if err := yaml.Unmarshal([]byte(ps.DraftYAML), &existing); err != nil {
+		existing, err := skill.DecodeDraft(ps.DraftYAML)
+		if err != nil {
+			logging.Failure("skillcurator: read pending draft", err, "id", ps.ID)
 			continue
 		}
 		if overlaps(candidate, existing) {

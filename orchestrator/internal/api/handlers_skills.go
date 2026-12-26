@@ -3,13 +3,8 @@ package api
 import (
 	"encoding/json"
 	"net/http"
-	"os"
-	"path/filepath"
-	"regexp"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/google/renameio/v2"
-	"go.yaml.in/yaml/v3"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/logging"
@@ -38,8 +33,6 @@ func HandleListPendingSkills(store *skillcurator.Store) http.HandlerFunc {
 	}
 }
 
-var skillFilenameSanitizer = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
-
 // HandleApprovePendingSkill promotes a pending draft to a live, loaded skill.
 // POST /api/v1/skills/pending/{id}/approve {"reason":""}
 //
@@ -63,8 +56,8 @@ func HandleApprovePendingSkill(store *skillcurator.Store, reg *skill.Registry, s
 			return
 		}
 
-		var s skill.Skill
-		if err := yaml.Unmarshal([]byte(ps.DraftYAML), &s); err != nil {
+		s, err := skill.DecodeDraft(ps.DraftYAML)
+		if err != nil {
 			writeError(w, apperr.SkillNotActivated, err)
 			return
 		}
@@ -90,11 +83,7 @@ func HandleApprovePendingSkill(store *skillcurator.Store, reg *skill.Registry, s
 
 		var activationErr error
 		if skillDir != "" {
-			name := skillFilenameSanitizer.ReplaceAllString(s.Name, "-")
-			if name == "" {
-				name = "skill-" + id
-			}
-			activationErr = writeSkillAtomically(skillDir, name+".yaml", []byte(ps.DraftYAML))
+			activationErr = skill.Write(skillDir, s)
 		}
 		if activationErr == nil && reg != nil {
 			activationErr = reg.Upsert(s)
@@ -112,13 +101,6 @@ func HandleApprovePendingSkill(store *skillcurator.Store, reg *skill.Registry, s
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"resolved": true})
 	}
-}
-
-func writeSkillAtomically(dir, name string, body []byte) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	return renameio.WriteFile(filepath.Join(dir, name), body, 0o644)
 }
 
 // HandleProposeSkillTrajectory lets a client that runs its own tasks, such as brain/,

@@ -1,6 +1,6 @@
 // Package skillcurator drafts candidate skills from successful task
 // trajectories, scans them with the same content-layer threat scan skill.LoadDir
-// already applies to hand-authored skill YAML, and quarantines them pending
+// already applies to hand-authored skills, and quarantines them pending
 // explicit operator approval. It never writes to the live, loaded skill
 // registry itself — that happens only via the REST approval handler, after a
 // human decision. Depends on skill (for the Skill type) and threatscan; is

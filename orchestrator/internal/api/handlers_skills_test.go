@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -100,7 +101,7 @@ func TestHandleApprovePendingSkillWritesFileAndUpdatesRegistry(t *testing.T) {
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("expected exactly one skill file written, got %v (err=%v)", entries, err)
 	}
-	body, _ := os.ReadFile(filepath.Join(dir, entries[0].Name()))
+	body, _ := os.ReadFile(filepath.Join(dir, entries[0].Name(), skill.FileName))
 	if !strings.Contains(string(body), "recon-sweep") {
 		t.Fatalf("expected written file to contain the skill name, got: %s", body)
 	}
@@ -108,6 +109,41 @@ func TestHandleApprovePendingSkillWritesFileAndUpdatesRegistry(t *testing.T) {
 	got, ok, _ := store.Get(context.Background(), "p1")
 	if !ok || got.Status != "approved" {
 		t.Fatalf("expected the pending row to be marked approved, got %+v", got)
+	}
+}
+
+// What the curator drafts and the operator approves must be read back from disk
+// exactly as it went live.
+func TestApprovedCuratorDraftIsReadBackIdentically(t *testing.T) {
+	store, _ := skillcurator.NewStore(nil)
+	curator := skillcurator.NewCurator(store, func(context.Context, string, string) (string, error) {
+		return stubDraftReply, nil
+	}, nil)
+	curator.ProposeFromTask(context.Background(), skillcurator.Trajectory{TaskID: "t1", Goal: "recon a web app"})
+	pending, err := store.List(context.Background(), "pending")
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("expected one pending draft, got %v (err=%v)", pending, err)
+	}
+	dir := t.TempDir()
+	reg := skill.New(nil)
+
+	req := httptest.NewRequest(http.MethodPost, "/skills/pending/"+pending[0].ID+"/approve", strings.NewReader(`{}`))
+	w := httptest.NewRecorder()
+	newSkillsTestRouter(store, reg, dir).ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	live, ok := reg.Lookup("brain-recon-flow")
+	if !ok {
+		t.Fatal("approved skill is not live")
+	}
+	loaded, err := skill.ReadSkill(filepath.Join(dir, live.Name), "auto")
+	if err != nil {
+		t.Fatalf("ReadSkill: %v", err)
+	}
+	if !reflect.DeepEqual(loaded, live) {
+		t.Fatalf("read back differs:\nlive   %#v\nloaded %#v", live, loaded)
 	}
 }
 
