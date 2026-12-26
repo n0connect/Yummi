@@ -98,6 +98,7 @@ type PlanStep struct {
 const (
 	PauseQuestion   = "question"
 	PauseStepBudget = "step_budget"
+	PauseApproval   = "approval" // nobody answered an approval in time
 )
 
 // Checkpoint is what a task needs to go on after a restart. Older releases stored

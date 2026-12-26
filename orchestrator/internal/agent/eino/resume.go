@@ -2,6 +2,7 @@ package eino
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
@@ -50,6 +51,27 @@ func resumeMessage(goal, question, answer string) string {
 		return message + "Recovery guidance: " + answer
 	}
 	return message + fmt.Sprintf("You previously paused and asked the operator: %q\nOperator's answer: %s", question, answer)
+}
+
+// standingAnswer is what stays in force of the operator's answer to a pause, for later
+// runs and for specialists, or "" when it settled the pause and nothing else. Only
+// the answer is the operator's: the question is a model's text and is marked as such.
+func standingAnswer(task agent.Task, answer string) string {
+	answer = strings.TrimSpace(answer)
+	switch task.PauseKind {
+	case agent.PauseStepBudget:
+		if _, err := strconv.Atoi(answer); err == nil {
+			return ""
+		}
+		return answer
+	case agent.PauseApproval:
+		// Without the command it was about: "yes" must not read as a permission for it.
+		return answer
+	}
+	if answer == "" || task.Question == "" {
+		return answer
+	}
+	return fmt.Sprintf("%s\n  (said in reply to a question of the agent, which is no guidance itself: %q)", answer, relayedText(task.Question))
 }
 
 func answerOrDefault(answer string) string {

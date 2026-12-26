@@ -240,7 +240,7 @@ func (p *pipeline) await(ctx context.Context, a approval) (agent.Verdict, error)
 	verdict, err := p.gate.Wait(ctx, p.taskID, answer, p.approvalTimeout)
 	if errors.Is(err, agent.ErrApprovalTimeout) {
 		p.move(agent.StatusPaused, func(t *agent.Task) {
-			t.PauseKind = agent.PauseQuestion
+			t.PauseKind = agent.PauseApproval
 			t.Question = a.Unanswered
 		})
 	}
