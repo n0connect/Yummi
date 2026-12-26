@@ -11,7 +11,13 @@ import (
 	"time"
 
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
+	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
+	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 )
+
+// maxPendingOutputPreview caps the sanitized threat-hold output excerpt sent
+// to the UI alongside PendingApprovalKind == ApprovalThreat.
+const maxPendingOutputPreview = 1200
 
 // TaskStatus is the lifecycle state of an agentic task.
 type TaskStatus string
@@ -122,12 +128,13 @@ type Task struct {
 	// Pending* describe the command the task is blocked on while
 	// awaiting_approval. They are ephemeral (not persisted) and exist so the
 	// task.status ws event is self-sufficient for the UI's approve action.
-	PendingProposalID   string `json:"pending_proposal_id,omitempty"`
-	PendingCommand      string `json:"pending_command,omitempty"`
-	PendingRisk         string `json:"pending_risk,omitempty"`
-	PendingApprovalKind string `json:"pending_approval_kind,omitempty"`
-	PendingMCPTool      string `json:"pending_mcp_tool,omitempty"`
-	PendingMCPArgs      string `json:"pending_mcp_args,omitempty"`
+	PendingProposalID    string `json:"pending_proposal_id,omitempty"`
+	PendingCommand       string `json:"pending_command,omitempty"`
+	PendingRisk          string `json:"pending_risk,omitempty"`
+	PendingApprovalKind  string `json:"pending_approval_kind,omitempty"`
+	PendingOutputPreview string `json:"pending_output_preview,omitempty"`
+	PendingMCPTool       string `json:"pending_mcp_tool,omitempty"`
+	PendingMCPArgs       string `json:"pending_mcp_args,omitempty"`
 
 	// AutoApproveNonCritical is the operator's per-task override of
 	// ask_permission mode: every command below high risk runs without asking.
@@ -160,7 +167,19 @@ func (t *Task) ShowApproval(kind, label string, p conductor.Proposal, tool strin
 func (t *Task) clearApproval() {
 	t.PendingProposalID, t.PendingCommand, t.PendingRisk = "", "", ""
 	t.PendingApprovalKind = ""
+	t.PendingOutputPreview = ""
 	t.SetPendingMCP("", nil)
+}
+
+// SetPendingOutputPreview stores a bounded, ANSI-stripped, visible preview of
+// held output for operator review.
+func (t *Task) SetPendingOutputPreview(raw string) {
+	if raw == "" {
+		t.PendingOutputPreview = ""
+		return
+	}
+	cleaned := modeltext.Visible(threatscan.StripANSI(raw))
+	t.PendingOutputPreview = modeltext.Truncate(cleaned, maxPendingOutputPreview, "\n…")
 }
 
 // SetPendingMCP publishes immutable structured arguments alongside the display

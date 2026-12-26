@@ -392,6 +392,25 @@
   border: 1px solid rgba(255, 214, 10, 0.3);
   border-radius: var(--radius-md);
 }
+.tt-gate-threat {
+  background: var(--red-bg);
+  border-color: rgba(255, 69, 58, 0.38);
+}
+.tt-gate-preview {
+  margin: 0 0 var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  max-height: 180px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 .tt-gate-nested {
   margin-left: calc(var(--space-lg) + var(--space-md));
   border-left: 2px solid var(--border);

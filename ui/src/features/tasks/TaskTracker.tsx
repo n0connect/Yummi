@@ -164,34 +164,51 @@ function SubTaskTree({ tasks }: { tasks: AgentTask[] }): JSX.Element | null {
 // which previously duplicated this JSX identically apart from the nested
 // badge and which callback the approve/deny buttons call.
 function ApprovalGate({
-  risk, command, onApprove, onApproveAndAutoApprove, nested
+  kind, risk, command, outputPreview, onApprove, onApproveAndAutoApprove, nested
 }: {
+  kind?: string
   risk?: string
   command?: string
+  outputPreview?: string
   onApprove: (approved: boolean) => void | Promise<void>
-  // Present only for the task's own (non-nested) gate — a sub-task shares
-  // its parent's AutoApproveNonCritical flag server-side (same Task field
-  // semantics apply to any task ID), but offering a second, separate toggle
-  // per sub-task in the UI would just be confusing without adding capability.
+  // Present only for the task's own (non-nested) command gate — a sub-task
+  // shares its parent's AutoApproveNonCritical flag server-side, and a threat
+  // hold never offers auto-approve-rest because suspicious output must be
+  // judged one hold at a time.
   onApproveAndAutoApprove?: () => void | Promise<void>
   nested?: boolean
 }): JSX.Element {
+  const isThreat = kind === 'threat'
+  const displayCommand = isThreat && command
+    ? command.replace(/^\[THREAT_HOLD\]\s*/, '')
+    : command
+
   return (
-    <div className={`tt-gate ${nested ? 'tt-gate-nested' : ''}`} role="alert">
+    <div
+      className={`tt-gate ${isThreat ? 'tt-gate-threat' : ''} ${nested ? 'tt-gate-nested' : ''}`}
+      role="alert"
+    >
       <div className="tt-gate-head">
         {nested && <span className="tt-gate-nested-badge">{t('taskTracker.subTaskBadge')}</span>}
         <span className={`tt-risk tt-risk-${risk}`}>{risk}</span>
-        <span className="tt-gate-title">{t('taskTracker.approvalRequired')}</span>
+        <span className="tt-gate-title">
+          {isThreat ? t('taskTracker.threatApprovalRequired') : t('taskTracker.approvalRequired')}
+        </span>
       </div>
-      <code className="tt-gate-cmd">$ {command}</code>
+      {displayCommand && <code className="tt-gate-cmd">$ {displayCommand}</code>}
+      {isThreat && outputPreview && (
+        <pre className="tt-gate-preview" aria-label={t('taskTracker.threatPreviewLabel')}>
+          {outputPreview}
+        </pre>
+      )}
       <div className="tt-actions">
         <button className="tt-btn tt-btn-approve" onClick={() => void Promise.resolve(onApprove(true)).catch(logger.tolerate('task decision'))}>
-          {t('taskTracker.approveAndRun')}
+          {isThreat ? t('taskTracker.threatApprove') : t('taskTracker.approveAndRun')}
         </button>
         <button className="tt-btn tt-btn-deny" onClick={() => void Promise.resolve(onApprove(false)).catch(logger.tolerate('task decision'))}>
-          {t('taskTracker.deny')}
+          {isThreat ? t('taskTracker.threatDeny') : t('taskTracker.deny')}
         </button>
-        {onApproveAndAutoApprove && (
+        {!isThreat && onApproveAndAutoApprove && (
           <button className="tt-btn tt-btn-auto" onClick={() => void Promise.resolve(onApproveAndAutoApprove()).catch(logger.tolerate('task decision'))}>
             {t('taskTracker.approveAndAutoApprove')}
           </button>
@@ -337,11 +354,13 @@ export function TaskTracker({
       {/* Awaiting approval — inline gate */}
       {showOperatorControls && task.status === 'awaiting_approval' && task.pending_proposal_id && (
         <ApprovalGate
+          kind={task.pending_approval_kind}
           risk={task.pending_risk}
           command={task.pending_command}
+          outputPreview={task.pending_output_preview}
           onApprove={(approved) => onApprove(task.pending_proposal_id!, approved)}
           onApproveAndAutoApprove={
-            onToggleAutoApprove
+            onToggleAutoApprove && task.pending_approval_kind !== 'threat'
               ? async () => {
                   const decision = onApprove(task.pending_proposal_id!, true)
                   if (decision) await decision
@@ -361,8 +380,10 @@ export function TaskTracker({
           <ApprovalGate
             key={sub.id}
             nested
+            kind={sub.pending_approval_kind}
             risk={sub.pending_risk}
             command={sub.pending_command}
+            outputPreview={sub.pending_output_preview}
             onApprove={(approved) => onApproveSub?.(sub.id, sub.pending_proposal_id!, approved)}
           />
         ))}

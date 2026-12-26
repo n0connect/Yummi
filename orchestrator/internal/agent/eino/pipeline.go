@@ -141,7 +141,7 @@ func (p *pipeline) observe(ctx context.Context, call toolCall, proposal conducto
 	result.Content = threatscan.StripANSI(result.Content)
 	ended, reason := verify(result)
 	if threatscan.Banner(result.Content) != "" {
-		verdict, err := p.holdThreat(ctx, call, proposal)
+		verdict, err := p.holdThreat(ctx, call, proposal, result.Content)
 		if err != nil {
 			return "", err
 		}
@@ -171,22 +171,24 @@ func (p *pipeline) observe(ctx context.Context, call toolCall, proposal conducto
 
 // holdThreat keeps output that looks like an injected instruction away from the
 // model until the operator has decided, in auto mode too.
-func (p *pipeline) holdThreat(ctx context.Context, call toolCall, proposal conductor.Proposal) (agent.Verdict, error) {
+func (p *pipeline) holdThreat(ctx context.Context, call toolCall, proposal conductor.Proposal, output string) (agent.Verdict, error) {
 	proposal.ID = uuid.NewString()
 	return p.ask(ctx, approval{
 		kind: agent.ApprovalThreat, label: "[THREAT_HOLD] " + proposal.Command,
-		unanswered: "Threat scan approval timed out for command: " + proposal.Command,
-		proposal:   proposal, call: call,
+		unanswered:    "Threat scan approval timed out for command: " + proposal.Command,
+		outputPreview: output,
+		proposal:      proposal, call: call,
 	})
 }
 
 // approval is one question to the operator.
 type approval struct {
-	kind       string
-	label      string
-	unanswered string // the task's question when nobody answers in time
-	proposal   conductor.Proposal
-	call       toolCall
+	kind          string
+	label         string
+	unanswered    string // the task's question when nobody answers in time
+	outputPreview string // bounded & sanitized by Task.SetPendingOutputPreview
+	proposal      conductor.Proposal
+	call          toolCall
 }
 
 // ask shows the question on the task and blocks until the operator decides. An
@@ -195,6 +197,7 @@ func (p *pipeline) ask(ctx context.Context, a approval) (agent.Verdict, error) {
 	answer := p.gate.Request(p.taskID, a.proposal.ID, a.label, a.proposal.RiskLevel)
 	p.move(agent.StatusAwaitingApproval, func(t *agent.Task) {
 		t.ShowApproval(a.kind, a.label, a.proposal, a.call.mcpTool, a.call.mcpArgs)
+		t.SetPendingOutputPreview(a.outputPreview)
 	})
 	verdict, err := p.gate.Wait(ctx, p.taskID, answer, p.approvalTimeout)
 	if errors.Is(err, agent.ErrApprovalTimeout) {

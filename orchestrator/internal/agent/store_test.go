@@ -296,6 +296,7 @@ func TestLeavingAwaitingApprovalClearsThePendingApproval(t *testing.T) {
 				tk.PendingProposalID, tk.PendingCommand, tk.PendingRisk = "p1", "nmap 10.0.0.5", "high"
 				tk.PendingApprovalKind = "command"
 				tk.SetPendingMCP("nmap_scan", map[string]any{"target": "10.0.0.5"})
+				tk.SetPendingOutputPreview("suspicious output")
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -304,7 +305,7 @@ func TestLeavingAwaitingApprovalClearsThePendingApproval(t *testing.T) {
 			}
 			got, _ := store.Get(task.ID)
 			if left := got.PendingProposalID + got.PendingCommand + got.PendingRisk + got.PendingApprovalKind +
-				got.PendingMCPTool + got.PendingMCPArgs; left != "" {
+				got.PendingMCPTool + got.PendingMCPArgs + got.PendingOutputPreview; left != "" {
 				t.Fatalf("still pending after %s: %q", next, left)
 			}
 		})

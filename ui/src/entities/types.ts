@@ -169,6 +169,8 @@ export type AgentTask = {
   pending_proposal_id?: string
   pending_command?: string
   pending_risk?: string
+  pending_approval_kind?: 'command' | 'threat' | string
+  pending_output_preview?: string
   // Operator-set, per-task override (POST /api/v1/tasks/{id}/auto-approve):
   // when true, a proposal below high/critical risk skips the ask_permission
   // gate for the REST of this one task — high/critical and anything
