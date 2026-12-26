@@ -387,3 +387,42 @@ func TestLoadDir_AllBuiltinSkills(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectMatchesWholeWordsOnly(t *testing.T) {
+	dir := filepath.Join("..", "..", "..", "persona", "v0.1", "skills")
+	reg, err := LoadDir(dir)
+	if err != nil {
+		t.Fatalf("LoadDir(%q): %v", dir, err)
+	}
+
+	if got := reg.Select("Summarise the README file", nil, 10); len(got) != 0 {
+		matched := make([]string, len(got))
+		for i, s := range got {
+			matched[i] = s.Name
+		}
+		t.Fatalf(`"Summarise the README file" matched unexpected skills via substring triggers: %v`, matched)
+	}
+
+	// Genuine whole-word triggers (including multi-word, Unicode Turkish, and symbol-prefixed) still match.
+	cases := []struct {
+		goal      string
+		wantSkill string
+	}{
+		{"audit the AD domain controller", "active-directory"},
+		{"hedef keşif yap", "recon"},
+		{"en büyük 3 dosya /var altında", "largest-files"},
+	}
+	for _, tc := range cases {
+		got := reg.Select(tc.goal, nil, 5)
+		found := false
+		for _, s := range got {
+			if s.Name == tc.wantSkill {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("goal %q should still match skill %q, got %+v", tc.goal, tc.wantSkill, got)
+		}
+	}
+}

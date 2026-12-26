@@ -18,6 +18,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -311,9 +313,9 @@ func (r *Registry) Subset(names []string) *Registry {
 }
 
 // Select returns up to max skills relevant to the goal and the given tools,
-// scored by how many of each skill's triggers appear (case-insensitive
-// substring) in "goal + tools". Deterministic: score desc, then name asc.
-// max <= 0 defaults to 3.
+// scored by how many of each skill's triggers appear as whole words
+// (case-insensitive, bounded by non-letter/non-digit runes) in "goal + tools".
+// Deterministic: score desc, then name asc. max <= 0 defaults to 3.
 func (r *Registry) Select(goal string, tools []string, max int) []Skill {
 	if r == nil {
 		return nil
@@ -338,7 +340,7 @@ func (r *Registry) Select(goal string, tools []string, max int) []Skill {
 		score := 0
 		for _, tr := range s.Triggers {
 			tr = strings.ToLower(strings.TrimSpace(tr))
-			if tr != "" && strings.Contains(hay, tr) {
+			if tr != "" && containsWholeWord(hay, tr) {
 				score++
 			}
 		}
@@ -360,6 +362,45 @@ func (r *Registry) Select(goal string, tools []string, max int) []Skill {
 		out[i] = m.s
 	}
 	return out
+}
+
+// containsWholeWord reports whether needle appears in hay bounded on both sides
+// by non-word runes (neither a Unicode letter nor a digit). Explicit rune
+// boundary checks preserve Unicode triggers (e.g. Turkish keywords) and
+// symbol-prefixed triggers (e.g. "/var", "$ne") while preventing substring
+// false positives such as "ad" matching inside "readme".
+func containsWholeWord(hay, needle string) bool {
+	if needle == "" || hay == "" {
+		return false
+	}
+	for offset := 0; offset <= len(hay)-len(needle); {
+		idx := strings.Index(hay[offset:], needle)
+		if idx < 0 {
+			return false
+		}
+		start := offset + idx
+		end := start + len(needle)
+		leftOK := start == 0
+		if !leftOK {
+			r, _ := utf8.DecodeLastRuneInString(hay[:start])
+			leftOK = !isWordRune(r)
+		}
+		rightOK := end == len(hay)
+		if !rightOK {
+			r, _ := utf8.DecodeRuneInString(hay[end:])
+			rightOK = !isWordRune(r)
+		}
+		if leftOK && rightOK {
+			return true
+		}
+		_, step := utf8.DecodeRuneInString(hay[start:])
+		offset = start + max(step, 1)
+	}
+	return false
+}
+
+func isWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
 // Lookup returns one skill by exact name. It backs the skill_view tool, so
