@@ -97,140 +97,176 @@ func applyStartTask(ctx context.Context, resp conductor.ChatResponse, sessionID 
 	return resp
 }
 
-func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore, sm *session.Manager, taskRunner agent.TaskRunner, taskStore *agent.Store, chatTimeout time.Duration) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Message   string `json:"message"`
-			SessionID string `json:"session_id,omitempty"`
-			TurnID    string `json:"turn_id,omitempty"`
-			// FromFeedback marks an auto-generated turn (the UI feeding a
-			// command's output back to the conductor). It still flows into the
-			// model's in-memory context, but is NOT persisted to chat_messages —
-			// otherwise a reloaded conversation would replay verbose synthetic
-			// tool-output turns as if the operator had typed them.
-			FromFeedback bool `json:"from_feedback,omitempty"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, apperr.BodyInvalid, err)
-			return
-		}
-		if len(req.Message) > 10000 {
-			reject(w, apperr.FieldTooLong, "message is too long (max 10000 characters)")
-			return
-		}
-		if !checkOptionalSessionID(w, req.SessionID) {
-			return
-		}
-		if req.TurnID == "" {
-			req.TurnID = uuid.NewString()
-		} else if _, err := uuid.Parse(req.TurnID); err != nil {
-			writeError(w, apperr.TurnIDInvalid, err)
-			return
-		}
+type chatRequest struct {
+	Message   string `json:"message"`
+	SessionID string `json:"session_id,omitempty"`
+	TurnID    string `json:"turn_id,omitempty"`
+	// FromFeedback marks an auto-generated turn (the UI feeding a
+	// command's output back to the conductor). It still flows into the
+	// model's in-memory context, but is NOT persisted to chat_messages —
+	// otherwise a reloaded conversation would replay verbose synthetic
+	// tool-output turns as if the operator had typed them.
+	FromFeedback bool `json:"from_feedback,omitempty"`
+}
 
+func decodeChatRequest(w http.ResponseWriter, r *http.Request) (chatRequest, bool) {
+	var req chatRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, apperr.BodyInvalid, err)
+		return req, false
+	}
+	if len(req.Message) > 10000 {
+		reject(w, apperr.FieldTooLong, "message is too long (max 10000 characters)")
+		return req, false
+	}
+	if !checkOptionalSessionID(w, req.SessionID) {
+		return req, false
+	}
+	if req.TurnID == "" {
+		req.TurnID = uuid.NewString()
+	} else if _, err := uuid.Parse(req.TurnID); err != nil {
+		writeError(w, apperr.TurnIDInvalid, err)
+		return req, false
+	}
+	return req, true
+}
+
+func writeChatReply(w http.ResponseWriter, sessionID, turnID string, resp conductor.ChatResponse) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"reply":      resp.Message,
+		"session_id": sessionID,
+		"turn_id":    turnID,
+		"data":       resp,
+	})
+}
+
+func maybePersistChatTurn(sm *session.Manager, sessionID, message string, resp conductor.ChatResponse, fromFeedback bool) {
+	if sm != nil && sessionID != "" && sessionID != "default" && !fromFeedback {
+		persistChatTurn(sm, sessionID, message, resp)
+	}
+}
+
+func tryHandleActiveTaskChat(
+	w http.ResponseWriter,
+	req chatRequest,
+	sessionID string,
+	sm *session.Manager,
+	taskRunner agent.TaskRunner,
+	taskStore *agent.Store,
+) bool {
+	if req.FromFeedback || taskStore == nil {
+		return false
+	}
+	if taskRunner != nil {
+		if paused, ok := findPausedTaskAwaitingAnswer(taskStore, sessionID); ok {
+			if err := taskRunner.Start(paused.ID, req.Message); err != nil {
+				slog.Warn("failed to resume paused task with operator answer", "task_id", paused.ID, "error", err)
+			} else {
+				reply := "Your answer was passed to the agent, and the task is resuming."
+				if conductor.LikelyTurkish(req.Message) {
+					reply = "Yanıtınız agent'a iletildi, görev devam ediyor."
+				}
+				appendAuditSafe(sm, sessionID, "assistant.task_answered", "assistant", map[string]any{
+					"task_id": paused.ID,
+					"message": req.Message,
+				})
+				resp := conductor.ChatResponse{Intent: "task_resumed", Message: reply, TaskID: paused.ID}
+				maybePersistChatTurn(sm, sessionID, req.Message, resp, false)
+				writeChatReply(w, sessionID, req.TurnID, resp)
+				return true
+			}
+		}
+	}
+	if activeTask, ok := findActiveTask(taskStore, sessionID); ok {
+		if err := taskStore.AppendGuidance(activeTask.ID, req.Message); err != nil {
+			slog.Warn("failed to queue operator guidance", "task_id", activeTask.ID, "error", err)
+		}
+		reply := "Guidance sent — the agent will see it on its next step."
+		if conductor.LikelyTurkish(req.Message) {
+			reply = "Yönlendirme gönderildi — agent bir sonraki adımda görecek."
+		}
+		appendAuditSafe(sm, sessionID, "assistant.guidance", "assistant", map[string]any{
+			"task_id": activeTask.ID,
+			"message": req.Message,
+		})
+		resp := conductor.ChatResponse{Intent: "guidance_queued", Message: reply, TaskID: activeTask.ID}
+		maybePersistChatTurn(sm, sessionID, req.Message, resp, false)
+		writeChatReply(w, sessionID, req.TurnID, resp)
+		return true
+	}
+	return false
+}
+
+func runConductorTurn(ctx context.Context, assistant *conductor.Engine, sessionID string, req chatRequest) (conductor.ChatResponse, error) {
+	if sessionID == "" {
+		return assistant.Chat(ctx, req.Message), nil
+	}
+	if req.FromFeedback {
+		return assistant.ChatWithHistoryFeedbackTurn(ctx, sessionID, req.TurnID, req.Message)
+	}
+	return assistant.ChatWithHistoryTurn(ctx, sessionID, req.TurnID, req.Message)
+}
+
+func launchTaskFromChat(ctx context.Context, resp conductor.ChatResponse, sessionID, message string, taskRunner agent.TaskRunner) conductor.ChatResponse {
+	if taskRunner == nil {
+		return resp
+	}
+	creator := func(ctx context.Context, sid, goal string) (string, error) {
+		task, err := taskRunner.CreateAndPlan(ctx, sid, goal)
+		if err != nil {
+			return "", err
+		}
+		return task.ID, nil
+	}
+	resp = applyStartTask(ctx, resp, sessionID, creator)
+	if resp.TaskID == "" {
+		return resp
+	}
+	if err := taskRunner.Start(resp.TaskID, ""); err != nil {
+		slog.Warn("agent task start failed from chat", "task_id", resp.TaskID, "error", err)
+		resp.Intent = "decline"
+		if conductor.LikelyTurkish(message) {
+			resp.Message = "Görev başlatılamadı: " + apperr.Public(err)
+		} else {
+			resp.Message = "Failed to start task: " + apperr.Public(err)
+		}
+		return resp
+	}
+	resp.Intent = "explain"
+	if conductor.LikelyTurkish(message) {
+		resp.Message = "Görev başlatıldı. Plan ve adımlar aşağıda canlı olarak görüntüleniyor."
+	} else {
+		resp.Message = "Task started. Plan and progress are streaming live below."
+	}
+	return resp
+}
+
+func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore, executions *execution.Store, sm *session.Manager, taskRunner agent.TaskRunner, taskStore *agent.Store, chatTimeout time.Duration) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		req, ok := decodeChatRequest(w, r)
+		if !ok {
+			return
+		}
+		sessionID := normalizeSessionID(req.SessionID)
 		if assistant == nil {
 			resp := conductor.ChatResponse{
 				Intent:     "ask_clarification",
 				Message:    "Assistant is not ready yet. Persona could not be loaded.",
 				Confidence: 0.2,
 			}
-			sessionID := normalizeSessionID(req.SessionID)
-			appendAuditSafe(sm, sessionID, "assistant.unavailable", "assistant", map[string]any{
-				"message": req.Message,
-			})
-			writeJSON(w, http.StatusOK, map[string]any{
-				"reply":      resp.Message,
-				"session_id": sessionID,
-				"turn_id":    req.TurnID,
-				"data":       resp,
-			})
+			appendAuditSafe(sm, sessionID, "assistant.unavailable", "assistant", map[string]any{"message": req.Message})
+			writeChatReply(w, sessionID, req.TurnID, resp)
 			return
 		}
-
-		sessionID := normalizeSessionID(req.SessionID)
-
-		// The UI uses "default" as a sentinel for ad-hoc chat state.
-		// Only validate persisted sessions explicitly chosen by ID.
 		if req.SessionID != "" && sessionID != "default" && sm != nil {
 			if _, err := sm.Get(sessionID); err != nil {
 				writeError(w, apperr.SessionNotFound, nil)
 				return
 			}
 		}
-
-		// A task paused with an open question is WAITING FOR THIS REPLY. The
-		// operator's message is the answer: resume the task with it, instead of
-		// letting the conductor answer in chat (which left the task waiting
-		// while a different voice replied). Covers budget pauses and ask_operator.
-		if !req.FromFeedback && taskStore != nil && taskRunner != nil {
-			if paused, ok := findPausedTaskAwaitingAnswer(taskStore, sessionID); ok {
-				if err := taskRunner.Start(paused.ID, req.Message); err != nil {
-					slog.Warn("failed to resume paused task with operator answer", "task_id", paused.ID, "error", err)
-				} else {
-					reply := "Your answer was passed to the agent, and the task is resuming."
-					if conductor.LikelyTurkish(req.Message) {
-						reply = "Yanıtınız agent'a iletildi, görev devam ediyor."
-					}
-					appendAuditSafe(sm, sessionID, "assistant.task_answered", "assistant", map[string]any{
-						"task_id": paused.ID,
-						"message": req.Message,
-					})
-					resp := conductor.ChatResponse{Intent: "task_resumed", Message: reply, TaskID: paused.ID}
-					if sm != nil && sessionID != "" && sessionID != "default" {
-						persistChatTurn(sm, sessionID, req.Message, resp)
-					}
-					writeJSON(w, http.StatusOK, map[string]any{
-						"reply":      resp.Message,
-						"session_id": sessionID,
-						"turn_id":    req.TurnID,
-						"data":       resp,
-					})
-					return
-				}
-			}
+		if tryHandleActiveTaskChat(w, req, sessionID, sm, taskRunner, taskStore) {
+			return
 		}
-
-		// A chat message for a session with an already-running task is
-		// STEERING, not a new request — route it straight into that task's
-		// PendingGuidance (see Task's doc comment) and skip conductor
-		// classification entirely. Deterministic (a status check, not a model
-		// judgment call) specifically because an LLM intent classifier kept
-		// misreading it as a fresh start_task and launching a SECOND,
-		// independent task against the same target — confirmed live. Skipped
-		// for FromFeedback turns (synthetic command-output replay, not
-		// operator-authored) and plain informational chit-chat has nowhere
-		// else to go anyway once a task owns the session.
-		if !req.FromFeedback && taskStore != nil {
-			if activeTask, ok := findActiveTask(taskStore, sessionID); ok {
-				if err := taskStore.AppendGuidance(activeTask.ID, req.Message); err != nil {
-					slog.Warn("failed to queue operator guidance", "task_id", activeTask.ID, "error", err)
-				}
-				reply := "Guidance sent — the agent will see it on its next step."
-				if conductor.LikelyTurkish(req.Message) {
-					reply = "Yönlendirme gönderildi — agent bir sonraki adımda görecek."
-				}
-				appendAuditSafe(sm, sessionID, "assistant.guidance", "assistant", map[string]any{
-					"task_id": activeTask.ID,
-					"message": req.Message,
-				})
-				resp := conductor.ChatResponse{Intent: "guidance_queued", Message: reply, TaskID: activeTask.ID}
-				if sm != nil && sessionID != "" && sessionID != "default" {
-					persistChatTurn(sm, sessionID, req.Message, resp)
-				}
-				writeJSON(w, http.StatusOK, map[string]any{
-					"reply":      resp.Message,
-					"session_id": sessionID,
-					"turn_id":    req.TurnID,
-					"data":       resp,
-				})
-				return
-			}
-		}
-
-		// Restore prior conversation into the conductor's in-memory history
-		// before this turn, so a process restart doesn't make the model answer
-		// cold. Idempotent: SeedHistory only fills when the in-memory history is
-		// empty (i.e. the first turn after a restart for this session).
 		if sm != nil && sessionID != "" {
 			if persisted, err := sm.ListMessages(sessionID, maxSeedMessages); err == nil && len(persisted) > 0 {
 				assistant.SeedHistory(sessionID, toLLMHistory(persisted))
@@ -240,102 +276,41 @@ func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore,
 			appendLatestTerminalTaskOutcome(assistant, taskStore, sessionID)
 		}
 
-		// chatTimeout is caller-supplied (main.go), not hardcoded here, because
-		// it must differ by a full order of magnitude between a cloud and a
-		// local model: a real OpenRouter call returns in seconds regardless of
-		// prompt size, while this handler's one request can chain THREE
-		// sequential local LLM calls worst case (conductor's own intent
-		// classification, CreateAndPlan's planning call, and its one
-		// parse-retry) — live-reproduced failing at the old flat 90s on a
-		// real local 20B model under genuine (non-pathological) load. The
-		// server's WriteTimeout is sized in lockstep with this value (see
-		// main.go) to keep the same ~30s serialization margin either way.
 		chatCtx, chatCancel := context.WithTimeout(r.Context(), chatTimeout)
 		defer chatCancel()
 
-		var resp conductor.ChatResponse
-		if sessionID != "" {
-			var turnErr error
-			if req.FromFeedback {
-				resp, turnErr = assistant.ChatWithHistoryFeedbackTurn(chatCtx, sessionID, req.TurnID, req.Message)
-			} else {
-				resp, turnErr = assistant.ChatWithHistoryTurn(chatCtx, sessionID, req.TurnID, req.Message)
-			}
-			if turnErr != nil {
-				if errors.Is(turnErr, conductor.ErrTurnInProgress) {
-					writeError(w, apperr.TurnInProgress, turnErr)
-					return
-				}
-				writeError(w, apperr.ChatTurnFailed, turnErr)
+		resp, turnErr := runConductorTurn(chatCtx, assistant, sessionID, req)
+		if turnErr != nil {
+			if errors.Is(turnErr, conductor.ErrTurnInProgress) {
+				writeError(w, apperr.TurnInProgress, turnErr)
 				return
 			}
-		} else {
-			resp = assistant.Chat(chatCtx, req.Message)
+			writeError(w, apperr.ChatTurnFailed, turnErr)
+			return
 		}
 
-		// When the model decides the request needs a multi-step task, create
-		// one (and plan it) via the agent runner. Single-command requests fall
-		// through to the existing proposal/approval flow untouched.
+		resp = launchTaskFromChat(chatCtx, resp, sessionID, req.Message, taskRunner)
+		mode := agent.ModeAskPermission
 		if taskRunner != nil {
-			creator := func(ctx context.Context, sessionID, goal string) (string, error) {
-				task, err := taskRunner.CreateAndPlan(ctx, sessionID, goal)
-				if err != nil {
-					return "", err
-				}
-				return task.ID, nil
-			}
-			resp = applyStartTask(chatCtx, resp, sessionID, creator)
+			mode = taskRunner.ApprovalMode()
 		}
-
-		// Start the task loop and return immediately. The UI tracks live
-		// progress via the /ws/events WebSocket (task.status events).
-		if resp.TaskID != "" && taskRunner != nil {
-			if err := taskRunner.Start(resp.TaskID, ""); err != nil {
-				slog.Warn("agent task start failed from chat", "task_id", resp.TaskID, "error", err)
-				resp.Intent = "decline"
-				if conductor.LikelyTurkish(req.Message) {
-					resp.Message = "Görev başlatılamadı: " + apperr.Public(err)
-				} else {
-					resp.Message = "Failed to start task: " + apperr.Public(err)
-				}
-			} else {
-				resp.Intent = "explain"
-				if conductor.LikelyTurkish(req.Message) {
-					resp.Message = "Görev başlatıldı. Plan ve adımlar aşağıda canlı olarak görüntüleniyor."
-				} else {
-					resp.Message = "Task started. Plan and progress are streaming live below."
-				}
-			}
-		}
-
-		approvalRequiredCount := 0
-		for i := range resp.Proposals {
-			resp.Proposals[i].ID = uuid.NewString()
-			if resp.Proposals[i].RequiresApproval {
-				approvalRequiredCount++
-			}
-			if approvals != nil {
-				approvals.Put(sessionID, resp.Proposals[i])
-			}
-		}
-		if approvalRequiredCount > 0 && approvals == nil {
-			resp.Warnings = append(resp.Warnings, "approval store unavailable; cannot approve pending proposals")
+		pendingProposals, autoExecutedCount, approvalWarning := processChatProposals(
+			r.Context(), sessionID, resp.Proposals, mode, approvals, executions, sm,
+		)
+		resp.Proposals = pendingProposals
+		approvalRequiredCount := len(pendingProposals)
+		if approvalWarning != "" {
+			resp.Warnings = append(resp.Warnings, approvalWarning)
 		}
 		appendAuditSafe(sm, sessionID, "assistant.chat", "assistant", map[string]any{
 			"intent":                  resp.Intent,
 			"message":                 req.Message,
 			"proposal_count":          len(resp.Proposals),
 			"approval_required_count": approvalRequiredCount,
+			"auto_executed_count":     autoExecutedCount,
 			"confidence":              resp.Confidence,
 		})
-
-		// Persist this turn so the conversation survives a reload / restart /
-		// session switch. Skip auto-feedback turns (kept out of the durable
-		// thread on purpose) and the legacy "default" ad-hoc bucket. Best-effort
-		// — a persistence failure never blocks the reply the operator already has.
-		if sm != nil && sessionID != "" && sessionID != "default" && !req.FromFeedback {
-			persistChatTurn(sm, sessionID, req.Message, resp)
-		}
+		maybePersistChatTurn(sm, sessionID, req.Message, resp, req.FromFeedback)
 
 		writeJSON(w, http.StatusOK, map[string]any{
 			"reply":                   resp.Message,
@@ -345,6 +320,64 @@ func HandleChat(assistant *conductor.Engine, approvals *conductor.ApprovalStore,
 			"data":                    resp,
 		})
 	}
+}
+
+// enqueueProposal queues one approved proposal (shell or cataloged MCP tool)
+// under assistant_loop mode.
+func enqueueProposal(ctx context.Context, executions *execution.Store, sessionID string, proposal conductor.Proposal) (execution.Record, error) {
+	ctx = execution.ContextWithRationale(ctx, proposal.Rationale)
+	if tool, args, ok := sandboxmcp.CallFromShell(proposal.Command); ok {
+		return executions.EnqueueMCP(ctx, sessionID, proposal.ID, tool, args, proposal.Command, "assistant_loop")
+	}
+	return executions.Enqueue(ctx, sessionID, proposal.ID, proposal.Command, "assistant_loop")
+}
+
+// processChatProposals enforces the server-side approval policy for single-command
+// proposals using the same agent.NeedsApproval rule as the agent pipeline.
+// Proposals allowed under auto mode are audited as actor "auto" and queued once
+// without entering the operator approval store; gated proposals are stored and
+// returned for an explicit operator click.
+func processChatProposals(
+	ctx context.Context,
+	sessionID string,
+	proposals []conductor.Proposal,
+	mode agent.ApprovalMode,
+	approvals *conductor.ApprovalStore,
+	executions *execution.Store,
+	sm *session.Manager,
+) (pending []conductor.Proposal, autoCount int, warning string) {
+	for i := range proposals {
+		p := proposals[i]
+		p.ID = uuid.NewString()
+		if !agent.NeedsApproval(p, mode, false) && executions != nil {
+			appendAuditSafe(sm, sessionID, "assistant.proposal.auto_approved", "auto", map[string]any{
+				"proposal_id": p.ID,
+				"command":     p.Command,
+				"risk_level":  p.RiskLevel,
+				"mode":        "assistant_loop",
+			})
+			if _, err := enqueueProposal(ctx, executions, sessionID, p); err == nil {
+				autoCount++
+				continue
+			} else {
+				slog.Warn("chat: auto-enqueue failed; holding proposal for operator approval",
+					"session", sessionID, "proposal", p.ID, "error", err)
+				appendAuditSafe(sm, sessionID, "assistant.proposal.enqueue_failed", "system", map[string]any{
+					"proposal_id": p.ID,
+					"error":       err.Error(),
+				})
+			}
+		}
+		p.RequiresApproval = true
+		if approvals != nil {
+			approvals.Put(sessionID, p)
+		}
+		pending = append(pending, p)
+	}
+	if len(pending) > 0 && approvals == nil {
+		warning = "approval store unavailable; cannot approve pending proposals"
+	}
+	return pending, autoCount, warning
 }
 
 func appendLatestTerminalTaskOutcome(assistant *conductor.Engine, store *agent.Store, sessionID string) {
@@ -462,16 +495,7 @@ func HandleChatApprove(approvals *conductor.ApprovalStore, executions *execution
 		var executionPayload any = nil
 		assistantMessage := "Proposal approved. Run in terminal."
 		if executions != nil {
-			ctx := execution.ContextWithRationale(r.Context(), item.Proposal.Rationale)
-			// The conductor suggests plain commands, and a tool it names in one
-			// is not a program that a shell could find.
-			var rec execution.Record
-			var err error
-			if tool, args, ok := sandboxmcp.CallFromShell(item.Proposal.Command); ok {
-				rec, err = executions.EnqueueMCP(ctx, sessionID, item.Proposal.ID, tool, args, item.Proposal.Command, "assistant_loop")
-			} else {
-				rec, err = executions.Enqueue(ctx, sessionID, item.Proposal.ID, item.Proposal.Command, "assistant_loop")
-			}
+			rec, err := enqueueProposal(r.Context(), executions, sessionID, item.Proposal)
 			if err != nil {
 				slog.Warn("approve: enqueue failed; falling back to manual terminal",
 					"session", sessionID, "proposal", item.Proposal.ID, "error", err)

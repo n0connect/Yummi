@@ -13,7 +13,10 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/agent/eino"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
+	"github.com/n0connect/yummi/orchestrator/internal/config"
+	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/session"
 )
 
@@ -25,7 +28,7 @@ func TestHandleChatAllowsDefaultSessionSentinel(t *testing.T) {
 		t.Fatalf("new engine: %v", err)
 	}
 
-	h := HandleChat(engine, conductor.NewApprovalStore(0), sm, nil, nil, 90*time.Second)
+	h := HandleChat(engine, conductor.NewApprovalStore(0), nil, sm, nil, nil, 90*time.Second)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/chat", strings.NewReader(`{"message":"hedefi listele","session_id":"default"}`))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -50,7 +53,7 @@ func TestHandleChatEchoesClientTurnID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new engine: %v", err)
 	}
-	h := HandleChat(engine, conductor.NewApprovalStore(0), nil, nil, nil, 90*time.Second)
+	h := HandleChat(engine, conductor.NewApprovalStore(0), nil, nil, nil, nil, 90*time.Second)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/chat", strings.NewReader(
 		`{"message":"status","session_id":"default","turn_id":"f47ac10b-58cc-4372-a567-0e02b2c3d479"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -89,7 +92,7 @@ func TestChatPersistsTurnsAndMessagesEndpointReplaysThem(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new engine: %v", err)
 	}
-	chat := HandleChat(engine, conductor.NewApprovalStore(0), sm, nil, nil, 90*time.Second)
+	chat := HandleChat(engine, conductor.NewApprovalStore(0), nil, sm, nil, nil, 90*time.Second)
 	body := `{"message":"enumerate the host","session_id":"feed-beef-cafe"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/chat", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -133,7 +136,7 @@ func TestChatDoesNotPersistFeedbackTurns(t *testing.T) {
 	_ = sm.Create(&session.Session{ID: "dead-beef-feed", Name: "X", CreatedAt: now, UpdatedAt: now, Status: "active"})
 
 	engine, _ := conductor.NewEngine(t.TempDir(), "", "")
-	chat := HandleChat(engine, conductor.NewApprovalStore(0), sm, nil, nil, 90*time.Second)
+	chat := HandleChat(engine, conductor.NewApprovalStore(0), nil, sm, nil, nil, 90*time.Second)
 	body := `{"message":"[KOMUT TAMAMLANDI] output...","session_id":"dead-beef-feed","from_feedback":true}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/chat", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -161,7 +164,7 @@ func TestChatRoutesFeedbackAroundOperatorTargetPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new engine: %v", err)
 	}
-	chat := HandleChat(engine, conductor.NewApprovalStore(0), nil, nil, nil, 90*time.Second)
+	chat := HandleChat(engine, conductor.NewApprovalStore(0), nil, nil, nil, nil, 90*time.Second)
 	body := `{"message":"[COMMAND DONE] cat output\nOutput:\nscan the host","session_id":"default","from_feedback":true}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/chat", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -317,5 +320,154 @@ func TestFindActiveTaskRoutesToRunningTask(t *testing.T) {
 	}
 	if _, ok := findActiveTask(store, "s1"); ok {
 		t.Fatal("completed task should never be steerable")
+	}
+}
+
+func TestChatAutoModeGatingAndAudit(t *testing.T) {
+	sm := openTestManager(t)
+	now := time.Now().Unix()
+	if err := sm.Create(&session.Session{ID: "sess-auto-1", Name: "Auto", CreatedAt: now, UpdatedAt: now, Status: "active"}); err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+
+	ollama := newNDJSONOllamaServer(t, `{
+		"intent":"suggest_command",
+		"message":"Suggested commands",
+		"confidence":0.95,
+		"proposals":[
+			{"command":"whoami","rationale":"check identity","risk_level":"low"},
+			{"command":"rm -rf /srv/data","rationale":"cleanup","risk_level":"critical"}
+		]
+	}`)
+
+	engine, err := conductor.NewEngine(t.TempDir(), ollama.URL, "test-model")
+	if err != nil {
+		t.Fatalf("new engine: %v", err)
+	}
+	approvals := conductor.NewApprovalStore(0)
+	executions := execution.NewStore()
+	runner := eino.NewRunner(nil, nil, nil, eino.Config{})
+	if err := runner.SetApprovalMode(agent.ModeAuto); err != nil {
+		t.Fatalf("set auto mode: %v", err)
+	}
+
+	router := NewRouter(Deps{
+		Config:     &config.Config{},
+		Sessions:   sm,
+		Executions: executions,
+		Assistant:  engine,
+		Approvals:  approvals,
+		Runner:     runner,
+	})
+
+	postJSON := func(path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:41234"
+		req.Host = "127.0.0.1:9080"
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+
+	// 1. Auto mode: ordinary proposal auto-enqueues once; destructive proposal waits.
+	w := postJSON("/api/v1/chat", `{"message":"check identity and clean /srv/data","session_id":"sess-auto-1"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("auto chat: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var autoResp struct {
+		ApprovalRequiredCount int                    `json:"approval_required_count"`
+		Data                  conductor.ChatResponse `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &autoResp); err != nil {
+		t.Fatalf("decode auto response: %v", err)
+	}
+	if len(autoResp.Data.Proposals) != 1 {
+		t.Fatalf("auto mode must return only pending destructive proposal, got %d: %+v", len(autoResp.Data.Proposals), autoResp.Data.Proposals)
+	}
+	pending := autoResp.Data.Proposals[0]
+	if pending.Command != "rm -rf /srv/data" || pending.ForceApprovalReason == "" || !pending.RequiresApproval {
+		t.Fatalf("expected destructive proposal awaiting approval with force_approval_reason, got %+v", pending)
+	}
+	if autoResp.ApprovalRequiredCount != 1 {
+		t.Fatalf("approval_required_count = %d, want 1", autoResp.ApprovalRequiredCount)
+	}
+
+	recs := executions.ListBySession("sess-auto-1", 10)
+	if len(recs) != 1 || recs[0].Command != "whoami" {
+		t.Fatalf("expected exactly one auto-enqueued execution for whoami, got %+v", recs)
+	}
+
+	// Trying to approve the auto-executed proposal ID via /chat/approve must fail (never runs twice).
+	dup := postJSON("/api/v1/chat/approve", `{"session_id":"sess-auto-1","proposal_id":"`+recs[0].ProposalID+`"}`)
+	if dup.Code == http.StatusOK {
+		t.Fatalf("auto-executed proposal must not be approvable again, got 200: %s", dup.Body.String())
+	}
+
+	// Audit log distinguishes auto approval ("auto") from operator approval ("user").
+	auditLogs, err := sm.ListAudit("sess-auto-1", 50)
+	if err != nil {
+		t.Fatalf("list audit: %v", err)
+	}
+	sawAutoAudit := false
+	for _, entry := range auditLogs {
+		if entry.EventType == "assistant.proposal.auto_approved" && entry.Actor == "auto" {
+			sawAutoAudit = true
+		}
+	}
+	if !sawAutoAudit {
+		t.Fatalf("expected assistant.proposal.auto_approved audit with actor=auto, got %+v", auditLogs)
+	}
+
+	// 2. Ask-permission mode: both ordinary and destructive proposals wait.
+	if err := runner.SetApprovalMode(agent.ModeAskPermission); err != nil {
+		t.Fatalf("set ask_permission mode: %v", err)
+	}
+	if err := sm.Create(&session.Session{ID: "sess-ask-1", Name: "Ask", CreatedAt: now, UpdatedAt: now, Status: "active"}); err != nil {
+		t.Fatalf("create ask session: %v", err)
+	}
+	w2 := postJSON("/api/v1/chat", `{"message":"check identity and clean /srv/data","session_id":"sess-ask-1"}`)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("ask chat: expected 200, got %d: %s", w2.Code, w2.Body.String())
+	}
+	var askResp struct {
+		ApprovalRequiredCount int                    `json:"approval_required_count"`
+		Data                  conductor.ChatResponse `json:"data"`
+	}
+	if err := json.Unmarshal(w2.Body.Bytes(), &askResp); err != nil {
+		t.Fatalf("decode ask response: %v", err)
+	}
+	if len(askResp.Data.Proposals) != 2 || askResp.ApprovalRequiredCount != 2 {
+		t.Fatalf("ask_permission mode must hold both proposals, got len=%d count=%d", len(askResp.Data.Proposals), askResp.ApprovalRequiredCount)
+	}
+	if got := executions.ListBySession("sess-ask-1", 10); len(got) != 0 {
+		t.Fatalf("ask_permission mode must enqueue nothing before click, got %+v", got)
+	}
+
+	// Operator approves the first proposal explicitly: runs once, audited as actor=user.
+	firstID := askResp.Data.Proposals[0].ID
+	okApprove := postJSON("/api/v1/chat/approve", `{"session_id":"sess-ask-1","proposal_id":"`+firstID+`"}`)
+	if okApprove.Code != http.StatusOK {
+		t.Fatalf("operator approve failed: %d %s", okApprove.Code, okApprove.Body.String())
+	}
+	if got := executions.ListBySession("sess-ask-1", 10); len(got) != 1 {
+		t.Fatalf("expected 1 execution after operator approve, got %+v", got)
+	}
+	secondApprove := postJSON("/api/v1/chat/approve", `{"session_id":"sess-ask-1","proposal_id":"`+firstID+`"}`)
+	if secondApprove.Code == http.StatusOK {
+		t.Fatalf("second operator approve must fail, got 200: %s", secondApprove.Body.String())
+	}
+	askAudit, err := sm.ListAudit("sess-ask-1", 50)
+	if err != nil {
+		t.Fatalf("list ask audit: %v", err)
+	}
+	sawUserAudit := false
+	for _, entry := range askAudit {
+		if entry.EventType == "assistant.proposal.approved" && entry.Actor == "user" {
+			sawUserAudit = true
+		}
+	}
+	if !sawUserAudit {
+		t.Fatalf("expected assistant.proposal.approved audit with actor=user, got %+v", askAudit)
 	}
 }

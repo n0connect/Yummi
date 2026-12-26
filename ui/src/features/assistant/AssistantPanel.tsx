@@ -70,7 +70,7 @@ export function AssistantPanel({
   const webSearch = useWebSearch(append)
   const attachments = useAttachments(focusInput)
   const proposals = useProposals({
-    sessionID, isCurrent, append, approvalMode: approval.mode, isLoading, setIsLoading: turn.setIsLoading, focusInput
+    sessionID, isCurrent, append, isLoading, setIsLoading: turn.setIsLoading, focusInput
   })
   const conversation = useConversation({
     sessionID, isCurrent, append, runTurn: turn.run, showProposals: proposals.show, trackTask: tasks.track,

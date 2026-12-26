@@ -40,6 +40,11 @@ export function ProposalList({ proposals, isLoading }: ProposalListProps): JSX.E
           >
             <div className="proposal-main">
               <code className="proposal-command">$ {p.command}</code>
+              {p.force_approval_reason && (
+                <div className="proposal-forced-reason" role="note">
+                  {sanitizeOperatorText(p.force_approval_reason)}
+                </div>
+              )}
               {p.rationale && (
                 <div className="proposal-rationale">
                   {sanitizeOperatorText(p.rationale)}

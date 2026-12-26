@@ -4,6 +4,7 @@ export type ChatProposal = {
   rationale?: string
   risk_level?: 'low' | 'medium' | 'high' | 'critical' | string
   requires_approval?: boolean
+  force_approval_reason?: string
   target_tool?: string
 }
 

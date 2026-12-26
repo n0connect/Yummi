@@ -1,31 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { ChatProposal } from '../../entities/types'
 import { describeError } from '../../shared/errors/errors'
 import { t } from '../../shared/i18n/strings'
 import { logger } from '../../shared/logging/logger'
 import { chatApi } from './chatApi'
-import type { ApprovalMode } from './ContextBar'
 import type { AppendMessage } from './useThread'
 
 type UseProposalsInput = {
   sessionID: string
   isCurrent: (sid: string) => boolean
   append: AppendMessage
-  approvalMode: ApprovalMode
   isLoading: boolean
   setIsLoading: (loading: boolean) => void
   focusInput: () => void
 }
 
-/** Commands the conductor suggests, and the one the keyboard is on. */
+/** Commands awaiting an explicit operator decision, and the keyboard selection. */
 export function useProposals({
-  sessionID, isCurrent, append, approvalMode, isLoading, setIsLoading, focusInput
+  sessionID, isCurrent, append, isLoading, setIsLoading, focusInput
 }: UseProposalsInput) {
   const [items, setItems] = useState<ChatProposal[]>([])
   const [selected, setSelected] = useState(0)
-  // Proposals auto mode has already tried. One that failed (e.g. expired) stays on
-  // screen for the operator; trying it again on every render would never end.
-  const autoTried = useRef(new Set<string>())
 
   useEffect(() => setSelected(0), [items])
 
@@ -61,16 +56,6 @@ export function useProposals({
       }
     }
   }, [sessionID, isCurrent, append, isLoading, setIsLoading, focusInput, reject])
-
-  // Auto mode runs proposals as they arrive; ask-permission mode leaves them in
-  // the bar for the operator.
-  useEffect(() => {
-    if (approvalMode !== 'auto' || isLoading) return
-    const next = items.find(item => item.id && !autoTried.current.has(item.id))
-    if (!next?.id) return
-    autoTried.current.add(next.id)
-    void approve(next)
-  }, [approvalMode, items, isLoading, approve])
 
   const copy = useCallback((proposal: ChatProposal | undefined) => {
     if (!proposal?.command) return

@@ -6,7 +6,22 @@ import (
 	"time"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 )
+
+// NeedsApproval reports whether an operator click is required before running
+// proposal under mode. A destructive floor (ForceApprovalReason) always waits.
+// ModeAuto runs ordinary proposals without prompting; any other mode
+// (fail-closed) waits unless autoApproveNonCritical exempts below-high risk.
+func NeedsApproval(proposal conductor.Proposal, mode ApprovalMode, autoApproveNonCritical bool) bool {
+	if proposal.ForceApprovalReason != "" {
+		return true
+	}
+	if mode == ModeAuto {
+		return false
+	}
+	return !autoApproveNonCritical || conductor.IsHighSeverity(proposal.RiskLevel)
+}
 
 // Verdict is the operator's decision on a gated command.
 type Verdict struct {

@@ -169,7 +169,7 @@ func NewRouter(d Deps) http.Handler {
 		r.Get("/llm/status", HandleLLMStatus(d.Ollama, d.AgentLLM))
 
 		// Chat
-		r.Post("/chat", HandleChat(d.Assistant, d.Approvals, d.Sessions, d.Runner, d.Tasks, d.Config.ChatTimeout()))
+		r.Post("/chat", HandleChat(d.Assistant, d.Approvals, d.Executions, d.Sessions, d.Runner, d.Tasks, d.Config.ChatTimeout()))
 		r.Post("/chat/approve", HandleChatApprove(d.Approvals, d.Executions, d.Sessions))
 
 		// Agent approval mode

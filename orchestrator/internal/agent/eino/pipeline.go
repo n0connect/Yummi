@@ -120,18 +120,10 @@ func (p *pipeline) validate(call toolCall) (proposal conductor.Proposal, refusal
 	return checked.Proposals[0], ""
 }
 
-// needsApproval decides whether the operator has to agree first. A destructive
-// command always waits. Otherwise the mode decides, and in ask_permission mode the
-// operator can exempt one task from everything below high risk.
+// needsApproval delegates to the shared approval rule in package agent.
 func (p *pipeline) needsApproval(proposal conductor.Proposal) bool {
-	if proposal.ForceApprovalReason != "" {
-		return true
-	}
-	if p.approvalMode() != agent.ModeAskPermission {
-		return false
-	}
 	task, _ := p.state()
-	return !task.AutoApproveNonCritical || conductor.IsHighSeverity(proposal.RiskLevel)
+	return agent.NeedsApproval(proposal, p.approvalMode(), task.AutoApproveNonCritical)
 }
 
 // execute runs the command that was validated, or the tool call it stands for.
