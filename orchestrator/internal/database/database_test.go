@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/database"
@@ -161,6 +162,9 @@ func TestDatabasesOfEarlierReleasesKeepTheirData(t *testing.T) {
 			if len(backups) != 1 {
 				t.Fatalf("backups = %v, want one", backups)
 			}
+			if info, err := os.Stat(backups[0]); err != nil || info.Mode().Perm() != 0o600 {
+				t.Errorf("backup mode = %v (%v), want one for the owner alone", info.Mode(), err)
+			}
 			copied, err := sql.Open("sqlite3", backups[0])
 			if err != nil {
 				t.Fatal(err)
@@ -237,5 +241,37 @@ func TestNothingIsMigratedWithoutABackup(t *testing.T) {
 		if got := rowOf(t, db, table, columns[table]); got != want {
 			t.Errorf("%s = %s, want %s", table, got, want)
 		}
+	}
+}
+
+// A copy holds what is scrubbed and pruned from the database, so it does not stay.
+func TestOnlyTheNewestBackupStaysAndRetentionEndsIt(t *testing.T) {
+	path, _, _ := writeOld(t, "testdata/first-commit.sql")
+	earlier := path + ".schema-0.20260101T000000.000000000.bak"
+	unrelated := path + ".mine.bak"
+	for _, file := range []string{earlier, unrelated} {
+		if err := os.WriteFile(file, []byte("earlier"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := database.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	left := backupsOf(t, path)
+	if len(left) != 1 || left[0] == earlier {
+		t.Fatalf("backups = %v, want only the new one", left)
+	}
+	for _, step := range []struct {
+		cutoff time.Time
+		want   int64
+	}{{time.Now().Add(-time.Hour), 0}, {time.Now().Add(time.Hour), 1}} {
+		if got, err := database.PruneBackups(t.Context(), db, step.cutoff); err != nil || got != step.want {
+			t.Fatalf("pruned %d (%v), want %d", got, err, step.want)
+		}
+	}
+	if _, err := os.Stat(unrelated); err != nil {
+		t.Fatalf("a file of the operator was removed: %v", err)
 	}
 }

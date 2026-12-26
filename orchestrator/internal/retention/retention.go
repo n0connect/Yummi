@@ -17,7 +17,8 @@
 // elsewhere, agent/activity.go, as "purely observational... carries no
 // execution authority"), and executions (raw command transcripts — the
 // value already distilled out of them lives in findings/tactics, which this
-// package never touches).
+// package never touches). The copy of the database that a schema update leaves goes
+// with them, or the pruned rows would live on in it.
 package retention
 
 import (
@@ -25,6 +26,8 @@ import (
 	"database/sql"
 	"log/slog"
 	"time"
+
+	"github.com/n0connect/yummi/orchestrator/internal/database"
 )
 
 // Result reports how many rows were deleted per table, for logging.
@@ -32,11 +35,12 @@ type Result struct {
 	ChatMessages int64
 	Activity     int64
 	Executions   int64
+	Backups      int64 // files, not rows
 }
 
-// Total sums every pruned table's row count, for a single "anything happen"
+// Total sums everything that was removed, for a single "anything happen"
 // check before logging.
-func (r Result) Total() int64 { return r.ChatMessages + r.Activity + r.Executions }
+func (r Result) Total() int64 { return r.ChatMessages + r.Activity + r.Executions + r.Backups }
 
 // PruneOlderThan deletes rows older than cutoff from the three prunable
 // tables described in the package doc. A nil db is a no-op, matching this
@@ -66,6 +70,11 @@ func PruneOlderThan(ctx context.Context, db *sql.DB, cutoff time.Time) Result {
 		slog.Warn("retention: prune executions failed", "error", err)
 	} else {
 		res.Executions = n
+	}
+	if n, err := database.PruneBackups(ctx, db, cutoff); err != nil {
+		slog.Warn("retention: prune database backups failed", "error", err)
+	} else {
+		res.Backups = n
 	}
 	return res
 }
@@ -100,7 +109,7 @@ func StartPurger(ctx context.Context, db *sql.DB, retentionDays int, interval ti
 				if res.Total() > 0 {
 					slog.Info("retention: pruned old records",
 						"chat_messages", res.ChatMessages, "agent_activity", res.Activity,
-						"executions", res.Executions, "retention_days", retentionDays)
+						"executions", res.Executions, "backups", res.Backups, "retention_days", retentionDays)
 				}
 			}
 		}
