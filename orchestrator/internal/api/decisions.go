@@ -56,6 +56,7 @@ type Decision struct {
 	Target           string           `json:"target,omitempty"`
 	OutputPreview    string           `json:"output_preview,omitempty"`
 	ThreatRule       string           `json:"threat_rule,omitempty"`
+	ThreatRules      []string         `json:"threat_rules,omitempty"`
 	PreviewTruncated bool             `json:"preview_truncated,omitempty"`
 	MCPTool          string           `json:"mcp_tool,omitempty"`
 	MCPArgs          string           `json:"mcp_args,omitempty"`
@@ -229,6 +230,7 @@ func projectTaskDecision(tk agent.Task) (Decision, bool) {
 				Risk:             tk.PendingRisk,
 				OutputPreview:    tk.PendingOutputPreview,
 				ThreatRule:       tk.PendingThreatRule,
+				ThreatRules:      tk.PendingThreatRules,
 				PreviewTruncated: tk.PendingPreviewTruncated,
 				CreatedAt:        tk.UpdatedAt,
 				Choices: []DecisionChoice{
@@ -320,7 +322,11 @@ func (s *DecisionService) listExecutionDecisions(sessionID string) []Decision {
 				},
 			})
 		case execution.StatusAwaitingThreatApproval:
-			excerpt, rule, truncated := threatscan.PreviewAroundMatch(rec.Output, threatscan.ScopeContext, maxExecThreatPreviewRunes)
+			excerpt, rules, truncated := threatscan.PreviewAroundMatch(rec.Output, threatscan.ScopeContext, maxExecThreatPreviewRunes)
+			firstRule := ""
+			if len(rules) > 0 {
+				firstRule = rules[0]
+			}
 			out = append(out, Decision{
 				ID:               "execout_" + rec.ID,
 				Kind:             DecisionOutputRelease,
@@ -329,7 +335,8 @@ func (s *DecisionService) listExecutionDecisions(sessionID string) []Decision {
 				Reason:           rec.SecurityBanner,
 				Risk:             "high",
 				OutputPreview:    modeltext.Visible(excerpt),
-				ThreatRule:       rule,
+				ThreatRule:       firstRule,
+				ThreatRules:      rules,
 				PreviewTruncated: truncated,
 				CreatedAt:        rec.UpdatedAt,
 				Choices: []DecisionChoice{

@@ -233,6 +233,7 @@ func cloneTaskSlices(t *Task) {
 	t.Findings = append([]string(nil), t.Findings...)
 	t.FindingRecords = append([]FindingRecord(nil), t.FindingRecords...)
 	t.PendingGuidance = append([]string(nil), t.PendingGuidance...)
+	t.PendingThreatRules = append([]string(nil), t.PendingThreatRules...)
 }
 
 // Move is Transition for a caller that has nothing to undo when the task is no

@@ -306,8 +306,8 @@ func TestLeavingAwaitingApprovalClearsThePendingApproval(t *testing.T) {
 			}
 			got, _ := store.Get(task.ID)
 			if left := got.PendingProposalID + got.PendingCommand + got.PendingRisk + got.PendingApprovalKind +
-				got.PendingMCPTool + got.PendingMCPArgs + got.PendingOutputPreview + got.PendingThreatRule; left != "" || got.PendingPreviewTruncated {
-				t.Fatalf("still pending after %s: %q truncated=%v", next, left, got.PendingPreviewTruncated)
+				got.PendingMCPTool + got.PendingMCPArgs + got.PendingOutputPreview + got.PendingThreatRule; left != "" || len(got.PendingThreatRules) != 0 || got.PendingPreviewTruncated {
+				t.Fatalf("still pending after %s: %q rules=%v truncated=%v", next, left, got.PendingThreatRules, got.PendingPreviewTruncated)
 			}
 		})
 	}

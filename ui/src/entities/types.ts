@@ -173,6 +173,7 @@ export type AgentTask = {
   pending_approval_kind?: 'command' | 'threat' | string
   pending_output_preview?: string
   pending_threat_rule?: string
+  pending_threat_rules?: string[]
   pending_preview_truncated?: boolean
   // Operator-set, per-task override (POST /api/v1/tasks/{id}/auto-approve):
   // when true, a proposal below high/critical risk skips the ask_permission
@@ -211,6 +212,7 @@ export type Decision = {
   target?: string
   output_preview?: string
   threat_rule?: string
+  threat_rules?: string[]
   preview_truncated?: boolean
   mcp_tool?: string
   mcp_args?: string

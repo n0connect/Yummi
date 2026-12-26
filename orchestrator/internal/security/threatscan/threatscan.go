@@ -276,17 +276,18 @@ func FirstMatch(content string, scope Scope) (Match, bool) {
 
 // PreviewAroundMatch extracts a bounded preview (up to maxRunes runes of body
 // content) centered on the first threat match in raw, after stripping ANSI
-// escapes so split payloads are located intact. Returns the excerpt, the
-// matched rule ID (if any), and whether the text was truncated.
-func PreviewAroundMatch(raw string, scope Scope, maxRunes int) (preview, rule string, truncated bool) {
+// escapes so split payloads are located intact. Returns the excerpt, every
+// matched rule ID at scope, and whether the text was truncated.
+func PreviewAroundMatch(raw string, scope Scope, maxRunes int) (preview string, rules []string, truncated bool) {
 	clean := StripANSI(raw)
 	if clean == "" || maxRunes <= 0 {
-		return "", "", false
+		return "", nil, false
 	}
+	rules = Scan(clean, scope)
 	m, matched := FirstMatch(clean, scope)
 	runes := []rune(clean)
 	if len(runes) <= maxRunes {
-		return clean, m.Rule, false
+		return clean, rules, false
 	}
 
 	winStart, winEnd := 0, maxRunes
@@ -320,7 +321,7 @@ func PreviewAroundMatch(raw string, scope Scope, maxRunes int) (preview, rule st
 	if winEnd < len(runes) {
 		b.WriteString("\n…")
 	}
-	return b.String(), m.Rule, true
+	return b.String(), rules, true
 }
 
 // Banner returns a one-line warning to PREPEND to not-user-authored content

@@ -185,27 +185,40 @@ export function DecisionCard({
         <p className="decision-hint">{t('assistant.egressHint')}</p>
       )}
 
-      {decision.kind === 'output_release' && (
-        <>
-          {(decision.threat_rule || decision.preview_truncated) && (
-            <div className="decision-threat-meta">
-              {decision.threat_rule && (
-                <span className="decision-threat-rule">
-                  {t('decision.ruleLabel')} <code>{decision.threat_rule}</code>
-                </span>
-              )}
-              {decision.preview_truncated && (
-                <span className="decision-threat-truncated">{t('decision.previewTruncated')}</span>
-              )}
-            </div>
-          )}
-          {decision.output_preview && (
-            <pre className="decision-preview" aria-label={t('decision.previewLabel')}>
-              {decision.output_preview}
-            </pre>
-          )}
-        </>
-      )}
+      {decision.kind === 'output_release' && (() => {
+        const threatRules = decision.threat_rules?.length
+          ? decision.threat_rules
+          : decision.threat_rule
+            ? [decision.threat_rule]
+            : []
+        return (
+          <>
+            {(threatRules.length > 0 || decision.preview_truncated) && (
+              <div className="decision-threat-meta">
+                {threatRules.length > 0 && (
+                  <span className="decision-threat-rule">
+                    {t('decision.ruleLabel')}{' '}
+                    {threatRules.map((rule, idx) => (
+                      <span key={rule}>
+                        {idx > 0 ? ', ' : ''}
+                        <code>{rule}</code>
+                      </span>
+                    ))}
+                  </span>
+                )}
+                {decision.preview_truncated && (
+                  <span className="decision-threat-truncated">{t('decision.previewTruncated')}</span>
+                )}
+              </div>
+            )}
+            {decision.output_preview && (
+              <pre className="decision-preview" aria-label={t('decision.previewLabel')}>
+                {decision.output_preview}
+              </pre>
+            )}
+          </>
+        )
+      })()}
 
       {decision.kind === 'step_budget' && (
         <div className="decision-budget-quick" role="group" aria-label={t('taskTracker.stepBudgetQuickReplyLabel')}>
