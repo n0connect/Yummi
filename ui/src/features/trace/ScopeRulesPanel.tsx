@@ -5,6 +5,7 @@ import { t } from '../../shared/i18n/strings'
 import './ScopeRulesPanel.css'
 import { describeError } from '../../shared/errors/errors'
 import { logger } from '../../shared/logging/logger'
+import { Button } from '../../shared/components/Button'
 
 interface ScopeRulesPanelProps {
   sessionID: string
@@ -174,13 +175,12 @@ export function ScopeRulesPanel({ sessionID }: ScopeRulesPanelProps): JSX.Elemen
           onChange={e => setNote(e.target.value)}
           style={{ flex: 1, minWidth: '150px' }}
         />
-        <button
+        <Button
           type="submit"
-          className="small-button"
           disabled={submitting || !pattern.trim()}
         >
           {t('trace.scopeRules.add')}
-        </button>
+        </Button>
       </form>
 
       {/* Live Classifier Box */}
@@ -195,13 +195,12 @@ export function ScopeRulesPanel({ sessionID }: ScopeRulesPanelProps): JSX.Elemen
             onChange={e => setTestHost(e.target.value)}
             style={{ flex: 1 }}
           />
-          <button
+          <Button
             type="submit"
-            className="small-button"
             disabled={classifying || !testHost.trim()}
           >
             {t('trace.scopeRules.testButton')}
-          </button>
+          </Button>
           {verdict && (
             <span
               className={`scope-verdict-tag ${verdict.in_scope ? 'scope-rule-include' : 'scope-rule-exclude'}`}

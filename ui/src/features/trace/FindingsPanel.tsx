@@ -3,6 +3,7 @@ import type { Finding, Target } from '../../entities/types'
 import { sanitizeOperatorText } from '../../shared/lib/operatorText'
 import { t } from '../../shared/i18n/strings'
 import './FindingsPanel.css'
+import { Button } from '../../shared/components/Button'
 
 // Findings carry a 5-level severity (knowledge.Finding.Severity, backend
 // validSeverities in orchestrator/internal/api/handlers.go), one wider than
@@ -177,9 +178,9 @@ export function FindingsPanel({ findings, targets = [] }: Props): JSX.Element {
           </label>
 
           {filtersActive && (
-            <button type="button" className="findings-clear" onClick={clearFilters}>
+            <Button kind="plain" onClick={clearFilters}>
               {t('trace.findings.clearFilters')}
-            </button>
+            </Button>
           )}
         </div>
       </div>

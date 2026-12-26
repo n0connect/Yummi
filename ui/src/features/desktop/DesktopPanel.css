@@ -38,22 +38,6 @@
   flex-shrink: 0;
 }
 
-.desktop-hide-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: var(--wash-soft);
-  color: var(--text-secondary);
-  border: 1px solid var(--border-subtle);
-  transition: all var(--transition-fast);
-}
-
-.desktop-hide-btn:hover {
-  background: var(--wash-medium);
-  color: var(--text-primary);
-  border-color: var(--border-medium);
-}
-
 .desktop-fullscreen-btn { flex-shrink: 0; }
 
 .desktop-upload-btn {

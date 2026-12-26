@@ -90,17 +90,6 @@
   cursor: pointer;
 }
 
-.findings-clear {
-  font-size: 10px;
-  color: var(--text-muted);
-  background: none;
-  border: none;
-  text-decoration: underline;
-  cursor: pointer;
-  padding: 0;
-}
-.findings-clear:hover { color: var(--text-secondary); }
-
 .findings-list {
   list-style: none;
   margin: 0;

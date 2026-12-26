@@ -17,6 +17,7 @@ import { t } from '../../shared/i18n/strings'
 import { readStored, writeStored } from '../../shared/lib/storage'
 import { logger } from '../../shared/logging/logger'
 import './SessionRail.css'
+import { Button } from '../../shared/components/Button'
 
 const PINNED_KEY = 'yummi_pinned_sessions'
 
@@ -368,10 +369,10 @@ export function SessionRail({ open, onToggle, activeSessionID, refreshKey, onSel
               <span className="rail-title">{t('sessionRail.title')}</span>
             </div>
           </div>
-          <button className="rail-create" type="button" onClick={onNewChat} title={t('sessionRail.newButtonTitle')}>
+          <Button onClick={onNewChat} title={t('sessionRail.newButtonTitle')}>
             <span aria-hidden="true">＋</span>
             {t('sessionRail.newButtonLabel')}
-          </button>
+          </Button>
         </div>
         <div className="rail-search-section">
           <button
@@ -411,7 +412,7 @@ export function SessionRail({ open, onToggle, activeSessionID, refreshKey, onSel
           {error && (
             <div className="rail-empty rail-error">
               <span>{t('sessionRail.loadError')}</span>
-              <button className="rail-retry" onClick={() => load()}>{t('common.retry')}</button>
+              <Button onClick={() => load()}>{t('common.retry')}</Button>
             </div>
           )}
           {!error && !loading && sessions.length === 0 && (

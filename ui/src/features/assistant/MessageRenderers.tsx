@@ -7,6 +7,7 @@ import { sanitizeOperatorText } from '../../shared/lib/operatorText'
 import { t, LANG } from '../../shared/i18n/strings'
 import type { MessageRole } from './messageTypes'
 import { ResearchSources } from './ResearchSources'
+import { Button } from '../../shared/components/Button'
 
 // ─── Message row renderers ──────────────────────────────────────────────────
 // Pure presentational pieces of the message thread — each takes only the
@@ -136,9 +137,9 @@ export function TargetFirstLauncher({
           }}
           placeholder={t('assistant.targetLauncher.placeholder')}
         />
-        <button type="button" className="target-launcher-start" onClick={launch} disabled={!target.trim()}>
+        <Button kind="primary" className="target-launcher-start" onClick={launch} disabled={!target.trim()}>
           {t('assistant.targetLauncher.start')}
-        </button>
+        </Button>
       </div>
     </div>
   )
@@ -366,14 +367,12 @@ export function ExecutionMessage({
                   : t('assistant.runningNoElapsed')}
             </span>
             {onCancel && (
-              <button
-                type="button"
-                className="btn-execution-cancel"
+              <Button className="btn-execution-cancel"
                 title={t('assistant.cancelExecutionTitle')}
                 onClick={() => onCancel(execution.id)}
               >
                 {t('assistant.cancelExecutionButton')}
-              </button>
+              </Button>
             )}
           </div>
         )}

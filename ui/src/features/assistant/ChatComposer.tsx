@@ -4,6 +4,7 @@ import { t, type StringKey } from '../../shared/i18n/strings'
 import { AttachmentRow } from './AttachmentRow'
 import { withAttachments, type Attachments } from './attachments'
 import type { WebSearch } from './useAgentSettings'
+import { Button } from '../../shared/components/Button'
 
 const MIN_HEIGHT = 48
 const MAX_HEIGHT = 180
@@ -108,23 +109,19 @@ export function ChatComposer({
           disabled={isLoading}
         />
         {taskRunning ? (
-          <button
-            type="button"
-            className="btn-stop"
+          <Button kind="danger"
             onClick={() => onStopTask()}
             title={t('assistant.stopTaskTitle')}
           >
             {t('taskTracker.stop')}
-          </button>
+          </Button>
         ) : (
-          <button
-            type="button"
-            className="btn-send"
+          <Button kind="primary"
             onClick={() => submit()}
             disabled={isLoading || (!text && attachments.files.length === 0)}
           >
             {t('assistant.send')}
-          </button>
+          </Button>
         )}
       </div>
     </div>

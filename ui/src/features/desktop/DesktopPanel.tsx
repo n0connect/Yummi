@@ -10,6 +10,7 @@ import { useFileDrop } from '../../shared/lib/useFileDrop'
 import { logger } from '../../shared/logging/logger'
 import { SessionContextBadge } from '../../shared/lib/SessionContextBadge'
 import './DesktopPanel.css'
+import { Button } from '../../shared/components/Button'
 
 type Status = 'standby' | 'connecting' | 'connected' | 'disconnected'
 
@@ -172,38 +173,32 @@ export function DesktopPanel(): JSX.Element {
                   e.target.value = ''
                 }}
               />
-              <button
-                type="button"
-                className="small-button desktop-upload-btn"
+              <Button className="desktop-upload-btn"
                 onClick={() => fileInputRef.current?.click()}
                 title={t('desktopPanel.dropzoneHint')}
               >
                 <Upload size={14} strokeWidth={2} aria-hidden="true" />
                 <span>{t('desktopPanel.uploadButton')}</span>
-              </button>
+              </Button>
             </>
           )}
           {isUnlocked && (
-            <button
-              type="button"
-              className="small-button desktop-hide-btn"
+            <Button className="desktop-hide-btn"
               onClick={() => setIsUnlocked(false)}
               title={t('desktopPanel.hideDesktop')}
               aria-label={t('desktopPanel.hideDesktop')}
             >
               <EyeOff size={14} strokeWidth={2} aria-hidden="true" />
               <span>{t('desktopPanel.hideDesktop')}</span>
-            </button>
+            </Button>
           )}
           {status === 'connected' && (
-            <button
-              type="button"
-              className="small-button desktop-fullscreen-btn"
+            <Button className="desktop-fullscreen-btn"
               onClick={toggleFullscreen}
               title={isFullscreen ? t('desktopPanel.exitFullscreen') : t('desktopPanel.enterFullscreen')}
             >
               {isFullscreen ? t('desktopPanel.exitFullscreen') : t('desktopPanel.enterFullscreen')}
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -254,16 +249,14 @@ export function DesktopPanel(): JSX.Element {
           <div className="desktop-unavailable">
             <p className="desktop-unavailable-title">{t('desktopPanel.unavailableTitle')}</p>
             <code className="desktop-unavailable-cmd">{t('desktopPanel.unavailableBody')}</code>
-            <button
-              type="button"
-              className="small-button"
+            <Button
               onClick={(e) => {
                 e.stopPropagation()
                 setAttempt(a => a + 1)
               }}
             >
               {t('desktopPanel.retry')}
-            </button>
+            </Button>
           </div>
         )}
       </div>

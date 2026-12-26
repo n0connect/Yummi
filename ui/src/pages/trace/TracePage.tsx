@@ -11,6 +11,7 @@ import { usePendingSkills } from '../../features/skills/usePendingSkills'
 import { t } from '../../shared/i18n/strings'
 import { describeError } from '../../shared/errors/errors'
 import { logger } from '../../shared/logging/logger'
+import { Button } from '../../shared/components/Button'
 
 const KIND_META: Record<ActivityKind, [string, string]> = {
   plan:              ['◇', t('trace.kind.plan')],
@@ -135,8 +136,8 @@ function PendingSkillCard({ skill, onApprove, onReject }: {
         <span className="trace-skill-name">{skill.name}</span>
         {onApprove && onReject ? (
           <div className="trace-pending-skill-actions">
-            <button className="small-button" onClick={() => onApprove(skill.id)}>{t('trace.approve')}</button>
-            <button className="small-button" onClick={() => onReject(skill.id)}>{t('common.reject')}</button>
+            <Button onClick={() => onApprove(skill.id)}>{t('trace.approve')}</Button>
+            <Button onClick={() => onReject(skill.id)}>{t('common.reject')}</Button>
           </div>
         ) : (
           skill.resolved_at ? (
@@ -248,13 +249,13 @@ export function TracePage(): JSX.Element {
       <div className="trace-header">
         <span className="trace-page-title">{t('trace.title')}</span>
         <span className="trace-page-sub">{t('trace.subtitle')}</span>
-        <button className="small-button" onClick={() => setShowReportModal(true)}>{t('trace.reports.generate')}</button>
-        <button className="small-button" onClick={refresh}>{t('trace.refresh')}</button>
+        <Button onClick={() => setShowReportModal(true)}>{t('trace.reports.generate')}</Button>
+        <Button onClick={refresh}>{t('trace.refresh')}</Button>
       </div>
       {loading && <div className="trace-load-state" role="status">{t('trace.loadingData')}</div>}
       {errors.length > 0 && <div className="trace-load-state trace-load-error" role="alert">
         <span>{t('trace.loadFailed')} {errors.join(', ')}</span>
-        <button className="small-button" onClick={refresh}>{t('common.retry')}</button>
+        <Button onClick={refresh}>{t('common.retry')}</Button>
       </div>}
 
       <div className="trace-grid">

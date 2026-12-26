@@ -131,31 +131,3 @@ dialog.report-modal-dialog::backdrop {
   background: var(--bg-tertiary);
 }
 
-.report-btn-action {
-  font-size: 12px;
-  font-weight: 600;
-  padding: 6px 14px;
-  border-radius: var(--radius-sm, 6px);
-  cursor: pointer;
-  border: 1px solid transparent;
-  transition: all 0.15s ease;
-}
-
-.report-btn-copy {
-  background: transparent;
-  border-color: var(--border);
-  color: var(--text-primary);
-}
-
-.report-btn-copy:hover {
-  background: var(--wash-medium);
-}
-
-.report-btn-download {
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-
-.report-btn-download:hover {
-  background: var(--accent-hover);
-}

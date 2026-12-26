@@ -6,6 +6,7 @@ import { t } from '../../shared/i18n/strings'
 import './GatewayPage.css'
 import { describeError } from '../../shared/errors/errors'
 import { logger } from '../../shared/logging/logger'
+import { Button } from '../../shared/components/Button'
 
 function normalizeEgressMode(mode: GatewayEgressMode | string | null | undefined): GatewayEgressMode {
   if (mode === 'block') return 'block_all'
@@ -152,7 +153,7 @@ export function GatewayPage(): JSX.Element {
             <h2>{t('gateway.unreachableTitle')}</h2>
             <p>{t('gateway.unreachableBody')}</p>
           </div>
-          <button className="small-button" onClick={() => void refreshRules()}>{t('common.retry')}</button>
+          <Button onClick={() => void refreshRules()}>{t('common.retry')}</Button>
         </div>
       </main>
     )
@@ -236,7 +237,7 @@ export function GatewayPage(): JSX.Element {
             onChange={e => setHnPattern(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') void handleAddHostname() }}
           />
-          <button disabled={hnPattern.trim() === ''} onClick={() => void handleAddHostname()}>{t('common.add')}</button>
+          <Button kind="primary" disabled={hnPattern.trim() === ''} onClick={() => void handleAddHostname()}>{t('common.add')}</Button>
         </div>
         {hnError && <div className="gateway-form-error" role="alert">{hnError}</div>}
       </div>
@@ -255,7 +256,7 @@ export function GatewayPage(): JSX.Element {
                 <td><span className={`source-badge ${rule.source}`}>{rule.source}</span></td>
                 <td>{rule.description}</td>
                 <td>{rule.expires_at ? new Date(rule.expires_at * 1000).toLocaleTimeString() : t('gateway.permanent')}</td>
-                <td><button onClick={() => handleRemove(rule.id)} aria-label={`${t('common.remove')} ${rule.network}`}>{t('common.remove')}</button></td>
+                <td><Button kind="danger" onClick={() => handleRemove(rule.id)} aria-label={`${t('common.remove')} ${rule.network}`}>{t('common.remove')}</Button></td>
               </tr>
             ))}
           </tbody>
@@ -280,7 +281,7 @@ export function GatewayPage(): JSX.Element {
           <input placeholder={t('gateway.cidrPlaceholder')} aria-label={t('gateway.cidrPlaceholder')} value={network} onChange={e => setNetwork(e.target.value)} />
           <input placeholder={t('gateway.ttlPlaceholder')} aria-label={t('gateway.ttlPlaceholder')} value={ttl} onChange={e => setTtl(e.target.value)} type="number" min="1" />
           <input placeholder={t('gateway.reasonPlaceholder')} aria-label={t('gateway.reasonPlaceholder')} value={reason} onChange={e => setReason(e.target.value)} />
-          <button disabled={!canSubmit} onClick={handleAddRule}>{t('gateway.addRuleButton')}</button>
+          <Button kind="primary" disabled={!canSubmit} onClick={handleAddRule}>{t('gateway.addRuleButton')}</Button>
         </div>
         {formError && <div className="gateway-form-error" role="alert">{formError}</div>}
       </div>

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { t } from '../../shared/i18n/strings'
 import { useOperatorBriefing } from './useOperatorBriefing'
 import './BriefingPanel.css'
+import { Button } from '../../shared/components/Button'
 
 const STORAGE_SID = 'yummi:chat:sessionId'
 
@@ -70,18 +71,16 @@ export function BriefingPanel(): JSX.Element {
           placeholder={t('briefing.goalPlaceholder')}
           aria-label={t('briefing.goalPlaceholder')}
         />
-        <button
-          type="button"
-          className="briefing-btn briefing-btn-primary"
+        <Button kind="primary"
           onClick={submit}
           disabled={loading || (!tool.trim() && !goal.trim())}
         >
           {loading ? t('briefing.querying') : t('briefing.query')}
-        </button>
+        </Button>
         {queried && (
-          <button type="button" className="briefing-btn" onClick={onClear}>
+          <Button onClick={onClear}>
             {t('briefing.clear')}
-          </button>
+          </Button>
         )}
       </div>
 

@@ -8,6 +8,7 @@ import { presentActivity } from '../../shared/lib/activityPresentation'
 import { sanitizeOperatorText } from '../../shared/lib/operatorText'
 import { t } from '../../shared/i18n/strings'
 import './TaskTracker.css'
+import { Button } from '../../shared/components/Button'
 
 const STATUS_LABEL: Record<string, string> = {
   planning: t('taskTracker.status.planning'),
@@ -216,9 +217,9 @@ export function TaskTracker({
       {!terminal && task.auto_approve_non_critical && onToggleAutoApprove && (
         <div className="tt-auto-approve-badge">
           <span>{t('taskTracker.autoApproveOnBadge')}</span>
-          <button className="tt-btn tt-btn-link" onClick={() => onToggleAutoApprove(false)}>
+          <Button kind="plain" onClick={() => onToggleAutoApprove(false)}>
             {t('taskTracker.autoApproveTurnOff')}
-          </button>
+          </Button>
         </div>
       )}
 
@@ -246,9 +247,9 @@ export function TaskTracker({
 
       {onStop && !terminal && (task.status === 'running' || task.status === 'planning') && (
         <div className="tt-actions tt-actions-end">
-          <button className="tt-btn tt-btn-ghost" onClick={onStop}>
+          <Button onClick={onStop}>
             {t('taskTracker.stop')}
-          </button>
+          </Button>
         </div>
       )}
 

@@ -5,6 +5,7 @@ import { SessionContextBadge } from '../../shared/lib/SessionContextBadge'
 import './TerminalPage.css'
 import { t } from '../../shared/i18n/strings'
 import { readStored, writeStored } from '../../shared/lib/storage'
+import { Button } from '../../shared/components/Button'
 
 const BRIEFING_KEY = 'yummi:terminal:briefing'
 
@@ -25,7 +26,7 @@ export function TerminalPage(): JSX.Element {
       <div className="page-card workbench-terminal">
         <div className="workbench-session-strip">
           <span className="workbench-session-context"><SessionContextBadge /><span>{t('terminal.sharedSession')}</span></span>
-          <button type="button" className="small-button" aria-expanded={briefingOpen} aria-controls="operator-briefing" onClick={toggleBriefing}>{briefingOpen ? t('terminal.hideBriefing') : t('terminal.showBriefing')}</button>
+          <Button aria-expanded={briefingOpen} aria-controls="operator-briefing" onClick={toggleBriefing}>{briefingOpen ? t('terminal.hideBriefing') : t('terminal.showBriefing')}</Button>
         </div>
         <TerminalPanel />
       </div>

@@ -8,6 +8,7 @@ import './TerminalPanel.css'
 import { websocketURL } from '../../shared/api/runtime'
 import { t } from '../../shared/i18n/strings'
 import { XTERM_FONT_FAMILY, XTERM_THEME } from '../../shared/lib/xtermTheme'
+import { Button } from '../../shared/components/Button'
 
 type Props = {
   // compact drops the Clear button and shrinks the header/font for a small
@@ -153,13 +154,12 @@ export function TerminalPanel({ compact = false, onConnectedChange }: Props = {}
             {t('terminalPanel.title')}
           </span>
           <span className="panel-header-actions">
-            <button
-              className="small-button"
+            <Button
               onClick={() => termRef.current?.clear()}
               title={t('terminalPanel.clearTitle')}
             >
               {t('terminalPanel.clearLabel')}
-            </button>
+            </Button>
           </span>
         </div>
       )}

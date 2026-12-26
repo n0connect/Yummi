@@ -234,72 +234,17 @@
   margin-top: 2px;
 }
 
+.decision-actions .btn { flex: 0 0 auto; padding: var(--space-sm) var(--space-lg); }
+.decision-actions .btn:disabled { opacity: 0.55; cursor: wait; }
+/* Approve stays green: the colour is part of how the choice is read. */
+.decision-actions .btn-primary { background: var(--green); border-color: var(--green); color: light-dark(#ffffff, #04210d); }
+.decision-actions .btn-primary:hover:not(:disabled) { background: light-dark(#16a34a, #3bdf64); }
+
 .decision-actions {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
   flex-wrap: wrap;
-}
-
-.decision-btn {
-  flex: 0 0 auto;
-  padding: var(--space-sm) var(--space-lg);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.decision-btn:disabled {
-  opacity: 0.55;
-  cursor: wait;
-}
-
-.decision-btn-primary {
-  background: var(--green);
-  color: light-dark(#ffffff, #04210d);
-}
-
-.decision-btn-primary:hover:not(:disabled) {
-  background: light-dark(#16a34a, #3bdf64);
-}
-
-.decision-btn-danger {
-  background: transparent;
-  color: var(--red);
-  border-color: rgba(255, 69, 58, 0.45);
-}
-
-.decision-btn-danger:hover:not(:disabled) {
-  background: var(--red-bg);
-  border-color: var(--red);
-}
-
-.decision-btn-secondary,
-.decision-btn-ghost {
-  background: transparent;
-  color: var(--text-secondary);
-  border-color: var(--border);
-}
-
-.decision-btn-secondary:hover:not(:disabled),
-.decision-btn-ghost:hover:not(:disabled) {
-  color: var(--text-primary);
-  border-color: var(--accent);
-  background: var(--bg-elevated);
-}
-
-.decision-btn-budget {
-  background: transparent;
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
-.decision-btn-budget:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--accent-ink);
 }
 
 .decision-utils {
@@ -310,7 +255,8 @@
   color: var(--text-muted);
 }
 
-.decision-link {
+.decision-link,
+.btn.decision-link {
   background: none;
   border: none;
   padding: 0;
@@ -321,7 +267,8 @@
   list-style: none;
 }
 
-.decision-link:hover {
+.decision-link:hover,
+.btn.decision-link:hover {
   color: var(--text-primary);
 }
 

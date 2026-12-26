@@ -1,4 +1,5 @@
 import { t } from '../../shared/i18n/strings'
+import { Button } from '../../shared/components/Button'
 
 type HistoryBannersProps = { loading: boolean; failed: boolean; onRetry: () => void }
 
@@ -8,12 +9,11 @@ export function HistoryBanners({ loading, failed, onRetry }: HistoryBannersProps
       {failed && (
         <div className="history-error-banner" role="alert">
           <span>{t('assistant.historyErrorMsg')}</span>
-          <button
-            className="small-button"
+          <Button
             onClick={onRetry}
           >
             {t('common.retry')}
-          </button>
+          </Button>
         </div>
       )}
       {loading && !failed && (

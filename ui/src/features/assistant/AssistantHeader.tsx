@@ -1,4 +1,5 @@
 import { t } from '../../shared/i18n/strings'
+import { Button } from '../../shared/components/Button'
 
 type AssistantHeaderProps = {
   /** Decisions the operator has to make. */
@@ -34,20 +35,18 @@ export function AssistantHeader({
       {!taskRunning && isLoading && (
         <span className="running-indicator" role="status" aria-live="polite">
           <span className="loading-dot pulse" aria-hidden="true">●</span> {t('assistant.replyPreparingIndicator')}
-          <button
-            type="button"
-            className="small-button chat-stop-btn"
+          <Button
             onClick={onStopReply}
             title={t('assistant.stopResponseButton')}
           >
             {t('assistant.stopResponseButton')}
-          </button>
+          </Button>
         </span>
       )}
       <span className="panel-header-actions">
-        <button className="small-button" onClick={onNewChat}>
+        <Button onClick={onNewChat}>
           {t('assistant.newChatButton')}
-        </button>
+        </Button>
       </span>
     </div>
   )

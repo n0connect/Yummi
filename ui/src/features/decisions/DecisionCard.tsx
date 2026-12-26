@@ -3,6 +3,7 @@ import type { Decision } from '../../entities/types'
 import { t, type StringKey } from '../../shared/i18n/strings'
 import { sanitizeOperatorText } from '../../shared/lib/operatorText'
 import './DecisionCard.css'
+import { Button } from '../../shared/components/Button'
 
 const RISK_LABEL: Record<string, StringKey> = {
   low: 'decision.risk.low',
@@ -225,15 +226,13 @@ export function DecisionCard({
           {(['grant_10', 'grant_20', 'grant_30'] as const)
             .filter(id => choiceIDs.has(id))
             .map(id => (
-              <button
+              <Button
                 key={id}
-                type="button"
-                className="decision-btn decision-btn-budget"
                 disabled={approveDisabled}
                 onClick={() => void onResolve(id)}
               >
                 +{id.replace('grant_', '')}
-              </button>
+              </Button>
             ))}
         </div>
       )}
@@ -279,82 +278,66 @@ export function DecisionCard({
         <div className="decision-actions">
           {decision.kind === 'command' && (
             <>
-              <button
-                type="button"
-                className="decision-btn decision-btn-primary"
+              <Button kind="primary"
                 disabled={approveDisabled}
                 onClick={() => void onResolve('approve')}
               >
                 {t('decision.run')}
-              </button>
-              <button
-                type="button"
-                className="decision-btn decision-btn-danger"
+              </Button>
+              <Button kind="danger"
                 disabled={busy}
                 onClick={() => void onResolve('deny', text)}
               >
                 {t('decision.deny')}
-              </button>
+              </Button>
               {choiceIDs.has('approve_auto') && (
-                <button
-                  type="button"
-                  className="decision-btn decision-btn-secondary"
+                <Button
                   disabled={approveDisabled}
                   onClick={() => void onResolve('approve_auto')}
                 >
                   {t('decision.approveAutoRest')}
-                </button>
+                </Button>
               )}
             </>
           )}
 
           {decision.kind === 'output_release' && (
             <>
-              <button
-                type="button"
-                className="decision-btn decision-btn-primary"
+              <Button kind="primary"
                 disabled={approveDisabled}
                 onClick={() => void onResolve('approve')}
               >
                 {t('decision.showOutput')}
-              </button>
-              <button
-                type="button"
-                className="decision-btn decision-btn-danger"
+              </Button>
+              <Button kind="danger"
                 disabled={busy}
                 onClick={() => void onResolve('deny', text)}
               >
                 {t('decision.keepOutput')}
-              </button>
+              </Button>
             </>
           )}
 
           {decision.kind === 'egress' && (
             <>
-              <button
-                type="button"
-                className="decision-btn decision-btn-primary"
+              <Button kind="primary"
                 disabled={approveDisabled}
                 onClick={() => void onResolve('approve')}
               >
                 {allowEgressLabel}
-              </button>
-              <button
-                type="button"
-                className="decision-btn decision-btn-danger"
+              </Button>
+              <Button kind="danger"
                 disabled={busy}
                 onClick={() => void onResolve('deny', text)}
               >
                 {t('decision.deny')}
-              </button>
+              </Button>
             </>
           )}
 
           {(decision.kind === 'question' || decision.kind === 'step_budget') && (
             <>
-              <button
-                type="button"
-                className="decision-btn decision-btn-primary"
+              <Button kind="primary"
                 disabled={approveDisabled}
                 onClick={() => {
                   void onResolve('reply', text.trim())
@@ -362,15 +345,13 @@ export function DecisionCard({
                 }}
               >
                 {t('taskTracker.resume')}
-              </button>
-              <button
-                type="button"
-                className="decision-btn decision-btn-ghost"
+              </Button>
+              <Button
                 disabled={busy}
                 onClick={() => void onResolve('stop')}
               >
                 {decision.kind === 'step_budget' ? t('taskTracker.stop') : t('taskTracker.abandon')}
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -378,22 +359,18 @@ export function DecisionCard({
         <div className="decision-utils">
           {isCommandLike && (
             <>
-              <button
-                type="button"
-                className="decision-link"
+              <Button kind="plain" className="decision-link"
                 disabled={busy}
                 onClick={() => setShowRejectReason(v => !v)}
               >
                 {t('decision.reasonPrefix').replace(/:$/, '')}
-              </button>
+              </Button>
               <span className="decision-util-sep" aria-hidden="true">·</span>
-              <button
-                type="button"
-                className="decision-link"
+              <Button kind="plain" className="decision-link"
                 onClick={onCopy}
               >
                 {t('decision.copy')}
-              </button>
+              </Button>
             </>
           )}
           {hasDetails && (

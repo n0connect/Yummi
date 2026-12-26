@@ -410,13 +410,6 @@ body::before {
 }
 .loading-dot { color: var(--accent); font-size: 8px; }
 
-.chat-stop-btn {
-  margin-left: var(--space-xs);
-  padding: 1px 8px;
-  font-size: 10px;
-  line-height: 1.4;
-}
-
 /* Last-turn status footer — deliberately small/quiet (per its own design
    intent: easy to ignore when everything is fine, but ALWAYS there once a
    turn ends, so silence never has to be interpreted as either success or
@@ -607,16 +600,13 @@ body::before {
   cursor: not-allowed;
 }
 
-.chat-input-row .btn-send,
-.chat-input-row .btn-stop,
-.chat-column .chat-input-area button:not(.btn-attach):not(.btn-web-search):not(.attachment-remove-btn) {
+.chat-input-row .btn {
   height: 48px;
   padding: 0 var(--space-xl);
   border-radius: var(--radius-lg);
   flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  font-size: var(--text-sm);
+  white-space: nowrap;
 }
 
 /* Attached file chips */
@@ -1033,14 +1023,7 @@ body::before {
    edge without needing a wrapper). The only cancel affordance a bare
    command run outside an agent task has — see MessageRenderers' onCancel
    doc comment for why the composer's Stop button never covers this case. */
-.btn-execution-cancel {
-  margin-left: auto; flex-shrink: 0;
-  background: transparent; color: var(--text-tertiary);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 3px 10px; font-size: var(--text-xs); font-family: var(--font-sans);
-  cursor: pointer; transition: all var(--transition-fast);
-}
-.btn-execution-cancel:hover { color: var(--red); border-color: rgba(255, 69, 58, 0.45); background: var(--red-bg); }
+.btn.btn-execution-cancel { margin-left: auto; flex-shrink: 0; }
 @keyframes typingBounce { 0%, 60%, 100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-2px); } }
 
 .execution-output-wrap { background: var(--bg-base); }
@@ -1159,13 +1142,7 @@ body::before {
   color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm);
 }
 .target-launcher-input:focus { outline: none; border-color: var(--accent); }
-.target-launcher-start {
-  padding: var(--space-sm) var(--space-lg);
-  background: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-sm);
-  color: var(--bg-base); font-size: var(--text-sm); font-weight: 700; white-space: nowrap;
-}
-.target-launcher-start:hover:not(:disabled) { background: var(--accent-hover); }
-.target-launcher-start:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn.target-launcher-start { padding: var(--space-sm) var(--space-lg); font-size: var(--text-sm); white-space: nowrap; }
 
 /* History load state — distinguishes "still loading" / "failed, retry" from
    a genuinely empty conversation, so a transient fetch error never looks
@@ -1208,40 +1185,6 @@ button:hover { background: var(--accent-hover); box-shadow: var(--shadow-glow); 
 button:active { transform: scale(0.97); }
 button:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
 
-.small-button {
-  padding: 5px 12px; font-size: var(--text-xs); font-weight: 600;
-  background: transparent; border: 1px solid var(--border); color: var(--text-secondary);
-  border-radius: var(--radius-sm); letter-spacing: 0.02em;
-}
-.small-button:hover { border-color: var(--border-strong); color: var(--text-primary); background: var(--bg-tertiary); box-shadow: none; }
-
-.btn-approve { background: var(--green); color: light-dark(#ffffff, #04210d); padding: var(--space-sm) var(--space-lg); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 600; border: none; cursor: pointer; transition: all var(--transition-fast); }
-.btn-approve:hover { filter: brightness(1.08); box-shadow: none; }
-.btn-reject, .btn-copy {
-  background: transparent; color: var(--text-muted); padding: 0; border-radius: var(--radius-sm);
-  font-size: var(--text-sm); border: 1px solid var(--border); cursor: pointer;
-  width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;
-  transition: all var(--transition-fast);
-}
-.btn-reject:hover { color: var(--red); border-color: var(--red); background: var(--red-bg); box-shadow: none; }
-.btn-copy:hover   { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); box-shadow: none; }
-
-/* Stop button — replaces Send when agent task is running */
-.btn-stop {
-  background: var(--red-bg);
-  color: var(--red);
-  border: 1px solid rgba(255, 69, 58, 0.35);
-  padding: 11px var(--space-xl);
-  border-radius: var(--radius-full);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.btn-stop:hover { background: rgba(255,69,58,0.22); border-color: var(--red); box-shadow: 0 0 0 3px rgba(255,69,58,0.15); }
-.btn-stop:active { transform: scale(0.97); }
 
 /* Inline task card in the message thread */
 .msg-task-card {

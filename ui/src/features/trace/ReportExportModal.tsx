@@ -6,6 +6,7 @@ import './ReportExportModal.css'
 import { fetchText } from '../../shared/api/http'
 import { describeError } from '../../shared/errors/errors'
 import { logger } from '../../shared/logging/logger'
+import { Button } from '../../shared/components/Button'
 
 interface ReportExportModalProps {
   sessionID: string
@@ -106,9 +107,9 @@ export function ReportExportModal({ sessionID, onClose }: ReportExportModalProps
             <YummiLogo height={16} className="report-modal-logo" />
             <span id="report-modal-title" className="report-modal-title">{t('trace.reports.modalTitle')}</span>
           </div>
-          <button type="button" className="small-button" onClick={onClose} aria-label="Close modal">
+          <Button onClick={onClose} aria-label="Close modal">
             X
-          </button>
+          </Button>
         </div>
 
         <div className="report-modal-body">
@@ -138,22 +139,18 @@ export function ReportExportModal({ sessionID, onClose }: ReportExportModalProps
         </div>
 
         <div className="report-modal-foot">
-          <button
-            type="button"
-            className="report-btn-action report-btn-copy"
+          <Button
             onClick={handleCopy}
             disabled={loading || Boolean(error)}
           >
             {copied ? t('trace.reports.copied') : t('trace.reports.copy')}
-          </button>
-          <button
-            type="button"
-            className="report-btn-action report-btn-download"
+          </Button>
+          <Button kind="primary"
             onClick={handleDownload}
             disabled={loading || Boolean(error)}
           >
             {t('trace.reports.download')}
-          </button>
+          </Button>
         </div>
       </div>
     </dialog>

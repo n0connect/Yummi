@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { t } from '../../shared/i18n/strings'
 import { DecisionCard } from '../decisions/DecisionCard'
 import type { DecisionsState } from '../decisions/useDecisions'
+import { Button } from '../../shared/components/Button'
 
 type OperatorDockProps = {
   decisions: DecisionsState
@@ -26,14 +27,12 @@ export function OperatorDock({ decisions }: OperatorDockProps): JSX.Element {
       {error && (
         <div className="operator-actions-error" role="alert">
           <span>{error}</span>
-          <button
-            type="button"
-            className="small-button"
+          <Button
             onClick={clearError}
             aria-label={t('common.close')}
           >
             ×
-          </button>
+          </Button>
         </div>
       )}
       {current && (

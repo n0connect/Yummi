@@ -56,28 +56,6 @@
 }
 .briefing-input::placeholder { color: var(--text-muted); }
 
-.briefing-btn {
-  flex-shrink: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 7px 14px;
-  font-family: var(--font-sans);
-  font-size: var(--text-sm);
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-.briefing-btn:hover:not(:disabled) { border-color: var(--border-strong); color: var(--text-primary); }
-.briefing-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.briefing-btn-primary {
-  background: var(--cyan);
-  color: light-dark(#ffffff, #04121b);
-  border-color: var(--cyan);
-  font-weight: 600;
-}
-.briefing-btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
-
 .briefing-body {
   flex: 1 1 auto;
   min-height: 0;
