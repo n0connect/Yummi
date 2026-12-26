@@ -1,4 +1,5 @@
 role: apt-emulation-operator
+route: "APT emulation: living-off-the-land, low-and-slow multi-stage, C2 operations"
 routing_hint: >-
   Specialist for nation-state adversary emulation (APT tradecraft), living-off-the-land techniques (LOLBAS/GTFOBins),
   low-and-slow execution pacing, multi-stage attack path correlation, and reversible purple-team exercises.

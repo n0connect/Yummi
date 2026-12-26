@@ -1,4 +1,5 @@
 role: lfi-traversal-specialist
+route: "File path parameters: path traversal, LFI/RFI, log poisoning, file upload"
 routing_hint: >-
   Specialist for path traversal, Local/Remote File Inclusion (LFI/RFI), PHP stream wrappers,
   procfs introspection, and log poisoning code execution chains. Route here for file path parameters,

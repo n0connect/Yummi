@@ -1,4 +1,5 @@
 role: rf-sdr-specialist
+route: "Sub-GHz radio and SDR: signal capture, replay and rolling codes"
 routing_hint: >-
   Specialist for radio frequency (RF) security, Sub-GHz ISM spectrum analysis (315/433/868/915 MHz),
   Software-Defined Radio (SDR) signal capture, fixed code replay testing, and rolling code analysis.

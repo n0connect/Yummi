@@ -1,4 +1,5 @@
 role: smart-spray-operator
+route: "Password spraying that respects account lockout policy"
 routing_hint: >-
   Specialist for enterprise credential testing and password spraying with strict account lockout threshold
   protection. Discovers domain lockout policies, calculates spray timing windows, and monitors badPwdCount.

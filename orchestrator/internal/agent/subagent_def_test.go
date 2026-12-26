@@ -1,8 +1,12 @@
 package agent
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
 func TestLoadSubAgentDefs_AllBuiltinSubAgents(t *testing.T) {
@@ -79,6 +83,9 @@ func TestLoadSubAgentDefs_AllBuiltinSubAgents(t *testing.T) {
 		if d.Identity == "" {
 			t.Errorf("subagent %q has empty identity", d.Role)
 		}
+		if d.Route == "" {
+			t.Errorf("subagent %q has no routing text", d.Role)
+		}
 		if _, ok := expectedRoles[d.Role]; ok {
 			expectedRoles[d.Role] = true
 		}
@@ -89,4 +96,26 @@ func TestLoadSubAgentDefs_AllBuiltinSubAgents(t *testing.T) {
 			t.Errorf("expected subagent role %q was not loaded", role)
 		}
 	}
+}
+
+func TestLoadSubAgentDefsRefusesALongRoute(t *testing.T) {
+	for chars, want := range map[int]*apperr.Code{MaxRouteChars: nil, MaxRouteChars + 1: apperr.RoleRouteTooLong} {
+		_, err := LoadSubAgentDefs(roleDir(t, "role: web\nidentity: i\nroute: "+strings.Repeat("é", chars)+"\n"))
+		switch {
+		case want == nil && err != nil:
+			t.Errorf("%d characters: %v", chars, err)
+		case want != nil && apperr.CodeOf(err) != want:
+			t.Errorf("%d characters: error = %v, want %v", chars, err, want)
+		}
+	}
+}
+
+// roleDir is a directory that holds one role definition.
+func roleDir(t *testing.T, definition string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "role.yaml"), []byte(definition), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }

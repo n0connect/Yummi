@@ -1,4 +1,5 @@
 role: container-operator
+route: "Inside a container: breakout, Docker socket, privileged escape"
 routing_hint: >-
   Specialist for container breakouts, Kubernetes pod auditing, Docker socket exposure (/var/run/docker.sock),
   privileged container escapes, and cluster service account abuse. Route here when inside a Docker container or Kubernetes pod.

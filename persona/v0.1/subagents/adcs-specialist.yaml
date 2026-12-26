@@ -1,4 +1,5 @@
 role: adcs-specialist
+route: "AD Certificate Services: vulnerable templates (ESC), Certipy, NTLM relay to CA"
 routing_hint: >-
   Specialist for Active Directory Certificate Services (ADCS) and PKI assessment. Route here for vulnerable
   certificate templates (ESC1-ESC13), Certipy enumeration, Web Enrollment NTLM relaying (ESC8), and PKINIT authentication.

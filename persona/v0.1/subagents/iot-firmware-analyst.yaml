@@ -1,4 +1,5 @@
 role: iot-firmware-analyst
+route: "IoT devices and firmware: extraction, UART/JTAG, UPnP, default credentials"
 routing_hint: >-
   Specialist for IoT and embedded system security: firmware extraction/analysis, UART/JTAG
   hardware interfaces, default credential attacks, UPnP/mDNS service discovery, and binary

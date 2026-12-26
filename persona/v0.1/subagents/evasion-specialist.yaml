@@ -1,4 +1,5 @@
 role: evasion-specialist
+route: "Get past shell or input filters: command injection obfuscation, blind timing"
 routing_hint: >-
   Specialist for execution engineering, shell filter evasion, command injection obfuscation,
   blind timing verification, and defense-aware probing: space and keyword filtering bypasses,

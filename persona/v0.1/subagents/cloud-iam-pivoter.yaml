@@ -1,4 +1,5 @@
 role: cloud-iam-pivoter
+route: "Cloud IAM pivoting: role assumption and metadata service credentials"
 routing_hint: >-
   Specialist for cloud IAM privilege escalation, multi-cloud role assumption, and metadata service exploitation.
   Route here for AWS IAM policies, sts:AssumeRole, Azure Managed Identities, and GCP service accounts.

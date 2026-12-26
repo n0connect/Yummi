@@ -1,4 +1,5 @@
 role: mitm-operator
+route: "Local network interception: LLMNR/NBT-NS poisoning, SMB relay, ARP spoofing"
 routing_hint: >-
   Specialist for internal network traffic analysis, LLMNR/NBT-NS poisoning, SMB relaying,
   ARP spoofing, and rogue service captures. Route here for internal broadcast traffic, Responder, SMB signing, or MITM tasks.

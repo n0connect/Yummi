@@ -1,4 +1,5 @@
 role: detection-engineer
+route: "Turn verified findings into Sigma/SIEM rules and MITRE ATT&CK mapping"
 routing_hint: >-
   Specialist for purple-team telemetry validation and defensive detection rule generation.
   Route here to map verified findings to MITRE ATT&CK and synthesize actionable Sigma rules, Splunk SPL, and Sentinel KQL queries.

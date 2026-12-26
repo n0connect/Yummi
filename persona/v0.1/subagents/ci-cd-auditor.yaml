@@ -1,4 +1,5 @@
 role: ci-cd-auditor
+route: "CI/CD pipelines and build runners: GitHub Actions, GitLab CI, runner escape"
 routing_hint: >-
   Specialist for CI/CD pipelines, DevOps workflows, build system environments, runner isolation,
   container escapes, and software supply chain integrity: GitHub Actions, GitLab CI, runner privilege escalation,

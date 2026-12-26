@@ -1,4 +1,5 @@
 role: saas-identity-specialist
+route: "SaaS identity providers: Auth0, Okta, Cognito tenant and token abuse"
 routing_hint: >-
   Specialist for SaaS identity provider security: Auth0/Okta/Cognito misconfiguration,
   OAuth 2.0/OIDC token confusion, SAML assertion issues, multi-tenancy isolation, and

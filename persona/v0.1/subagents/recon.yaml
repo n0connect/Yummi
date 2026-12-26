@@ -1,4 +1,5 @@
 role: recon
+route: "First contact with a host or network: ports, services, versions"
 routing_hint: >-
   Enumerate hosts, ports, and running services on a target network before anything
   else touches it — the primary first handoff on any newly scoped target or network range.

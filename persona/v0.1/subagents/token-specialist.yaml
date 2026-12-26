@@ -1,4 +1,5 @@
 role: token-specialist
+route: "JWT, OAuth and OIDC token attacks: alg confusion, redirect_uri, replay"
 routing_hint: >-
   Specialist for cryptographic identity protocols, JWT, OAuth 2.0, OIDC, and token security:
   algorithm confusion, jku/jwk injection, alg=none bypass, redirect_uri hijacking, state CSRF, and token replay.

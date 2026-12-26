@@ -124,7 +124,7 @@ func loadSkills(cfg *config.Config) *skill.Registry {
 	return skills
 }
 
-// loadRoles reads the specialist definitions (persona, skills, routing hint).
+// loadRoles reads the specialist definitions (persona, skills, routing text).
 func loadRoles(cfg *config.Config) ([]agent.SubAgentDef, map[string]string) {
 	roles, err := agent.LoadSubAgentDefs(filepath.Join(cfg.PersonaDir, "subagents"))
 	if err != nil {
@@ -132,7 +132,7 @@ func loadRoles(cfg *config.Config) ([]agent.SubAgentDef, map[string]string) {
 	}
 	hints := make(map[string]string, len(roles))
 	for _, role := range roles {
-		hints[role.Role] = role.RoutingHint
+		hints[role.Role] = role.Route
 	}
 	return roles, hints
 }

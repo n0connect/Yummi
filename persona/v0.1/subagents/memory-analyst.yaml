@@ -1,4 +1,5 @@
 role: memory-analyst
+route: "Process memory and core dumps on Linux: artifacts and credentials in memory"
 routing_hint: >-
   Specialist for runtime process memory examination, heap/stack artifact recovery, core dump triage,
   RWX memory segment auditing, and in-memory credential discovery on Linux and containerized workloads.

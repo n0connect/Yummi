@@ -1,4 +1,5 @@
 role: osint
+route: "Passive footprint of a domain: subdomains, DNS, WHOIS, certificates, research"
 routing_hint: >-
   Map a target domain's subdomains, DNS infrastructure, WHOIS data, certificate transparency logs,
   and exposed digital footprint from public/passive sources before direct host contact occurs.

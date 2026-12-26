@@ -1,4 +1,5 @@
 role: source-analysis
+route: "Review source code and manifests: taint flows, dangerous sinks, secrets"
 routing_hint: >-
   Audit source code repositories, application manifests, and frameworks for security vulnerabilities,
   taint-flow paths from input sources to dangerous sinks, and hardcoded secrets.

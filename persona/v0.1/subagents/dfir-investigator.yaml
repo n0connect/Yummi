@@ -1,4 +1,5 @@
 role: dfir-investigator
+route: "Forensics and incident response: triage, persistence, log timelines"
 routing_hint: >-
   Specialist for digital forensics and incident response (DFIR): volatile triage collection, systemd/cron
   persistence auditing, authentication and syslog timeline reconstruction, and filesystem MACB analysis.

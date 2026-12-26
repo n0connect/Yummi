@@ -1,4 +1,5 @@
 role: modern-api-specialist
+route: "gRPC, WebSocket, Protobuf and federated GraphQL endpoints"
 routing_hint: >-
   Specialist for modern transport APIs: gRPC/Protobuf reflection, WebSockets / CSWSH, GraphQL,
   and real-time streaming services. Route here for gRPC endpoints, WebSocket connections, Protobuf schemas, or real-time streaming tasks.

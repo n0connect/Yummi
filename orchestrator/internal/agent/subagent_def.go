@@ -5,11 +5,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
+
+// MaxRouteChars bounds SubAgentDef.Route.
+const MaxRouteChars = 80
 
 // SubAgentDef is a declarative specialist definition loaded from
 // persona/<v>/subagents/*.yaml. Each becomes a runner of its own: the same
@@ -21,14 +25,11 @@ type SubAgentDef struct {
 	Principles string   `yaml:"principles"`
 	Planning   string   `yaml:"planning"`
 	Skills     []string `yaml:"skills"`
-	// RoutingHint is a short, one-sentence description of when the top-level
-	// agent should hand a subtask to this role. Shown to the model alongside
-	// the role name in the DELEGATION prompt block (unlike Identity/Principles/
-	// Planning, which shape the sub-agent's own behavior once it's running) —
-	// so this is written from the delegator's point of view, not the
-	// specialist's. Optional: a role without one still appears in the
-	// delegation list, just as a bare name.
-	RoutingHint string `yaml:"routing_hint"`
+	// Route says when to hand a subtask to this role, from the delegator's point
+	// of view. It is the only text about the role in the handoff tool, which every
+	// model call carries, so it is bounded by MaxRouteChars. Optional: a role
+	// without one is listed by its bare name.
+	Route string `yaml:"route"`
 }
 
 // Persona returns the model-facing persona for this sub-agent role.
@@ -39,7 +40,8 @@ func (d SubAgentDef) Persona() AgentPersona {
 // LoadSubAgentDefs reads every *.yaml in dir as one sub-agent definition. A file
 // that fails to parse or lacks role/identity is skipped with a warning
 // (degraded, never fatal) — matching the persona/skill loading convention. A
-// missing directory yields an empty set (delegation simply disabled).
+// definition that breaks a rule of its own fields fails the load. A missing
+// directory yields an empty set (delegation simply disabled).
 func LoadSubAgentDefs(dir string) ([]SubAgentDef, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -68,7 +70,18 @@ func LoadSubAgentDefs(dir string) ([]SubAgentDef, error) {
 			slog.Warn("subagents: missing role or identity, skipping", "file", path)
 			continue
 		}
+		if err := d.validate(); err != nil {
+			return nil, err
+		}
 		defs = append(defs, d)
 	}
 	return defs, nil
+}
+
+// validate checks the rules that a shipped definition must not break.
+func (d SubAgentDef) validate() error {
+	if n := utf8.RuneCountInString(d.Route); n > MaxRouteChars {
+		return apperr.New(apperr.RoleRouteTooLong, "subagents: role %s: route has %d characters, at most %d are allowed", d.Role, n, MaxRouteChars)
+	}
+	return nil
 }

@@ -1,4 +1,5 @@
 role: cache-specialist
+route: "Web cache deception and poisoning, CDN cache keys, reverse proxy quirks"
 routing_hint: >-
   Specialist for Web Cache Deception (WCD), CDN cache key discrepancies, HTTP cache poisoning,
   delimiter tricks, and host header routing. Route here for caching, CDN headers, or reverse-proxy normalization tasks.

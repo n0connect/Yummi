@@ -1,4 +1,5 @@
 role: ai-redteam-operator
+route: "LLM and AI apps: prompt injection, agent tool abuse, RAG and vector poisoning"
 routing_hint: >-
   Specialist for AI application security, LLM pipelines, RAG architecture vulnerabilities,
   indirect prompt injection, tool-calling agency abuse, and vector database poisoning.

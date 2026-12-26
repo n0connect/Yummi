@@ -1,4 +1,5 @@
 role: reverser
+route: "Reverse engineer binaries, ELF/PE files and opaque software artifacts"
 routing_hint: >-
   Statically or dynamically analyze compiled binaries, ELF/PE executables, firmware blobs,
   or opaque software artifacts to uncover hidden functionality, cryptography, and vulnerabilities.

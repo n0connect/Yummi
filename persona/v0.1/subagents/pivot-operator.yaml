@@ -1,4 +1,5 @@
 role: pivot-operator
+route: "Tunnel from a compromised host into internal subnets (Chisel, SSH, SOCKS)"
 routing_hint: >-
   Specialist for network pivoting, multi-tier tunneling, SOCKS proxying (Chisel/SSH), and routing traffic
   into dual-homed internal subnets or segregated DMZs. Route here once an initial compromised host is identified

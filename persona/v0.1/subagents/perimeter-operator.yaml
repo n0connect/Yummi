@@ -1,4 +1,5 @@
 role: perimeter-operator
+route: "Internet edge: SSL VPN and gateway appliances, subdomain takeover, Host header"
 routing_hint: >-
   Specialist for external network boundary, SSL VPNs, edge appliances (Citrix, Fortinet, Ivanti),
   subdomains, and Host header routing. Route here for perimeter gateways, VPN appliances, external DNS, or edge devices.

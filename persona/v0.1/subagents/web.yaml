@@ -1,4 +1,5 @@
 role: web
+route: "General HTTP(S) application testing: fingerprint, fuzz, XSS, CORS, WordPress"
 routing_hint: >-
   Full-spectrum web application and bug-bounty specialist for HTTP(S) targets:
   technology stack fingerprinting, WAF triage, content and parameter discovery,

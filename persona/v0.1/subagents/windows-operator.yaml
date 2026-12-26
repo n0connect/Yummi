@@ -1,4 +1,5 @@
 role: windows-operator
+route: "Windows local privilege escalation: services, tokens, SAM, DPAPI"
 routing_hint: >-
   Specialist for local Windows host assessment and privilege escalation: unquoted service paths,
   AlwaysInstallElevated, token impersonation (SeImpersonate), SAM/SYSTEM registry dumping, and DPAPI recovery.

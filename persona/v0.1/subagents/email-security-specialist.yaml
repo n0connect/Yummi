@@ -1,4 +1,5 @@
 role: email-security-specialist
+route: "Email spoofing posture: SPF, DKIM, DMARC, SMTP open relay"
 routing_hint: >-
   Specialist for email authentication posture, SPF record flaws, DKIM signature evaluation, DMARC policy
   alignment, SMTP open relay testing, and domain email spoofing risk assessments.

@@ -1,4 +1,5 @@
 role: sso-saml-specialist
+route: "SAML and enterprise SSO: signature wrapping, ACS endpoints, LDAP injection"
 routing_hint: >-
   Specialist for enterprise SSO authentication, SAML 2.0 XML signature wrapping (XSW),
   LDAP directory service injection, and federated identity protocols. Route here for SAML ACS endpoints,

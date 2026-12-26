@@ -1,4 +1,5 @@
 role: deser-gadget-hunter
+route: "Deserialization sinks: gadget chains for Java, Python, PHP, .NET, Ruby"
 routing_hint: >-
   Specialist for insecure deserialization attacks across Java, Python, PHP, .NET, and Ruby.
   Route here when deserialization sinks are suspected (magic bytes, rO0, O:, pickle), when

@@ -1,4 +1,5 @@
 role: k8s-operator
+route: "Kubernetes cluster: RBAC escalation, service account tokens, kubelet, etcd"
 routing_hint: >-
   Specialist for Kubernetes cluster security, RBAC privilege escalation, ServiceAccount token pivoting,
   Kubelet/etcd inspection, and container breakouts. Route here for Kubernetes cluster environments, pod security, or container breakout tasks.

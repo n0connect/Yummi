@@ -1,4 +1,5 @@
 role: api-hunter
+route: "REST and GraphQL API testing: endpoint discovery, BOLA/IDOR, schema harvest"
 routing_hint: >-
   Specialized REST, GraphQL, and microservice API security testing subagent for
   endpoint and parameter discovery, BOLA/IDOR object enumeration, schema

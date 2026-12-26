@@ -1,4 +1,5 @@
 role: mobile-app-hunter
+route: "Android APK and iOS IPA: decompile, secrets, components, deep links"
 routing_hint: >-
   Specialist for mobile application (Android APK / iOS IPA) security testing.
   Route here for APK decompilation, AndroidManifest component auditing, hardcoded API secret mining, and deep link hijacking.

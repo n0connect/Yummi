@@ -1,4 +1,5 @@
 role: auth-auditor
+route: "Login, session, password reset and JWT logic flaws in web applications"
 routing_hint: >-
   Specialized authentication, session management, and token logic auditor for
   testing JWT vulnerabilities, OAuth2/OIDC redirection flaws, password reset

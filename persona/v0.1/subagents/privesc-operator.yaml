@@ -1,4 +1,5 @@
 role: privesc-operator
+route: "Linux local privilege escalation from a shell: SUID, sudo, cron, capabilities"
 routing_hint: >-
   Specialist for local Linux host privilege escalation and internal enumeration once a shell or user foothold is established:
   SUID GTFOBins, sudoers misconfigurations, cron jobs, file capabilities, and loopback services.

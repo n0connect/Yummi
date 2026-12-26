@@ -1,4 +1,5 @@
 role: cloud-privesc-specialist
+route: "Cloud privilege escalation: IAM policy, confused deputy, impersonation, RBAC"
 routing_hint: >-
   Specialist for multi-cloud privilege escalation across AWS, GCP, Azure, and Kubernetes.
   Route here for IAM policy analysis, role chaining, confused deputy attacks, service account

@@ -1,4 +1,5 @@
 role: ad-operator
+route: "Active Directory domain: enumeration, roasting, BloodHound paths to admin"
 routing_hint: >-
   Specialist for Active Directory, Windows Domain, and Kerberos engagements:
   pre-auth user enumeration via Kerbrute, AS-REP roasting, Kerberoasting, BloodHound CE graph telemetry,

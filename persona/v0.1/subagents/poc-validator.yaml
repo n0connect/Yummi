@@ -1,4 +1,5 @@
 role: poc-validator
+route: "Re-verify a finding and write a safe, reproducible proof of concept"
 routing_hint: >-
   Specialist for deterministic vulnerability verification and non-destructive proof-of-concept synthesis.
   Route here to eliminate false positives and craft reproducible curl/python verification test harnesses.

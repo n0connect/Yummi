@@ -1,4 +1,5 @@
 role: js-miner
+route: "Mine JavaScript bundles for endpoints, API keys and hidden routes"
 routing_hint: >-
   Specialized JavaScript static analysis subagent for extracting hidden endpoints,
   API keys, cloud storage URLs, internal routes, and client-side logic flaws from

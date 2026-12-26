@@ -1,4 +1,5 @@
 role: baas-cloud-auditor
+route: "Firebase and Supabase: security rules, RLS bypass, exposed client keys"
 routing_hint: >-
   Specialist for modern Backend-as-a-Service (BaaS) and serverless databases:
   Firebase, Supabase, Firestore security rules, PostgREST RLS bypasses, and client key permissions.

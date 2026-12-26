@@ -1,4 +1,5 @@
 role: cloud-recon
+route: "Outside-in cloud discovery: public buckets, serverless URLs, dangling DNS"
 routing_hint: >-
   Specialized cloud perimeter and multi-cloud attack surface auditor for discovering
   public S3/GCS/Azure storage buckets, serverless endpoints, dangling DNS records

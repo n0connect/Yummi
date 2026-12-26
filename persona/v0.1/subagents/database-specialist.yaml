@@ -1,4 +1,5 @@
 role: database-specialist
+route: "Database servers: DBMS exploitation, linked servers, database privilege gain"
 routing_hint: >-
   Specialist for database systems, advanced DBMS exploitation, out-of-band data exfiltration,
   linked servers, and database privilege escalation. Route here for SQL Server, PostgreSQL, MySQL, Redis, or database engine tasks.
