@@ -29,6 +29,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // Scope selects which pattern set applies, trading breadth against false
@@ -235,6 +236,91 @@ func FirstThreatMessage(content string, scope Scope) string {
 		return fmt.Sprintf("blocked: content contains invisible unicode character %s (possible injection)", cp)
 	}
 	return fmt.Sprintf("blocked: content matches threat pattern %q — it is injected into the LLM prompt and must not carry injection or exfiltration payloads", id)
+}
+
+// Match locates the first threat pattern hit inside content using byte offsets.
+type Match struct {
+	Rule  string
+	Start int
+	End   int
+}
+
+// FirstMatch returns the rule ID and byte span of the first threat matched in
+// content at scope (invisible unicode first, then patterns in registry order).
+func FirstMatch(content string, scope Scope) (Match, bool) {
+	if content == "" {
+		return Match{}, false
+	}
+	pats, ok := compiled[scope]
+	if !ok {
+		panic("threatscan: unknown scope " + string(scope))
+	}
+	for i := 0; i < len(content); {
+		r, size := utf8.DecodeRuneInString(content[i:])
+		if _, bad := invisibleChars[r]; bad {
+			return Match{
+				Rule:  fmt.Sprintf("invisible_unicode_U+%04X", r),
+				Start: i,
+				End:   i + size,
+			}, true
+		}
+		i += size
+	}
+	for _, p := range pats {
+		if loc := p.re.FindStringIndex(content); loc != nil {
+			return Match{Rule: p.id, Start: loc[0], End: loc[1]}, true
+		}
+	}
+	return Match{}, false
+}
+
+// PreviewAroundMatch extracts a bounded preview (up to maxRunes runes of body
+// content) centered on the first threat match in raw, after stripping ANSI
+// escapes so split payloads are located intact. Returns the excerpt, the
+// matched rule ID (if any), and whether the text was truncated.
+func PreviewAroundMatch(raw string, scope Scope, maxRunes int) (preview, rule string, truncated bool) {
+	clean := StripANSI(raw)
+	if clean == "" || maxRunes <= 0 {
+		return "", "", false
+	}
+	m, matched := FirstMatch(clean, scope)
+	runes := []rune(clean)
+	if len(runes) <= maxRunes {
+		return clean, m.Rule, false
+	}
+
+	winStart, winEnd := 0, maxRunes
+	if matched {
+		rStart := utf8.RuneCountInString(clean[:m.Start])
+		rEnd := rStart + utf8.RuneCountInString(clean[m.Start:m.End])
+		matchLen := rEnd - rStart
+		if matchLen >= maxRunes {
+			winStart = rStart
+			winEnd = rStart + maxRunes
+		} else {
+			pad := (maxRunes - matchLen) / 2
+			winStart = rStart - pad
+			winEnd = winStart + maxRunes
+			if winStart < 0 {
+				winStart = 0
+				winEnd = maxRunes
+			}
+			if winEnd > len(runes) {
+				winEnd = len(runes)
+				winStart = len(runes) - maxRunes
+			}
+		}
+	}
+
+	var b strings.Builder
+	if winStart > 0 {
+		b.WriteString("…\n")
+	}
+	b.WriteString(string(runes[winStart:winEnd]))
+	if winEnd < len(runes) {
+		b.WriteString("\n…")
+	}
+	return b.String(), m.Rule, true
 }
 
 // Banner returns a one-line warning to PREPEND to not-user-authored content

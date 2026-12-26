@@ -396,6 +396,21 @@
   background: var(--red-bg);
   border-color: rgba(255, 69, 58, 0.38);
 }
+.tt-gate-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-md);
+  margin: 0 0 var(--space-sm);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.tt-gate-rule code {
+  font-family: var(--font-mono);
+  color: var(--red);
+}
+.tt-gate-truncated {
+  color: var(--text-muted);
+}
 .tt-gate-preview {
   margin: 0 0 var(--space-md);
   padding: var(--space-sm) var(--space-md);

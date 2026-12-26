@@ -164,12 +164,14 @@ function SubTaskTree({ tasks }: { tasks: AgentTask[] }): JSX.Element | null {
 // which previously duplicated this JSX identically apart from the nested
 // badge and which callback the approve/deny buttons call.
 function ApprovalGate({
-  kind, risk, command, outputPreview, onApprove, onApproveAndAutoApprove, nested
+  kind, risk, command, outputPreview, threatRule, previewTruncated, onApprove, onApproveAndAutoApprove, nested
 }: {
   kind?: string
   risk?: string
   command?: string
   outputPreview?: string
+  threatRule?: string
+  previewTruncated?: boolean
   onApprove: (approved: boolean) => void | Promise<void>
   // Present only for the task's own (non-nested) command gate — a sub-task
   // shares its parent's AutoApproveNonCritical flag server-side, and a threat
@@ -196,6 +198,18 @@ function ApprovalGate({
         </span>
       </div>
       {displayCommand && <code className="tt-gate-cmd">$ {displayCommand}</code>}
+      {isThreat && (threatRule || previewTruncated) && (
+        <div className="tt-gate-meta">
+          {threatRule && (
+            <span className="tt-gate-rule">
+              {t('taskTracker.threatRuleLabel')} <code>{threatRule}</code>
+            </span>
+          )}
+          {previewTruncated && (
+            <span className="tt-gate-truncated">{t('taskTracker.threatPreviewTruncated')}</span>
+          )}
+        </div>
+      )}
       {isThreat && outputPreview && (
         <pre className="tt-gate-preview" aria-label={t('taskTracker.threatPreviewLabel')}>
           {outputPreview}
@@ -358,6 +372,8 @@ export function TaskTracker({
           risk={task.pending_risk}
           command={task.pending_command}
           outputPreview={task.pending_output_preview}
+          threatRule={task.pending_threat_rule}
+          previewTruncated={task.pending_preview_truncated}
           onApprove={(approved) => onApprove(task.pending_proposal_id!, approved)}
           onApproveAndAutoApprove={
             onToggleAutoApprove && task.pending_approval_kind !== 'threat'
@@ -384,6 +400,8 @@ export function TaskTracker({
             risk={sub.pending_risk}
             command={sub.pending_command}
             outputPreview={sub.pending_output_preview}
+            threatRule={sub.pending_threat_rule}
+            previewTruncated={sub.pending_preview_truncated}
             onApprove={(approved) => onApproveSub?.(sub.id, sub.pending_proposal_id!, approved)}
           />
         ))}
