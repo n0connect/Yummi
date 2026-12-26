@@ -239,6 +239,8 @@ func TestHardFormsKeepTheTechnique(t *testing.T) {
 func TestUnreliableFormsAreDropped(t *testing.T) {
 	for _, command := range []string{
 		`bash -c "mysql -p'Example-Pass1"`,
+		`bash -c "xfreerdp /p:'Example-Pass1"`,
+		`bash -c "curl http://bob:'Example-Pass1'@10.0.0.5/ # don't"`,
 		`curl --data-urlencode "q=' OR 1=1 --password Example-Pass1" http://10.0.0.5/`,
 		`curl -d '{"credentials":["jsmith","Example-Pass1"]}' http://10.0.0.5/`,
 		`curl -d '{"password":"Example-Pass1' http://10.0.0.5/`,

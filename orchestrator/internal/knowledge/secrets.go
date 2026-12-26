@@ -21,7 +21,7 @@ const secretPlaceholder = "<SECRET>"
 const credentialNames = threatscan.SecretNames + `|pass|pwd|pw|key|auth|hash|cred|session|sig|user|login`
 
 var (
-	quoteBlanker   = strings.NewReplacer(`'`, " ", `"`, " ")
+	quoteMark      = regexp.MustCompile(`['"]`)
 	assignmentWord = regexp.MustCompile(`^[A-Za-z_]\w*=`)
 	// secretAssignment is NAME=value, --name=value, a query or a form field
 	// whose name says that the value is a credential.
@@ -161,14 +161,17 @@ func scrubWord(tool string, w commandWord, raw string) (string, bool) {
 
 // scrubNested scrubs the command that a word may hold. A quote in such text may
 // be mere data, as in an injection payload. Text that cannot be split is
-// therefore kept when no credential shows with its quotes taken as spaces.
+// therefore kept when no credential shows, neither with its quotes taken as
+// spaces nor without them: /p:'x' shows its value only without.
 func scrubNested(text string) (string, bool) {
 	if _, ok := commandWords(text); ok {
 		return scrubSecrets(text)
 	}
-	blanked := quoteBlanker.Replace(text)
-	if clean, ok := scrubSecrets(blanked); !ok || clean != blanked {
-		return "", false
+	for _, instead := range []string{" ", ""} {
+		reading := quoteMark.ReplaceAllString(text, instead)
+		if clean, ok := scrubSecrets(reading); !ok || clean != reading {
+			return "", false
+		}
 	}
 	return text, true
 }
