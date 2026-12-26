@@ -10,10 +10,12 @@ import { useDecisions } from '../decisions/useDecisions'
 import { Button } from '../../shared/components/Button'
 import { useAttachments } from './attachments'
 import { ChatComposer } from './ChatComposer'
+import { ApprovalModeSelect } from './ApprovalModeSelect'
 import { ContextBar } from './ContextBar'
 import { HistoryBanners } from './HistoryBanners'
 import type { SessionHistory } from './hydrateThread'
 import { freshWelcome, loadDefaultMessages, saveDefaultMessages, TERMINAL, WELCOME } from './messageStorage'
+import { launchGoal, type LaunchModeID } from './MessageRenderers'
 import { MessageThread } from './MessageThread'
 import type { Message } from './messageTypes'
 import { MiniSandboxPreview } from './MiniSandboxPreview'
@@ -71,12 +73,15 @@ export function AssistantPanel({
     sessionID, thread, onDecisionNeeded: decisions.refresh, analyze: conversation.analyze
   })
   const drop = useFileDrop(files => void attachments.add(files))
+  // Picked on the welcome screen: the next message is then a target.
+  const [launchMode, setLaunchMode] = useState<LaunchModeID | null>(null)
+  const resetLaunchMode = useCallback(() => setLaunchMode(null), [])
 
   // ── Session switch ─────────────────────────────────────────────────────────
   // Every hook that holds something of a session is listed here, once.
 
   const resetThread = thread.reset
-  const resetters = [tasks.reset, turn.reset, conversation.reset, attachments.clear, decisions.clearError]
+  const resetters = [tasks.reset, turn.reset, conversation.reset, attachments.clear, decisions.clearError, resetLaunchMode]
   const resetSession = useCallback((initial?: Message[]) => {
     resetThread(initial)
     for (const reset of resetters) reset()
@@ -151,7 +156,13 @@ export function AssistantPanel({
     if (isCurrent(sid)) focusInput()
   }
 
+  const pickLaunchMode = (mode: LaunchModeID | null) => {
+    setLaunchMode(mode)
+    focusInput()
+  }
+
   const usePrompt = (prompt: string) => {
+    setLaunchMode(null)
     setInput(prompt)
     requestAnimationFrame(focusInput)
   }
@@ -169,8 +180,16 @@ export function AssistantPanel({
   const isFresh = !history.loading && !history.failed && !activeTask &&
     decisions.count === 0 && isWelcomeOnly(thread.messages)
 
+  const armedMode = isFresh ? launchMode : null
+
+  const submit = (message: string) => {
+    setLaunchMode(null)
+    void send(armedMode ? launchGoal(armedMode, message) : message)
+  }
+
   const placeholder: StringKey =
-    decisions.current?.kind === 'step_budget' ? 'assistant.inputPlaceholderStepBudget'
+    armedMode ? 'assistant.targetLauncher.placeholder'
+    : decisions.current?.kind === 'step_budget' ? 'assistant.inputPlaceholderStepBudget'
       : taskPaused ? 'assistant.inputPlaceholderTaskPaused'
         : taskRunning ? 'assistant.inputPlaceholderTaskRunning'
           : isLoading ? 'assistant.inputPlaceholderProcessing'
@@ -201,7 +220,8 @@ export function AssistantPanel({
           streamingText={turn.streamingText}
           isFresh={isFresh}
           onUsePrompt={usePrompt}
-          onLaunchTarget={goal => void send(goal)}
+          launchMode={launchMode}
+          onLaunchMode={pickLaunchMode}
           onCancelExecution={id => void executions.cancel(id)}
         />
         <OperatorDock decisions={decisions} />
@@ -215,17 +235,20 @@ export function AssistantPanel({
           taskPaused={taskPaused}
           actionNeeded={actionCount > 0}
           attachments={attachments}
-          onSend={message => void send(message)}
+          onSend={submit}
           onStopTask={() => { tasks.stopActive().catch(logger.tolerate('stop task')) }}
           onStopReply={turn.stop}
+          tools={
+            <>
+              <ApprovalModeSelect mode={approval.mode} onChange={mode => void approval.change(mode)} />
+              <WebSearchToggle webSearch={webSearch} disabled={isLoading} />
+            </>
+          }
         />
         <ContextBar
           charCount={charCount}
           countedTokens={turn.contextTokens}
           contextWindow={contextWindow}
-          approvalMode={approval.mode}
-          onApprovalModeChange={mode => void approval.change(mode)}
-          webSearch={<WebSearchToggle webSearch={webSearch} disabled={isLoading} />}
         >
           {turn.status && !isLoading && <TurnStatusLine status={turn.status} />}
           {actionCount > 0 && (

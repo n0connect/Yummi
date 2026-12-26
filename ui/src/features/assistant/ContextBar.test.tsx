@@ -1,19 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { t } from '../../shared/i18n/strings'
-import { ContextBar, type ApprovalMode } from './ContextBar'
+import { ApprovalModeSelect, type ApprovalMode } from './ApprovalModeSelect'
+import { ContextBar } from './ContextBar'
 
 describe('ContextBar', () => {
   it('renders a labeled native select for approval mode and emits changes', () => {
     const changes: ApprovalMode[] = []
-    render(
-      <ContextBar
-        charCount={4000}
-        contextWindow={32768}
-        approvalMode="ask_permission"
-        onApprovalModeChange={(m) => changes.push(m)}
-      />
-    )
+    render(<ApprovalModeSelect mode="ask_permission" onChange={(m) => changes.push(m)} />)
 
     const select = screen.getByRole('combobox') as HTMLSelectElement
     expect(select.tagName).toBe('SELECT')
@@ -29,8 +23,6 @@ describe('ContextBar', () => {
       <ContextBar
         charCount={4000}
         contextWindow={null}
-        approvalMode="auto"
-        onApprovalModeChange={() => {}}
       />
     )
 
@@ -45,8 +37,6 @@ describe('ContextBar', () => {
       <ContextBar
         charCount={0}
         contextWindow={32768}
-        approvalMode="auto"
-        onApprovalModeChange={() => {}}
       />
     )
 
@@ -57,8 +47,6 @@ describe('ContextBar', () => {
       <ContextBar
         charCount={4000}
         contextWindow={1_000_000}
-        approvalMode="auto"
-        onApprovalModeChange={() => {}}
       />
     )
     expect(container.textContent).toContain('~1.0k / 1M')
@@ -67,8 +55,6 @@ describe('ContextBar', () => {
       <ContextBar
         charCount={500_000}
         contextWindow={8192}
-        approvalMode="auto"
-        onApprovalModeChange={() => {}}
       />
     )
 
@@ -77,8 +63,7 @@ describe('ContextBar', () => {
 
   it('shows the count of the model without the estimate mark', () => {
     const { container } = render(
-      <ContextBar charCount={4} countedTokens={6200} contextWindow={32768}
-        approvalMode="ask_permission" onApprovalModeChange={() => {}} />
+      <ContextBar charCount={4} countedTokens={6200} contextWindow={32768} />
     )
 
     expect(container.textContent).toContain('6.2k / 32k')
@@ -86,13 +71,11 @@ describe('ContextBar', () => {
   })
 
   it('says in auto mode what still asks, and only there', () => {
-    const bar = (mode: ApprovalMode) => (
-      <ContextBar charCount={0} contextWindow={null} approvalMode={mode} onApprovalModeChange={() => {}} />
-    )
-    const { rerender } = render(bar('ask_permission'))
+    const select = (mode: ApprovalMode) => <ApprovalModeSelect mode={mode} onChange={() => {}} />
+    const { rerender } = render(select('ask_permission'))
     expect(screen.queryByText(t('contextBar.autoHint'))).toBeNull()
 
-    rerender(bar('auto'))
+    rerender(select('auto'))
     expect(screen.getByText(t('contextBar.autoHint'))).toBeTruthy()
   })
 })

@@ -35,8 +35,6 @@
   gap: 6px;
   font-family: var(--font-mono, monospace);
   font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   padding: 3px 9px;
   border-radius: var(--radius-full);
   border: 1px solid var(--border-subtle);
@@ -72,8 +70,6 @@
   align-items: center;
   gap: 6px;
   font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--text-muted);
 }
 
@@ -125,8 +121,6 @@
   font-family: var(--font-mono, monospace);
   font-size: 9px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   padding: 2px 7px;
   border-radius: var(--radius-full);
   background: var(--bg-elevated);
@@ -163,8 +157,6 @@
 .findings-meta-item {
   font-size: 10px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
 }
 
 .findings-desc {

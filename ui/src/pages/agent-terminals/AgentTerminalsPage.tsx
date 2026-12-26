@@ -168,16 +168,14 @@ export function AgentTerminalsPage() {
   return (
     <section className="agent-terminals">
       <header className="agent-terminals-header">
-        <div>
-          <span className="agent-terminals-eyebrow">{t('agentTerm.eyebrow')}</span>
-          <h1 className="agent-terminals-title">{t('agentTerm.title')}</h1>
-        </div>
+        <h1 className="agent-terminals-title">{t('agentTerm.title')}</h1>
         <span className="agent-terminals-readonly">{t('agentTerm.readOnlyNote')}</span>
       </header>
 
       {error && <p className="agent-terminals-error" role="alert">{error}</p>}
 
-      <div className="agent-terminals-body">
+      {/* With no session there is nothing to watch: only the note is shown. */}
+      <div className={`agent-terminals-body${terminals.length === 0 ? ' is-empty' : ''}`}>
         <ul className="agent-terminals-list" aria-label={t('agentTerm.listAriaLabel')}>
           {terminals.length === 0 && <li className="agent-terminals-empty">{t('agentTerm.empty')}</li>}
           {terminals.map(term => (

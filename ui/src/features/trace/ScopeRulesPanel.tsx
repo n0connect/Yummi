@@ -137,7 +137,7 @@ export function ScopeRulesPanel({ sessionID }: ScopeRulesPanelProps): JSX.Elemen
       )}
 
       {/* Precedence Notice */}
-      <div className="scope-precedence-notice" style={{ fontSize: '10px', color: 'var(--text-muted, #888)', fontStyle: 'italic', padding: '2px 0' }}>
+      <div className="scope-precedence-notice">
         {t('trace.scopeRules.precedenceNotice')}
       </div>
 

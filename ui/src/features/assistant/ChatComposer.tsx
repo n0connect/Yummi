@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Paperclip } from 'lucide-react'
 import { t, type StringKey } from '../../shared/i18n/strings'
 import { AttachmentRow } from './AttachmentRow'
@@ -22,12 +22,14 @@ type ChatComposerProps = {
   onSend: (message: string) => void
   onStopTask: () => void
   onStopReply: () => void
+  /** The switches of this input line, shown inside it. */
+  tools?: ReactNode
 }
 
 /** The chat input line. Operator decisions are handled exclusively in DecisionCard. */
 export function ChatComposer({
   input, onInput, inputRef, placeholder, isLoading, taskRunning, taskPaused, actionNeeded,
-  attachments, onSend, onStopTask, onStopReply
+  attachments, onSend, onStopTask, onStopReply, tools
 }: ChatComposerProps): JSX.Element {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -64,29 +66,7 @@ export function ChatComposer({
     <div className="chat-input-area">
       {attachments.files.length > 0 && <AttachmentRow files={attachments.files} onRemove={attachments.remove} />}
 
-      <div className="chat-input-row">
-        <button
-          type="button"
-          className="btn-attach"
-          onClick={() => fileInputRef.current?.click()}
-          title={t('assistant.attachFiles')}
-          aria-label={t('assistant.attachFiles')}
-          disabled={isLoading}
-        >
-          <Paperclip size={18} strokeWidth={2} aria-hidden="true" />
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          style={{ display: 'none' }}
-          onChange={(e) => {
-            if (e.target.files && e.target.files.length > 0) {
-              void attachments.add(Array.from(e.target.files))
-            }
-            e.target.value = ''
-          }}
-        />
+      <div className="composer">
         <textarea
           ref={inputRef}
           value={input}
@@ -97,35 +77,61 @@ export function ChatComposer({
           aria-label={t('assistant.chatInputAriaLabel')}
           disabled={isLoading}
         />
-        {taskRunning || isLoading ? (
-          <>
-            {/* The one place that says work is going on, next to the way to stop it. */}
-            {!actionNeeded && (
-              <span className="running-indicator" role="status" aria-live="polite">
-                {taskPaused
-                  ? <span aria-hidden="true">⏸</span>
-                  : <span className="loading-dot pulse" aria-hidden="true">●</span>}
-                {t(taskPaused ? 'taskTracker.status.paused'
-                  : taskRunning ? 'assistant.taskRunningIndicator' : 'assistant.replyPreparingIndicator')}
-              </span>
-            )}
-            <Button
-              kind="danger"
-              onClick={taskRunning ? onStopTask : onStopReply}
-              title={t(taskRunning ? 'assistant.stopTaskTitle' : 'assistant.stopResponseButton')}
-            >
-              {t(taskRunning ? 'taskTracker.stop' : 'assistant.stopResponseButton')}
-            </Button>
-          </>
-        ) : (
-          <Button
-            kind="primary"
-            onClick={() => submit()}
-            disabled={!text && attachments.files.length === 0}
+        <div className="composer-row">
+          <button
+            type="button"
+            className="btn-attach"
+            onClick={() => fileInputRef.current?.click()}
+            title={t('assistant.attachFiles')}
+            aria-label={t('assistant.attachFiles')}
+            disabled={isLoading}
           >
-            {t('assistant.send')}
-          </Button>
-        )}
+            <Paperclip size={18} strokeWidth={2} aria-hidden="true" />
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              if (e.target.files && e.target.files.length > 0) {
+                void attachments.add(Array.from(e.target.files))
+              }
+              e.target.value = ''
+            }}
+          />
+          {tools}
+          <span className="composer-spacer" />
+          {taskRunning || isLoading ? (
+            <>
+              {/* The one place that says work is going on, next to the way to stop it. */}
+              {!actionNeeded && (
+                <span className="running-indicator" role="status" aria-live="polite">
+                  {taskPaused
+                    ? <span aria-hidden="true">⏸</span>
+                    : <span className="loading-dot pulse" aria-hidden="true">●</span>}
+                  {t(taskPaused ? 'taskTracker.status.paused'
+                    : taskRunning ? 'assistant.taskRunningIndicator' : 'assistant.replyPreparingIndicator')}
+                </span>
+              )}
+              <Button
+                kind="danger"
+                onClick={taskRunning ? onStopTask : onStopReply}
+                title={t(taskRunning ? 'assistant.stopTaskTitle' : 'assistant.stopResponseButton')}
+              >
+                {t(taskRunning ? 'taskTracker.stop' : 'assistant.stopResponseButton')}
+              </Button>
+            </>
+          ) : (
+            <Button
+              kind="primary"
+              onClick={() => submit()}
+              disabled={!text && attachments.files.length === 0}
+            >
+              {t('assistant.send')}
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   )

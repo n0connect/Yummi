@@ -1,6 +1,6 @@
 import type { AgentTask, ChatProposal, ExecutionRecord } from '../../entities/types'
 import { fetchJSON, sendJSON } from '../../shared/api/http'
-import type { ApprovalMode } from './ContextBar'
+import type { ApprovalMode } from './ApprovalModeSelect'
 
 // The requests of the assistant panel, one function per route.
 

@@ -49,7 +49,7 @@ Open `http://localhost:3000` after the services are healthy. Every engagement is
 
 ## Target-First Offensive Launcher <a id="target-launcher"></a>
 
-Enter a domain, URL, or IP, choose a mode, then Start. The launcher sends a composed goal to the same agent/chat flow:
+On a new conversation, pick a mode, then type the domain, URL, or IP in the message box and send it. Yummi sends a composed goal for that target to the same agent/chat flow. A second click on the mode lets go of it:
 
 - **Bug Bounty Recon**: Requests subdomain discovery, permutation/resolution/live probing, takeover checks, and triage.
 - **Web Pentest**: Requests stack/WAF fingerprinting, crawling, JavaScript secret review, parameter/XSS checks, API authorization checks, and vulnerability scanning.

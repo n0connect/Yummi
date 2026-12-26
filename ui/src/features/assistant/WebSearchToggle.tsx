@@ -17,7 +17,7 @@ export function WebSearchToggle({ webSearch, disabled }: { webSearch: WebSearch;
       aria-pressed={webSearch.enabled}
     >
       <Globe size={12} strokeWidth={2} aria-hidden="true" />
-      <span className="btn-web-search-badge">{t('assistant.webSearchBadge')}</span>
+      <span>{t('assistant.webSearchBadge')}</span>
     </button>
   )
 }

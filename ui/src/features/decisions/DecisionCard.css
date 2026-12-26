@@ -44,8 +44,6 @@
 .decision-risk-badge {
   font-size: 9px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   padding: 3px 8px;
   border-radius: var(--radius-full);
   background: var(--bg-elevated);

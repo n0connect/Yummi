@@ -3,9 +3,7 @@
 .btn.trust-toggle {
   gap: 7px;
   color: var(--text-tertiary);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: .06em;
+  font-size: var(--text-xs);
 }
 .trust-attention .btn.trust-toggle, .trust-recovering .btn.trust-toggle { color: var(--orange); }
 .trust-offline .btn.trust-toggle { color: var(--red); }
@@ -23,12 +21,11 @@
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
   color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .trust-panel[hidden] { display: none; }
 .trust-problems { padding-left: var(--space-lg); color: var(--red); }
 .trust-fact { display: flex; justify-content: space-between; gap: var(--space-md); }
-.trust-key { color: var(--text-muted); letter-spacing: .07em; }
+.trust-key { color: var(--text-tertiary); }
 .trust-link { color: inherit; text-decoration: none; border-radius: 4px; }
 .trust-link:hover { color: var(--accent-hover); }

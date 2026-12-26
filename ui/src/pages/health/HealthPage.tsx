@@ -19,10 +19,7 @@ export function HealthPage() {
   return (
     <main className="health-page">
       <div className="health-header">
-        <div>
-          <span className="health-eyebrow">{t('health.eyebrow')}</span>
-          <h2 className="health-title">{t('health.title')}</h2>
-        </div>
+        <h2 className="health-title">{t('health.title')}</h2>
         <div className="window-selector" role="group" aria-label={t('health.windowSelectorAriaLabel')}>
           {WINDOWS.map(w => (
             <button

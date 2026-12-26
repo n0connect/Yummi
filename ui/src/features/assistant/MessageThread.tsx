@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type UIEvent } from 'react'
 import { t } from '../../shared/i18n/strings'
 import {
-  EmptyWorkspace, ExecutionMessage, StreamingMessage, TaskCardMessage, TaskSummaryMessage, TextMessage
+  EmptyWorkspace, ExecutionMessage, StreamingMessage, TaskCardMessage, TaskSummaryMessage, TextMessage,
+  type LaunchModeID
 } from './MessageRenderers'
 import type { Message } from './messageTypes'
 import type { useTasks } from './useTasks'
@@ -17,13 +18,14 @@ type MessageThreadProps = {
   streamingText: string | null
   isFresh: boolean
   onUsePrompt: (prompt: string) => void
-  onLaunchTarget: (goal: string) => void
+  launchMode: LaunchModeID | null
+  onLaunchMode: (mode: LaunchModeID | null) => void
   onCancelExecution: (executionID: string) => void
 }
 
 /** The conversation. It follows new messages until the operator scrolls away. */
 export function MessageThread({
-  sessionID, thread, tasks, streamingText, isFresh, onUsePrompt, onLaunchTarget, onCancelExecution
+  sessionID, thread, tasks, streamingText, isFresh, onUsePrompt, launchMode, onLaunchMode, onCancelExecution
 }: MessageThreadProps): JSX.Element {
   const endRef = useRef<HTMLDivElement>(null)
   const following = useRef(true)
@@ -66,7 +68,7 @@ export function MessageThread({
         onScroll={onScroll}
       >
         {isFresh
-          ? <EmptyWorkspace onUsePrompt={onUsePrompt} onLaunchTarget={onLaunchTarget} />
+          ? <EmptyWorkspace onUsePrompt={onUsePrompt} launchMode={launchMode} onLaunchMode={onLaunchMode} />
           : messages.map(msg => (
             <ThreadMessage key={msg.id} msg={msg} thread={thread} tasks={tasks} onCancelExecution={onCancelExecution} />
           ))}

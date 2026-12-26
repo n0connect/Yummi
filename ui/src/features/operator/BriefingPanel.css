@@ -83,8 +83,6 @@
   margin: 0 0 var(--space-sm);
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -154,8 +152,6 @@
 .briefing-tactic-outcome {
   font-size: 10px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 .briefing-tactic-outcome.outcome-worked { color: var(--green); }
 .briefing-tactic-outcome.outcome-failed { color: var(--red); }
@@ -179,8 +175,6 @@
 .briefing-finding-sev {
   font-size: 9px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--text-tertiary);
   flex-shrink: 0;
   width: 52px;

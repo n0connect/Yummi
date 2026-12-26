@@ -1,15 +1,5 @@
-import { useId, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { t } from '../../shared/i18n/strings'
-
-// Mirrors orchestrator/internal/agent.ApprovalMode — exactly two modes.
-export type ApprovalMode = 'ask_permission' | 'auto'
-
-const APPROVAL_MODES: readonly ApprovalMode[] = ['ask_permission', 'auto']
-
-const MODE_LABEL: Record<ApprovalMode, string> = {
-  ask_permission: t('contextBar.mode.ask_permission'),
-  auto: t('contextBar.mode.auto'),
-}
 
 function formatContextWindow(tokens: number): string {
   if (tokens >= 1_000_000) {
@@ -28,20 +18,11 @@ type Props = {
   countedTokens?: number | null
   /** Real resolved context window from the active backend; null when unknown. */
   contextWindow: number | null
-  approvalMode: ApprovalMode
-  onApprovalModeChange: (mode: ApprovalMode) => void
-  /** The web search switch, between permission mode and context. */
-  webSearch?: ReactNode
   /** What else belongs on the line, after the context. */
   children?: ReactNode
 }
 
-export function ContextBar({
-  charCount, countedTokens, contextWindow, approvalMode, onApprovalModeChange,
-  webSearch, children,
-}: Props): JSX.Element {
-  const modeSelectId = useId()
-
+export function ContextBar({ charCount, countedTokens, contextWindow, children }: Props): JSX.Element {
   // ≈4 chars per token until the model has counted (BPE average).
   const exact = countedTokens != null
   const tokens = countedTokens ?? Math.max(0, Math.round(charCount / 4))
@@ -57,56 +38,31 @@ export function ContextBar({
 
   return (
     <div className="ctx-bar">
-      <div className="ctx-bar-left">
-        <span className="ctx-chip ctx-chip-mode">
-          <label className="ctx-label" htmlFor={modeSelectId}>
-            {t('contextBar.permissionLabel')}
-          </label>
-          <select
-            id={modeSelectId}
-            name="approval_mode"
-            className="ctx-mode-select ctx-value ctx-mono"
-            value={approvalMode}
-            onChange={(e) => onApprovalModeChange(e.target.value as ApprovalMode)}
-          >
-            {APPROVAL_MODES.map((m) => (
-              <option key={m} value={m}>
-                {MODE_LABEL[m]}
-              </option>
-            ))}
-          </select>
+      <span className="ctx-chip">
+        <span className="ctx-label">{t('contextBar.contextLabel')}</span>
+        <span className="ctx-value ctx-mono">
+          {knownWindow !== null
+            ? `${usedLabel} / ${formatContextWindow(knownWindow)}`
+            : usedLabel}
         </span>
-        {approvalMode === 'auto' && <span className="ctx-label">{t('contextBar.autoHint')}</span>}
-        {webSearch}
-      </div>
-
-      <div className="ctx-bar-right">
-        <span className="ctx-chip">
-          <span className="ctx-label">{t('contextBar.contextLabel')}</span>
-          <span className="ctx-value ctx-mono">
-            {knownWindow !== null
-              ? `${usedLabel} / ${formatContextWindow(knownWindow)}`
-              : usedLabel}
-          </span>
-        </span>
-        {fillPct !== null && (
+      </span>
+      {fillPct !== null && (
+        <div
+          className="ctx-track"
+          title={`${t('contextBar.usageTitleBefore')}${fillPct.toFixed(0)}${t('contextBar.usageTitleAfter')}`}
+          role="progressbar"
+          aria-label={t('contextBar.usageBarAriaLabel')}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(fillPct)}
+        >
           <div
-            className="ctx-track"
-            title={`${t('contextBar.usageTitleBefore')}${fillPct.toFixed(0)}${t('contextBar.usageTitleAfter')}`}
-            role="progressbar"
-            aria-label={t('contextBar.usageBarAriaLabel')}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(fillPct)}
-          >
-            <div
-              className="ctx-fill"
-              style={{ width: `${fillPct}%`, background: fillColor }}
-            />
-          </div>
-        )}
-        {children}
-      </div>
+            className="ctx-fill"
+            style={{ width: `${fillPct}%`, background: fillColor }}
+          />
+        </div>
+      )}
+      {children}
     </div>
   )
 }

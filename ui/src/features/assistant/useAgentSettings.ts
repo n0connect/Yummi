@@ -3,7 +3,7 @@ import { describeError } from '../../shared/errors/errors'
 import { t } from '../../shared/i18n/strings'
 import { logger } from '../../shared/logging/logger'
 import { chatApi } from './chatApi'
-import type { ApprovalMode } from './ContextBar'
+import type { ApprovalMode } from './ApprovalModeSelect'
 import { loadApprovalMode, saveApprovalMode } from './messageStorage'
 import type { AppendMessage } from './useThread'
 

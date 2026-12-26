@@ -73,8 +73,6 @@ dialog.report-modal-dialog::backdrop {
   font-size: 12px;
   color: var(--text-muted, #888);
   font-family: var(--font-mono, monospace);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .report-btn-group {

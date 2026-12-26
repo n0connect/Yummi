@@ -3,7 +3,7 @@ import { sanitizeOperatorText } from '../../shared/lib/operatorText'
 import { t } from '../../shared/i18n/strings'
 import { readStored, writeStored } from '../../shared/lib/storage'
 import { logger } from '../../shared/logging/logger'
-import type { ApprovalMode } from './ContextBar'
+import type { ApprovalMode } from './ApprovalModeSelect'
 import type { Message } from './messageTypes'
 
 // ─── Storage ─────────────────────────────────────────────────────────────────

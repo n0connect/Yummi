@@ -62,111 +62,69 @@ const STARTER_PROMPTS = [
 // "secrets", "hidden parameters", "XSS", "vulnerability scan") — so the
 // composed instruction reliably pulls in the full methodology on the very
 // first step, not a generic response the model has to reinterpret.
-const TARGET_LAUNCHER_MODES = [
-  {
-    id: 'bugBounty' as const,
+const LAUNCH_MODES = {
+  bugBounty: {
     label: t('assistant.targetLauncher.bugBounty'),
     hint: t('assistant.targetLauncher.bugBountyHint'),
     goal: t('assistant.targetLauncher.goal.bugBounty')
   },
-  {
-    id: 'webPentest' as const,
+  webPentest: {
     label: t('assistant.targetLauncher.webPentest'),
     hint: t('assistant.targetLauncher.webPentestHint'),
     goal: t('assistant.targetLauncher.goal.webPentest')
   }
-]
+}
 
-// TargetFirstLauncher is the actual "reflex" entry point: drop a target,
-// pick a mode, go — one action, not composing a sentence around a
-// fill-in-the-blank starter prompt. onLaunch receives the fully-composed
-// goal and is expected to send it immediately (not just populate the input
-// box), since minimizing clicks between "I have a target" and "Yummi is
-// already working" is the entire point.
-export function TargetFirstLauncher({
-  onLaunch
-}: {
-  onLaunch: (goal: string) => void
+export type LaunchModeID = keyof typeof LAUNCH_MODES
+
+/** The goal that a mode sends for a target the operator typed. */
+export function launchGoal(mode: LaunchModeID, target: string): string {
+  // A function as the replacement: "$&" in a target stays as it was typed.
+  return LAUNCH_MODES[mode].goal.replace('{target}', () => target)
+}
+
+// With a mode picked, the next message of a new conversation is the target.
+export function LaunchModes({ value, onChange }: {
+  value: LaunchModeID | null
+  onChange: (mode: LaunchModeID | null) => void
 }): JSX.Element {
-  const [target, setTarget] = useState('')
-  const [modeID, setModeID] = useState<(typeof TARGET_LAUNCHER_MODES)[number]['id'] | null>(null)
-
-  const launch = () => {
-    const trimmed = target.trim()
-    if (!trimmed) return
-    const mode = TARGET_LAUNCHER_MODES.find((m) => m.id === modeID)
-    if (mode) {
-      onLaunch(mode.goal.replace('{target}', trimmed))
-    } else {
-      onLaunch(t('assistant.targetLauncher.goal.general').replace('{target}', trimmed))
-    }
-  }
-
   return (
-    <div className="target-launcher">
-      <span className="target-launcher-eyebrow">{t('assistant.targetLauncher.eyebrow')}</span>
-      <div className="target-launcher-modes" role="radiogroup">
-        {TARGET_LAUNCHER_MODES.map((mode) => (
-          <button
-            key={mode.id}
-            type="button"
-            role="radio"
-            aria-checked={modeID === mode.id}
-            className={`target-launcher-mode${modeID === mode.id ? ' is-active' : ''}`}
-            onClick={() => setModeID((prev) => (prev === mode.id ? null : mode.id))}
-          >
-            <span className="target-launcher-mode-label">{mode.label}</span>
-            <span className="target-launcher-mode-hint">{mode.hint}</span>
-          </button>
-        ))}
-      </div>
-      <div className="target-launcher-row">
-        <input
-          className="target-launcher-input"
-          type="text"
-          value={target}
-          onChange={(e) => setTarget(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              launch()
-            }
-          }}
-          placeholder={t('assistant.targetLauncher.placeholder')}
-        />
-        <Button kind="primary" className="target-launcher-start" onClick={launch} disabled={!target.trim()}>
-          {t('assistant.targetLauncher.start')}
-        </Button>
-      </div>
+    <div className="launch-modes" role="radiogroup" aria-label={t('assistant.targetLauncher.ariaLabel')}>
+      {(Object.keys(LAUNCH_MODES) as LaunchModeID[]).map((id) => (
+        <button
+          key={id}
+          type="button"
+          role="radio"
+          aria-checked={value === id}
+          className={`launch-mode${value === id ? ' is-active' : ''}`}
+          onClick={() => onChange(value === id ? null : id)}
+        >
+          <span className="launch-mode-label">{LAUNCH_MODES[id].label}</span>
+          <span className="launch-mode-hint">{LAUNCH_MODES[id].hint}</span>
+        </button>
+      ))}
     </div>
   )
 }
 
 export function EmptyWorkspace({
   onUsePrompt,
-  onLaunchTarget
+  launchMode,
+  onLaunchMode
 }: {
   onUsePrompt: (prompt: string) => void
-  onLaunchTarget: (goal: string) => void
+  launchMode: LaunchModeID | null
+  onLaunchMode: (mode: LaunchModeID | null) => void
 }): JSX.Element {
   return (
     <div className="chat-empty">
-      <span className="chat-empty-eyebrow">{t('assistant.emptyEyebrow')}</span>
       <h1>{t('assistant.emptyTitle')}</h1>
-      <p>
-        {t('assistant.emptyBody')}
-      </p>
-      <TargetFirstLauncher onLaunch={onLaunchTarget} />
+      <p>{t('assistant.emptyBody')}</p>
+      <LaunchModes value={launchMode} onChange={onLaunchMode} />
       <div className="chat-starters" aria-label={t('assistant.startersAriaLabel')}>
         {STARTER_PROMPTS.map((prompt) => (
-          <button
-            key={prompt}
-            className="chat-starter"
-            type="button"
-            onClick={() => onUsePrompt(prompt)}
-          >
-            <span>{prompt}</span>
-            <span aria-hidden="true">↗</span>
+          <button key={prompt} className="chat-starter" type="button" onClick={() => onUsePrompt(prompt)}>
+            {prompt}
           </button>
         ))}
       </div>

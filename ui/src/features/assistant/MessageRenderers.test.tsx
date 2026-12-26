@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { AgentTask, ExecutionRecord } from '../../entities/types'
 import { t } from '../../shared/i18n/strings'
-import { ExecutionMessage, TargetFirstLauncher, TaskSummaryMessage, TextMessage } from './MessageRenderers'
+import { ExecutionMessage, launchGoal, LaunchModes, TaskSummaryMessage, TextMessage, type LaunchModeID } from './MessageRenderers'
 
 describe('ExecutionMessage', () => {
   const baseExecution: ExecutionRecord = {
@@ -152,45 +152,27 @@ describe('TaskSummaryMessage', () => {
   })
 })
 
-describe('TargetFirstLauncher', () => {
-  it('renders with no mode selected by default and allows toggling', () => {
-    let launchedGoal = ''
-    render(<TargetFirstLauncher onLaunch={(g) => { launchedGoal = g }} />)
+describe('LaunchModes', () => {
+  it('picks one mode at a time and lets go of it on a second click', () => {
+    const picked: (LaunchModeID | null)[] = []
+    const { rerender } = render(<LaunchModes value={null} onChange={(m) => picked.push(m)} />)
 
-    const buttons = screen.getAllByRole('radio')
-    expect(buttons.length).toBe(2)
+    const [bugBounty, webPentest] = screen.getAllByRole('radio')
+    expect(bugBounty.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(webPentest)
 
-    // Neither button should be active/selected by default
-    expect(buttons[0].getAttribute('aria-checked')).toBe('false')
-    expect(buttons[0].classList.contains('is-active')).toBe(false)
-    expect(buttons[1].getAttribute('aria-checked')).toBe('false')
-    expect(buttons[1].classList.contains('is-active')).toBe(false)
+    rerender(<LaunchModes value="webPentest" onChange={(m) => picked.push(m)} />)
+    expect(screen.getAllByRole('radio')[1].getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getAllByRole('radio')[1])
 
-    // Clicking Bug Bounty selects it
-    fireEvent.click(buttons[0])
-    expect(buttons[0].getAttribute('aria-checked')).toBe('true')
-    expect(buttons[0].classList.contains('is-active')).toBe(true)
-    expect(buttons[1].getAttribute('aria-checked')).toBe('false')
+    expect(picked).toEqual(['webPentest', null])
+  })
 
-    // Clicking Bug Bounty again deselects it
-    fireEvent.click(buttons[0])
-    expect(buttons[0].getAttribute('aria-checked')).toBe('false')
-    expect(buttons[0].classList.contains('is-active')).toBe(false)
-
-    // Launching with no mode selected uses general goal
-    const input = screen.getByRole('textbox')
-    fireEvent.change(input, { target: { value: 'target.local' } })
-    const startBtn = screen.getByRole('button', { name: /Başlat|Start/ })
-    fireEvent.click(startBtn)
-    expect(launchedGoal).toContain('target.local')
-
-    // Selecting Web Pentest and launching uses specialized goal
-    fireEvent.click(buttons[1])
-    expect(buttons[1].getAttribute('aria-checked')).toBe('true')
-    expect(buttons[1].classList.contains('is-active')).toBe(true)
-    fireEvent.click(startBtn)
-    expect(launchedGoal).toContain('target.local')
-    expect(launchedGoal).toContain('web pentest')
+  it('puts the typed target into the goal of the mode, as it was typed', () => {
+    expect(launchGoal('webPentest', 'target.local')).toContain('target.local')
+    expect(launchGoal('webPentest', 'target.local')).toContain('web pentest')
+    expect(launchGoal('bugBounty', 'a$&b.test')).toContain('a$&b.test')
+    expect(launchGoal('bugBounty', 'target.local')).not.toContain('{target}')
   })
 })
 
