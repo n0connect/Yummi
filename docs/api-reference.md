@@ -150,8 +150,25 @@ Program-scope rules are knowledge/report bookkeeping; they do not grant or block
 
 | Method | Endpoint | Request Body | Description |
 |---|---|---|---|
-| `POST` | `/api/v1/chat` | `{"message": "...", "session_id": "...", "turn_id": "optional-client-id"}` | Send natural language input; returns pending command proposals or initiates agent tasks. In `auto` mode, proposals that pass `agent.NeedsApproval` (no destructive floor) are queued server-side (audited under actor `auto`) and excluded from `proposals`; destructive or `ask_permission` proposals wait for `/api/v1/chat/approve`. |
-| `POST` | `/api/v1/chat/approve` | `{"proposal_id": "...", "session_id": "..."}` | Approve a pending single-command proposal on explicit operator action for immediate execution. |
+| `POST` | `/api/v1/chat` | `{"message": "...", "session_id": "...", "turn_id": "optional-client-id"}` | Send natural language input; returns pending command proposals or initiates agent tasks. In `auto` mode, proposals that pass `agent.NeedsApproval` (no destructive floor) are queued server-side (audited under actor `auto`) and excluded from `proposals`; destructive or `ask_permission` proposals wait as pending decisions for `POST /api/v1/decisions/{id}`. |
+
+---
+
+## Unified Operator Decisions API <a id="decisions"></a>
+
+Every operator gate across chat proposals (`prop_<id>`), agent task commands (`taskcmd_<taskID>_<proposalID>`), agent/execution threat holds (`taskout_<taskID>_<proposalID>`, `execout_<execID>`), gateway egress holds (`egress_<execID>`), paused task questions (`pause_<taskID>_<pauseID>`), and step-budget pauses (`budget_<taskID>_<pauseID>`) is listed and resolved through this single surface.
+
+| Method | Endpoint | Request Body | Description |
+|---|---|---|---|
+| `GET` | `/api/v1/sessions/{sessionID}/decisions` | None | List all pending operator decisions for a session (`kind`: `command`, `output_release`, `egress`, `question`, `step_budget`), including `threat_rules`, `output_preview`, `preview_truncated`, `mcp_tool`, and `mcp_args` where applicable. |
+| `POST` | `/api/v1/decisions/{id}` | `{"session_id": "...", "choice": "approve|deny|approve_auto|reply|grant_10|grant_20|grant_30|stop", "reason": "optional"}` | Atomically resolve one pending decision. `session_id` is required (`OR-REQ-011` on omission) and checked against the decision's owning session (`OR-DEC-004`). Concurrent or stale answers return `OR-DEC-003`; unknown/expired IDs return `OR-DEC-002`; malformed IDs return `OR-DEC-001`; invalid choices return `OR-DEC-005`. Rejections are audited and forwarded to the model. |
+
+Decision error codes:
+- `OR-DEC-001` (`400`): The decision ID is not valid.
+- `OR-DEC-002` (`404`): This decision does not exist or has expired.
+- `OR-DEC-003` (`409`): This decision has already been answered (or its pause ID is stale).
+- `OR-DEC-004` (`403`): This decision belongs to a different session.
+- `OR-DEC-005` (`400`): The selected decision choice is not valid.
 
 ---
 
@@ -162,11 +179,10 @@ Program-scope rules are knowledge/report bookkeeping; they do not grant or block
 | `GET` | `/api/v1/agent/mode` | None | Get agent approval mode (`auto` / `ask_permission`). |
 | `POST` | `/api/v1/agent/mode` | `{"mode": "auto"}` | Set runner approval mode for subsequent tasks; active tasks retain their own snapshot. |
 | `POST` | `/api/v1/tasks` | `{"goal": "...", "session_id": "..."}` | Plan a multi-step task (does not start execution). |
-| `GET` | `/api/v1/tasks/{id}` | None | Get task execution state, step list, and ephemeral pending approval fields (`pending_approval_kind`, `pending_output_preview`, `pending_threat_rule`, `pending_preview_truncated`, `pending_mcp_tool`, `pending_mcp_args`). |
+| `GET` | `/api/v1/tasks/{id}` | None | Get task execution state, step list, and ephemeral pending approval fields (`pending_approval_kind`, `pending_output_preview`, `pending_threat_rule`, `pending_threat_rules`, `pending_preview_truncated`, `pending_mcp_tool`, `pending_mcp_args`). |
 | `GET` | `/api/v1/sessions/{sessionID}/tasks` | None | List tasks associated with a session. |
 | `POST` | `/api/v1/tasks/{id}/start` | None | Begin execution of a planned task. |
 | `POST` | `/api/v1/tasks/{id}/stop` | None | Stop execution of an active task. |
-| `POST` | `/api/v1/tasks/{id}/approve` | `{"proposal_id": "pending-proposal-id", "approved": true, "reason": "..."}` | Resolve a pending command or threat-output (`pending_approval_kind: "threat"`) approval gate. |
 | `POST` | `/api/v1/tasks/{id}/auto-approve` | `{"enable": true}` | Toggle low/medium-risk auto-approval for one task; high/critical and destructive floors still gate. |
 
 ---
@@ -178,8 +194,6 @@ Program-scope rules are knowledge/report bookkeeping; they do not grant or block
 | `GET` | `/api/v1/sessions/{sessionID}/executions` | List command executions for a session. |
 | `GET` | `/api/v1/executions/{id}` | Get execution details, output buffers, exit code, and command rationale. |
 | `POST` | `/api/v1/executions/{id}/cancel` | Cancel a running command execution. |
-| `POST` | `/api/v1/executions/{id}/resolve-egress` | Resolve an egress hold (`{"approved": true}`); approval adds the required rule and requeues execution, denial fails it. |
-| `POST` | `/api/v1/executions/{id}/resolve-threat` | Resolve a threat-scan content hold (`{"approved": true}`). |
 
 ---
 
@@ -271,6 +285,7 @@ Subsequent messages use this envelope (see [event_hub.go](../orchestrator/intern
 | `skill.status` | Curator skill lifecycle event and candidate snapshot. |
 | `chat.stream` | `chat.delta` / `chat.done`; live-only model text chunks bound to `turn_id`. |
 | `session.changed` | Session creation/update/deletion published by session handlers. |
+| `decision.changed` | Pending decision created/resolved (`decision.approved`, `decision.rejected`, `decision.answered`, `decision.stopped`); prompts UI to refresh `GET /api/v1/sessions/{sessionID}/decisions`. |
 
 Execution statuses are `queued`, `running`, `awaiting_egress_approval`, `awaiting_threat_approval`, `completed`, `failed`, and `canceled`. Command approval belongs to task/proposal state, not an execution status named `awaiting_approval`.
 

@@ -136,8 +136,6 @@ func NewRouter(d Deps) http.Handler {
 		r.Get("/sessions/{sessionID}/executions", HandleListExecutions(d.Executions))
 		r.Get("/executions/{id}", HandleGetExecution(d.Executions))
 		r.Post("/executions/{id}/cancel", HandleCancelExecution(d.Executions, d.Sessions))
-		r.Post("/executions/{id}/resolve-egress", handleResolveEgressWithDecisions(decisions))
-		r.Post("/executions/{id}/resolve-threat", handleResolveThreatWithDecisions(decisions))
 
 		// gateway status
 		r.Get("/gateway/status", HandleGatewayStatus(d.Gateway))
@@ -173,7 +171,6 @@ func NewRouter(d Deps) http.Handler {
 
 		// Chat
 		r.Post("/chat", handleChatWithDecisions(d.Assistant, d.Approvals, d.Executions, d.Sessions, d.Runner, d.Tasks, d.Config.ChatTimeout(), decisions))
-		r.Post("/chat/approve", handleChatApproveWithDecisions(decisions))
 
 		// Agent approval mode
 		r.Get("/agent/mode", HandleGetApprovalMode(d.Runner))
@@ -192,7 +189,6 @@ func NewRouter(d Deps) http.Handler {
 		r.Get("/sessions/{sessionID}/tasks", HandleListTasks(d.Tasks))
 		r.Post("/tasks/{id}/start", HandleStartTask(d.Runner))
 		r.Post("/tasks/{id}/stop", HandleStopTask(d.Runner))
-		r.Post("/tasks/{id}/approve", handleApproveTaskWithDecisions(decisions))
 		r.Post("/tasks/{id}/auto-approve", HandleSetTaskAutoApprove(d.Runner))
 	})
 

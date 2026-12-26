@@ -8,13 +8,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 )
 
 // approveProposal is a small helper shared by both tests below: puts a
-// proposal in the approval store, POSTs /chat/approve for it, and returns
-// the resulting execution.Record so the test can assert on how it was
+// proposal in the approval store, POSTs /api/v1/decisions/prop_p1 for it, and
+// returns the resulting execution.Record so the test can assert on how it was
 // dispatched (plain shell vs MCP). MCPTool/MCPArgs/Command are set at
 // Enqueue/EnqueueMCP time, before the async processor ever runs, so a
 // single Get right after the HTTP call is deterministic — no need to wait
@@ -28,29 +30,29 @@ func approveProposal(t *testing.T, command string) execution.Record {
 	proposal := conductor.Proposal{ID: "p1", Command: command, RiskLevel: "low"}
 	approvals.Put("sess1", proposal)
 
-	h := HandleChatApprove(approvals, es, nil)
-	body := `{"session_id":"sess1","proposal_id":"p1"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/chat/approve", strings.NewReader(body))
+	decisions := NewDecisionService(approvals, es, nil, nil, nil, nil, nil, nil)
+	r := chi.NewRouter()
+	r.Post("/api/v1/decisions/{id}", HandleResolveDecision(decisions))
+	body := `{"session_id":"sess1","choice":"approve"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/decisions/prop_p1", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, req)
+	r.ServeHTTP(w, req)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
 	}
 	var resp struct {
-		Data struct {
-			Execution struct {
-				ID string `json:"id"`
-			} `json:"execution"`
-		} `json:"data"`
+		Execution struct {
+			ID string `json:"id"`
+		} `json:"execution"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	rec, ok := es.Get(resp.Data.Execution.ID)
+	rec, ok := es.Get(resp.Execution.ID)
 	if !ok {
-		t.Fatalf("execution record %q not found", resp.Data.Execution.ID)
+		t.Fatalf("execution record %q not found", resp.Execution.ID)
 	}
 	return rec
 }

@@ -107,8 +107,8 @@ func isValidSessionID(id string) bool {
 // sentinel (also true) — only a non-empty, non-default value must match
 // isValidSessionID. On a bad format it writes the standard 400 response and
 // returns false, so callers can `if !checkOptionalSessionID(...) { return }`.
-// Three handlers (HandleChat, HandleChatApprove, tasks.go's create handler)
-// duplicated this exact three-line guard before this extraction.
+// Multiple handlers (HandleChat, tasks.go's create handler) duplicated this
+// exact three-line guard before this extraction.
 func checkOptionalSessionID(w http.ResponseWriter, sessionID string) bool {
 	if sessionID != "" && sessionID != "default" && !isValidSessionID(sessionID) {
 		writeError(w, apperr.SessionIDInvalid, nil)

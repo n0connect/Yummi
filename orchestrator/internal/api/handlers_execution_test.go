@@ -36,9 +36,10 @@ func TestHandleResolveThreatApprovalReleasesHeldOutput(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
+	decisions := NewDecisionService(nil, store, nil, nil, nil, nil, nil, nil)
 	router := chi.NewRouter()
-	router.Post("/executions/{id}/resolve-threat", HandleResolveThreatApproval(store, nil))
-	req := httptest.NewRequest(http.MethodPost, "/executions/"+rec.ID+"/resolve-threat", strings.NewReader(`{"approved":true}`))
+	router.Post("/api/v1/decisions/{id}", HandleResolveDecision(decisions))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/decisions/execout_"+rec.ID, strings.NewReader(`{"session_id":"session-1","choice":"approve"}`))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)

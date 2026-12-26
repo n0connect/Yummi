@@ -203,48 +203,6 @@ func HandleSetApprovalMode(runner agent.TaskRunner) http.HandlerFunc {
 	}
 }
 
-// HandleApproveTask resolves the pending risk-gate verdict.
-// POST /api/v1/tasks/{id}/approve {"proposal_id":"...","approved":true,"reason":""}
-func HandleApproveTask(runner agent.TaskRunner, store *agent.Store) http.HandlerFunc {
-	return handleApproveTaskWithDecisions(NewDecisionService(nil, nil, store, runner, nil, nil, nil, nil))
-}
-
-func handleApproveTaskWithDecisions(decisions *DecisionService) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		taskID := chi.URLParam(r, "id")
-		if !isValidSessionID(taskID) {
-			writeError(w, apperr.TaskIDInvalid, nil)
-			return
-		}
-		var req struct {
-			ProposalID string `json:"proposal_id"`
-			Approved   bool   `json:"approved"`
-			Reason     string `json:"reason"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ProposalID == "" {
-			reject(w, apperr.FieldRequired, "proposal_id is required")
-			return
-		}
-		if !isValidSessionID(req.ProposalID) {
-			writeError(w, apperr.ProposalIDInvalid, nil)
-			return
-		}
-		if len(req.Reason) > 500 {
-			reject(w, apperr.FieldTooLong, "reason cannot exceed 500 characters")
-			return
-		}
-		if decisions == nil || decisions.runner == nil {
-			writeError(w, apperr.AgentUnavailable, nil)
-			return
-		}
-		if _, err := decisions.ResolveTaskApproval("", taskID, req.ProposalID, req.Approved, false, req.Reason); err != nil {
-			writeError(w, apperr.ApprovalNotPending, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]bool{"resolved": true})
-	}
-}
-
 // HandleSetTaskAutoApprove flips one running task's own AutoApproveNonCritical
 // override (see Task's own doc comment in internal/agent/task.go) — distinct
 // from the runner-wide POST /api/v1/agent/mode, which only ever applies to

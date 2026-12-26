@@ -38,7 +38,8 @@ def main():
                 refusal = pending_failure('operator-status', fresh, prior, tid, sid, pending_identity(task))
                 assert not refusal, refusal
                 task = fresh
-                api('/tasks/' + tid + '/approve', {'proposal_id': task['pending_proposal_id'], 'approved': True,
+                api('/decisions/taskcmd_' + tid + '_' + task['pending_proposal_id'], {
+                    'session_id': sid, 'choice': 'approve',
                     'reason': 'Exact structured read-only session status QC to reach the real step-budget pause.'})
                 time.sleep(1)
                 continue
@@ -48,7 +49,7 @@ def main():
             time.sleep(1)
         assert task['status'] in ('paused', 'awaiting_approval'), task
         if args.budget:
-            assert task['status'] == 'paused' and task.get('question', '').startswith('Step budget exhausted'), task
+            assert task['status'] == 'paused' and task.get('pause_kind') == 'step_budget', task
         client.tool('browser_open', {'url': UI_URL, 'headless': True})
         client.tool('browser_eval', {'script': 'sessionStorage.setItem("yummi:chat:sessionId", ' + json.dumps(sid) + '); setTimeout(() => location.reload(), 100); true'})
         client.tool('browser_interact', {'action': 'wait', 'duration': 2})
@@ -66,14 +67,14 @@ def main():
                 compact:r.height<260,
                 buttonsVisible:Array.from(dock.querySelectorAll('button')).every(b => b.getBoundingClientRect().bottom<=r.bottom+2),
                 actions:dock.querySelectorAll('button').length,
-                duplicate:document.querySelectorAll('.chat-messages .tt-gate,.chat-messages .tt-resume').length};
+                duplicate:document.querySelectorAll('.chat-messages .decision-card').length};
             })()''' }))
             assert result.get('visible') and result['outsideHistory'] and result['actions'] and not result['duplicate'] and not result['repeatsGoal'] and result['compact'] and result['buttonsVisible'], result
             client.tool('browser_screenshot', {'output_file': '/home/pentester/work/operator-actions-' + str(width) + '.png'})
-        if task['status'] == 'paused' and task.get('question', '').startswith('Step budget exhausted'):
-            client.tool('browser_interact', {'action': 'click', 'selector': '.operator-actions-dock .tt-btn-budget'})
+        if task['status'] == 'paused' and task.get('pause_kind') == 'step_budget':
+            client.tool('browser_interact', {'action': 'click', 'selector': '.operator-actions-dock .decision-btn-budget'})
         else:
-            client.tool('browser_interact', {'action': 'click', 'selector': '.operator-actions-dock .tt-btn-deny'})
+            client.tool('browser_interact', {'action': 'click', 'selector': '.operator-actions-dock .decision-btn-danger'})
         time.sleep(1)
         actual = api('/tasks/' + tid)
         assert actual['status'] != task['status'] or actual.get('pending_proposal_id') != task.get('pending_proposal_id') or actual['step_budget'] > task['step_budget'], actual

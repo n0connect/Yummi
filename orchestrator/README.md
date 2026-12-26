@@ -99,7 +99,7 @@ UI -> POST /api/v1/chat -> conductor (detects start_task)
 See [the task loop](../docs/agent/task-loop.md).
 
 ### Chat -> Single Command:
-`conductor.ChatWithHistory()` returns `suggest_command` proposals -> `POST /chat/approve` -> `execution.Store.Enqueue()` -> `executor` (`scope.ExtractTargets` -> hostname policy + DNS -> gateway egress verdict for every address of every target -> `sandbox.Bridge.Exec`) -> `execution.status` events.
+`conductor.ChatWithHistory()` returns `suggest_command` proposals -> `POST /api/v1/decisions/prop_<id>` (with required `session_id`; emits `decision.changed`, coded `OR-DEC-*` errors) -> `execution.Store.Enqueue()` -> `executor` (`scope.ExtractTargets` -> hostname policy + DNS -> gateway egress verdict for every address of every target -> `sandbox.Bridge.Exec`) -> `execution.status` events. All operator gates (proposals, task commands, threat holds, egress holds, questions, and step budgets) are listed via `GET /api/v1/sessions/{sessionID}/decisions` and resolved via `POST /api/v1/decisions/{id}`.
 
 ---
 

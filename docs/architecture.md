@@ -206,7 +206,7 @@ Operator / UI                Orchestrator                    Gateway Daemon     
       |   "scan 10.0.0.5"          |   2. Conductor proposes locally |                            |
       |<-- 3. Proposal Prompt -----|                               |                            |
       |                            |                               |                            |
-      |-- 4. POST /chat/approve -->|                               |                            |
+      |-- 4. POST /decisions/prop_<id> -->|                        |                            |
       |                            |-- 5. CheckHostname / Scope -->|                            |
       |                            |<-- 6. Verdict: "allow" -------|                            |
       |                            |                               | (Already open in nftables) |
@@ -216,14 +216,15 @@ Operator / UI                Orchestrator                    Gateway Daemon     
       |<-- 9. WS /ws/events -------|                               |                            |
 ```
 
-The executor asks about every address of the target and opens nothing: `allow` means that the packet filter already lets it through. A blocked verdict fails the execution. `needs_approval` holds it for the operator; approval opens a one-hour rule for the held addresses and requeues it. That hour starts with the approval and is not extended by use.
+The executor asks about every address of the target and opens nothing: `allow` means that the packet filter already lets it through. A blocked verdict fails the execution. `needs_approval` holds it for the operator; approval via `POST /api/v1/decisions/egress_<id>` opens a one-hour rule for the held addresses and requeues it. That hour starts with the approval and is not extended by use.
+
+All operator gates — single-command proposals (`prop_*`), agent task command/output gates (`taskcmd_*`, `taskout_*`), execution egress/threat holds (`egress_*`, `execout_*`), and paused task questions/step budgets (`pause_*`, `budget_*`) — are projected through `GET /api/v1/sessions/{sessionID}/decisions` and resolved atomically via `POST /api/v1/decisions/{id}` (requiring `session_id`; coded errors `OR-DEC-001`..`OR-DEC-005`; WebSocket event `decision.changed`).
 
 Single-command chat proposals enforce approval policy on the server using the
 same `agent.NeedsApproval` rule as agent tasks: in `auto` mode, ordinary
 proposals without a destructive floor are queued directly by `HandleChat` and
-audited as actor `auto` (never passed through `/chat/approve`), while
-destructive proposals and all `ask_permission` proposals wait for explicit
-operator approval.
+audited as actor `auto`, while destructive proposals and all `ask_permission`
+proposals wait for explicit operator approval through `/api/v1/decisions/{id}`.
 
 ### Autonomous Agent Task Execution <a id="flow-agentic-task"></a>
 
@@ -241,7 +242,8 @@ In `ask_permission` mode every command gates unless the per-task
 skips normal command gates; destructive-command floors and threat-output holds
 still require approval. On a threat hold (`pending_approval_kind: "threat"`),
 the task publishes a bounded, ANSI-stripped `pending_output_preview` centered
-around the matched rule (`pending_threat_rule`, `pending_preview_truncated`).
+around the first matched rule alongside all matched rule IDs (`pending_threat_rule`,
+`pending_threat_rules`, `pending_preview_truncated`).
 Gateway egress approvals are independent. MCP arguments are frozen before
 approval; callers must approve the exact proposal and structured arguments.
 

@@ -187,9 +187,9 @@ UI → POST /api/v1/chat → conductor.Engine.ChatWithHistory()
   → ChatResponse{intent:"suggest_command", proposals:[...]}
   → server checks agent.NeedsApproval(proposal, mode, false):
       - auto mode, non-destructive → server queues once & audits as actor "auto"
-      - gated / destructive → stored in ApprovalStore, shown to operator → POST /api/v1/chat/approve
+      - gated / destructive → stored in ApprovalStore, shown to operator → POST /api/v1/decisions/prop_<id>
   → execution.Store.Enqueue() → executor.ProcessFunc → gateway.CheckScope → sandbox.Bridge.Exec
-  → WS /ws/events fires execution.status events
+  → WS /ws/events fires execution.status and decision.changed events
 ```
 
 **Chat → agentic task:**
@@ -209,17 +209,18 @@ applies. In `auto`, ordinary commands run without prompting (chat proposals are
 queued directly by `HandleChat` and audited under actor `auto`), while
 destructive command floors and threat-output holds always gate in every mode.
 ```
-agent command requires approval → gate.Request() blocks the loop goroutine
-  → task/proposal status → awaiting_approval
-  → WS pushes pending_command + pending_risk (+ pending_output_preview on threat holds)
-  → operator: POST /api/v1/tasks/{id}/approve (agent) or /api/v1/chat/approve (single command)
-  → gate.Resolve(verdict) → loop resumes
+agent command / hold / pause requires decision → gate.Request() or store hold blocks
+  → GET /api/v1/sessions/{sessionID}/decisions projects command, output_release, egress, question, step_budget
+  → WS pushes task.status / execution.status / decision.changed
+  → operator: POST /api/v1/decisions/{id} (session_id required; errors OR-DEC-001..005)
+  → gate.Resolve(verdict) / store resolve → loop resumes
 ```
 The gate is a plain Go channel, and `Gate.Wait` is the only place that waits on it, until a verdict, a stop or a timeout. Proposals separately expire via a 20-minute TTL purger in `ApprovalStore`.
 Tasks also expose ephemeral `pending_approval_kind` (`command` or `threat`),
-`pending_output_preview` (bounded, ANSI-stripped excerpt centered on the matched
-threat rule), `pending_threat_rule`, `pending_preview_truncated`,
-`pending_mcp_tool` and JSON-encoded `pending_mcp_args`. Automated operator clients
+`pending_output_preview` (bounded, ANSI-stripped excerpt centered on the first
+matched threat rule), `pending_threat_rule`, `pending_threat_rules` (every matched
+rule ID), `pending_preview_truncated`, `pending_mcp_tool` and JSON-encoded
+`pending_mcp_args`. Automated operator clients
 must validate exact structured arguments and proposal identity; display labels
 are not executable authority. The arguments that were approved are the ones that
 run, and their output passes the same threat hold.
@@ -246,7 +247,7 @@ that depended on that approval and have no other matching allow. `allow_all`
 does not require temporary approvals. Local and same-subnet traffic, including
 the read-only policy listener, is outside this gateway FORWARD-chain boundary.
 
-IPC `set_egress_mode`/`get_egress_mode`; REST `GET/POST /api/v1/gateway/egress-mode`. `CheckScope` returns a `verdict` (`allow|block|needs_approval`) computed from the mode (a non-IP/hostname target is decided by the mode via `check_egress_unresolved`, no longer an "invalid IP" error). The orchestrator's `executor.RunScopedCommand` routes on the verdict: allow→run, block→`ErrOutOfScope`, needs_approval→`ErrEgressApprovalRequired`. **Mode does NOT persist across gateway restarts — it resets to `block_all` (fail-closed).** **Orthogonal to the agent approval mode:** the agent's `auto`/`ask_permission` governs whether a *command* needs operator sign-off; egress mode governs whether *external network access* is permitted. Two independent axes. See [Gateway documentation](docs/modules/gateway.md). The interactive per-destination approval round-trip for `ask` mode is fully implemented: a `needs_approval` verdict holds the execution in `execution.StatusAwaitingEgressApproval`; `POST /api/v1/executions/{id}/resolve-egress` → `execution.Store.ResolveEgress` → `executor.UnlockEgressTarget` (opens the gateway allow rule for the resolved target) → the execution is requeued (`StatusQueued`) and retried automatically. See `orchestrator/internal/api/handlers_execution.go`'s `HandleResolveEgress` for the wiring.
+IPC `set_egress_mode`/`get_egress_mode`; REST `GET/POST /api/v1/gateway/egress-mode`. `CheckScope` returns a `verdict` (`allow|block|needs_approval`) computed from the mode (a non-IP/hostname target is decided by the mode via `check_egress_unresolved`, no longer an "invalid IP" error). The orchestrator's `executor.RunScopedCommand` routes on the verdict: allow→run, block→`ErrOutOfScope`, needs_approval→`ErrEgressApprovalRequired`. **Mode does NOT persist across gateway restarts — it resets to `block_all` (fail-closed).** **Orthogonal to the agent approval mode:** the agent's `auto`/`ask_permission` governs whether a *command* needs operator sign-off; egress mode governs whether *external network access* is permitted. Two independent axes. See [Gateway documentation](docs/modules/gateway.md). The interactive per-destination approval round-trip for `ask` mode is fully implemented: a `needs_approval` verdict holds the execution in `execution.StatusAwaitingEgressApproval`; `POST /api/v1/decisions/egress_<id>` → `DecisionService.ResolveEgress` → `execution.Store.ResolveEgress` → `executor.UnlockEgressTarget` (opens the gateway allow rule for the resolved target) → the execution is requeued (`StatusQueued`) and retried automatically. See `orchestrator/internal/api/decisions.go` for the unified decision wiring.
 
 ### gateway (Rust trust boundary)
 

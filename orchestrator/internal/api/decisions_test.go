@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -203,18 +204,6 @@ func TestDecisionsResolveAndEventHubAndLegacyRoutes(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("expected decision.changed event")
-	}
-
-	// Legacy route POST /api/v1/chat/approve still works identically.
-	approvals.Put("s1", conductor.Proposal{
-		ID: "p-leg-1", Command: "uname -a", RiskLevel: "low", RequiresApproval: true,
-	})
-	wLeg := doDecisionReq(t, router, http.MethodPost, "/api/v1/chat/approve", map[string]any{
-		"session_id":  "s1",
-		"proposal_id": "p-leg-1",
-	})
-	if wLeg.Code != http.StatusOK {
-		t.Fatalf("legacy /chat/approve = %d: %s", wLeg.Code, wLeg.Body.String())
 	}
 }
 
@@ -426,10 +415,10 @@ func TestDecisionsRejectionAuditsAndForwardsReasonToModel(t *testing.T) {
 		t.Fatalf("reject decision = %d: %s", wRej.Code, wRej.Body.String())
 	}
 
-	// Rejected proposal cannot be approved later via legacy route.
-	wLate := doDecisionReq(t, router, http.MethodPost, "/api/v1/chat/approve", map[string]any{
-		"session_id":  "s1",
-		"proposal_id": "p-rej-1",
+	// Rejected proposal cannot be approved later.
+	wLate := doDecisionReq(t, router, http.MethodPost, "/api/v1/decisions/prop_p-rej-1", map[string]any{
+		"session_id": "s1",
+		"choice":     "approve",
 	})
 	if wLate.Code != http.StatusNotFound {
 		t.Fatalf("approving rejected proposal got %d, want 404", wLate.Code)
@@ -674,4 +663,80 @@ func TestDecisionsResolveRequiresSessionID(t *testing.T) {
 	if _, ok := approvals.OwnerSession("p-req-sid"); !ok {
 		t.Fatal("proposal should still be pending")
 	}
+}
+
+func TestLegacyDecisionRoutesRemoved(t *testing.T) {
+	router, _, _, _, _, _, _ := newDecisionTestRouter(t, time.Minute)
+	for _, path := range []string{
+		"/api/v1/chat/approve",
+		"/api/v1/tasks/t1/approve",
+		"/api/v1/executions/e1/resolve-egress",
+		"/api/v1/executions/e1/resolve-threat",
+	} {
+		w := doDecisionReq(t, router, http.MethodPost, path, map[string]any{})
+		if w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("legacy route %s still active: got HTTP %d (%s)", path, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestDecisionsAutoApprovePropagatesSetTaskAutoApproveError(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	tasks, err := agent.NewStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := eino.NewRunner(tasks, nil, nil, eino.Config{ApprovalMode: agent.ModeAskPermission})
+	tk, err := tasks.Create("s1", "audit host", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = tasks.Transition(tk.ID, agent.StatusPlanned, nil)
+	_ = tasks.Transition(tk.ID, agent.StatusRunning, nil)
+
+	// Start a real approval gate wait on this task via runner's store + real Gate?
+	// Use a runner wrapper that returns a real persistence error from SetTaskAutoApprove.
+	_ = tasks.Transition(tk.ID, agent.StatusAwaitingApproval, func(x *agent.Task) {
+		x.PendingProposalID = "p-auto-err"
+		x.PendingCommand = "ls -la"
+		x.PendingRisk = "low"
+		x.PendingApprovalKind = agent.ApprovalCommand
+	})
+	gate := agent.NewGate()
+	ch := gate.Request(tk.ID, "p-auto-err", "ls -la", "low")
+	waitDone := make(chan agent.Verdict, 1)
+	go func() {
+		v, _ := gate.Wait(t.Context(), tk.ID, ch, 5*time.Second)
+		waitDone <- v
+	}()
+	_ = db.Close()
+
+	wrapped := &decisionGateRunner{TaskRunner: runner, gate: gate}
+	router := NewRouter(Deps{
+		Config: &config.Config{OperatorAllowedPeers: "127.0.0.1/32"},
+		Tasks:  tasks,
+		Runner: wrapped,
+	})
+
+	w := doDecisionReq(t, router, http.MethodPost, "/api/v1/decisions/taskcmd_"+tk.ID+"_p-auto-err", map[string]any{
+		"session_id": "s1",
+		"choice":     "approve_auto",
+	})
+	if w.Code == http.StatusOK {
+		t.Fatalf("SetTaskAutoApprove error was swallowed: got HTTP 200 (%s)", w.Body.String())
+	}
+	<-waitDone
+}
+
+type decisionGateRunner struct {
+	agent.TaskRunner
+	gate *agent.Gate
+}
+
+func (r *decisionGateRunner) Approve(taskID, proposalID string, approved bool, reason string) error {
+	return r.gate.Resolve(taskID, proposalID, approved, reason)
 }

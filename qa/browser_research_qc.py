@@ -164,8 +164,9 @@ def agent_case(name, goal, required):
                 api('/tasks/' + tid + '/stop', {})
                 task = api('/tasks/' + tid)
                 break
-            api("/tasks/" + tid + "/approve", {
-                "proposal_id": task["pending_proposal_id"], "approved": True,
+            decision_prefix = "taskout_" if task.get("pending_approval_kind") == "threat" else "taskcmd_"
+            api("/decisions/" + decision_prefix + tid + "_" + task["pending_proposal_id"], {
+                "session_id": sid, "choice": "approve",
                 "reason": "Operator-authorized QC; exact structured tool, case arguments and prior evidence verified."})
             approvals.append({"command": command, "risk": task.get("pending_risk")})
             time.sleep(1)

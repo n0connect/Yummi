@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 
@@ -9,7 +8,6 @@ import (
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
-	"github.com/n0connect/yummi/orchestrator/internal/gateway"
 	"github.com/n0connect/yummi/orchestrator/internal/session"
 )
 
@@ -86,72 +84,4 @@ func HandleCancelExecution(store *execution.Store, sm *session.Manager) http.Han
 		})
 		writeJSON(w, http.StatusOK, rec)
 	}
-}
-
-// HandleResolveEgress settles an execution held in the egress-approval state
-// (gateway Ask mode). On approval it opens a temporary gateway allow rule for
-// the target and the execution resumes; on denial it ends as failed. This is
-// the operator-facing half of the egress "ask" round-trip — the orchestrator
-// holds the command fail-closed until the operator decides here.
-func handleResolveExecutionHold(
-	decisions *DecisionService,
-	prefix string,
-	resolve func(requestedSessionID, execID string, approved bool, reason string) (execution.Record, error),
-	fallback *apperr.Code,
-	known ...error,
-) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if decisions == nil || decisions.executions == nil {
-			writeError(w, apperr.ExecutionUnavailable, nil)
-			return
-		}
-		id := chi.URLParam(r, "id")
-		if !isValidSessionID(id) {
-			writeError(w, apperr.ExecutionIDInvalid, nil)
-			return
-		}
-		var req struct {
-			Approved bool   `json:"approved"`
-			Reason   string `json:"reason,omitempty"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, apperr.BodyInvalid, err)
-			return
-		}
-		decisionID := prefix + id
-		if !decisions.tryClaim(decisionID) {
-			writeError(w, apperr.DecisionAlreadyResolved, nil)
-			return
-		}
-		defer decisions.release(decisionID)
-
-		rec, err := resolve("", id, req.Approved, req.Reason)
-		if err != nil {
-			writeError(w, codeFor(err, fallback, known...), err)
-			return
-		}
-		writeJSON(w, http.StatusOK, rec)
-	}
-}
-
-func HandleResolveEgress(store *execution.Store, pc *gateway.Client, sm *session.Manager) http.HandlerFunc {
-	return handleResolveEgressWithDecisions(NewDecisionService(nil, store, nil, nil, pc, sm, nil, nil))
-}
-
-func handleResolveEgressWithDecisions(decisions *DecisionService) http.HandlerFunc {
-	return handleResolveExecutionHold(decisions, "egress_", decisions.ResolveEgress,
-		apperr.EgressNotResolved, execution.ErrExecutionNotFound, execution.ErrNotAwaitingEgress)
-}
-
-// HandleResolveThreatApproval settles a content-layer hold on a completed
-// single-command assistant execution. Approving lets the UI feed the already
-// sanitized output back into the conductor; rejecting keeps it out of the LLM
-// context while preserving it for the operator's audit trail.
-func HandleResolveThreatApproval(store *execution.Store, sm *session.Manager) http.HandlerFunc {
-	return handleResolveThreatWithDecisions(NewDecisionService(nil, store, nil, nil, nil, sm, nil, nil))
-}
-
-func handleResolveThreatWithDecisions(decisions *DecisionService) http.HandlerFunc {
-	return handleResolveExecutionHold(decisions, "execout_", decisions.ResolveExecutionThreat,
-		apperr.ThreatNotResolved, execution.ErrExecutionNotFound, execution.ErrNotAwaitingThreat)
 }

@@ -87,7 +87,12 @@ type ResolveDecisionResult struct {
 
 var decisionIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,140}$`)
 
-const maxExecThreatPreviewRunes = 1200
+const (
+	maxExecThreatPreviewRunes = 1200
+	// maxDecisionReasonLen is the single ceiling for operator rejection reasons
+	// and free-text pause answers sent to POST /api/v1/decisions/{id}.
+	maxDecisionReasonLen = 10000
+)
 
 // DecisionService is a thin coordination layer over the existing approval,
 // task, and execution stores. It owns no duplicate storage: every list reads
@@ -410,8 +415,8 @@ func parseDecisionID(id string) (prefix, primary, secondary string, ok bool) {
 }
 
 func checkSessionOwnership(requested, owner string) error {
-	if requested == "" {
-		return nil
+	if strings.TrimSpace(requested) == "" {
+		return apperr.New(apperr.FieldRequired, "session_id is required")
 	}
 	if normalizeSessionID(requested) != normalizeSessionID(owner) {
 		return apperr.New(apperr.DecisionSessionMismatch, "decision belongs to another session")
@@ -462,8 +467,7 @@ func (s *DecisionService) resolveProposalDecision(ctx context.Context, req Resol
 }
 
 // ApproveProposal atomically approves one chat proposal, audits it, enqueues
-// execution, and emits decision.changed. Shared by HandleChatApprove and
-// POST /api/v1/decisions/prop_<id>.
+// execution, and emits decision.changed. Backed by POST /api/v1/decisions/prop_<id>.
 func (s *DecisionService) ApproveProposal(ctx context.Context, sessionID, proposalID string) (conductor.PendingProposal, any, string, error) {
 	if s.approvals == nil {
 		return conductor.PendingProposal{}, nil, "", apperr.New(apperr.ProposalsUnavailable, "approval store not configured")
@@ -562,7 +566,7 @@ func (s *DecisionService) resolveTaskDecision(req ResolveDecisionRequest, kind D
 }
 
 // ResolveTaskApproval resolves a task's pending command or output-release gate.
-// Shared by HandleApproveTask and POST /api/v1/decisions/task{cmd,out}_*.
+// Backed by POST /api/v1/decisions/task{cmd,out}_*.
 func (s *DecisionService) ResolveTaskApproval(requestedSessionID, taskID, proposalID string, approved, autoApproveRest bool, reason string) (string, error) {
 	if s.runner == nil {
 		return "", apperr.New(apperr.AgentUnavailable, "agent runner not configured")
@@ -585,7 +589,10 @@ func (s *DecisionService) ResolveTaskApproval(requestedSessionID, taskID, propos
 		return "", err
 	}
 	if approved && autoApproveRest {
-		_ = s.runner.SetTaskAutoApprove(taskID, true)
+		if err := s.runner.SetTaskAutoApprove(taskID, true); err != nil {
+			slog.Warn("decisions: SetTaskAutoApprove failed", "task", taskID, "error", err)
+			return "", err
+		}
 	}
 	eventName := "assistant.task.approved"
 	action := "approved"
@@ -625,7 +632,7 @@ func (s *DecisionService) resolveExecutionDecision(
 }
 
 // ResolveEgress settles an execution held in StatusAwaitingEgressApproval.
-// Shared by HandleResolveEgress and POST /api/v1/decisions/egress_<id>.
+// Backed by POST /api/v1/decisions/egress_<id>.
 func (s *DecisionService) ResolveEgress(requestedSessionID, execID string, approved bool, reason string) (execution.Record, error) {
 	if s.executions == nil {
 		return execution.Record{}, apperr.New(apperr.ExecutionUnavailable, "execution store not configured")
@@ -675,7 +682,7 @@ func (s *DecisionService) ResolveEgress(requestedSessionID, execID string, appro
 }
 
 // ResolveExecutionThreat settles an execution held in StatusAwaitingThreatApproval.
-// Shared by HandleResolveThreatApproval and POST /api/v1/decisions/execout_<id>.
+// Backed by POST /api/v1/decisions/execout_<id>.
 func (s *DecisionService) ResolveExecutionThreat(requestedSessionID, execID string, approved bool, reason string) (execution.Record, error) {
 	if s.executions == nil {
 		return execution.Record{}, apperr.New(apperr.ExecutionUnavailable, "execution store not configured")
@@ -830,8 +837,8 @@ func HandleResolveDecision(svc *DecisionService) http.HandlerFunc {
 			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
-		if len(req.Reason) > 10000 {
-			reject(w, apperr.FieldTooLong, "reason cannot exceed 10000 characters")
+		if len(req.Reason) > maxDecisionReasonLen {
+			reject(w, apperr.FieldTooLong, "reason cannot exceed %d characters", maxDecisionReasonLen)
 			return
 		}
 		req.DecisionID = id

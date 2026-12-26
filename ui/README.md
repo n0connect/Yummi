@@ -95,9 +95,9 @@ The UI communicates with orchestrator via:
 | Endpoint | Method | Purpose |
 |---|---|---|
 | `/api/v1/chat` | POST | Send chat message, start agentic task |
-| `/api/v1/chat/approve` | POST | Approve a proposal by ID |
+| `/api/v1/sessions/{sessionID}/decisions` | GET | List pending operator decisions (`command`, `output_release`, `egress`, `question`, `step_budget`) |
+| `/api/v1/decisions/{id}` | POST | Resolve a pending operator decision (`session_id` required; `OR-DEC-001`..`OR-DEC-005` on error) |
 | `/api/v1/tasks/{id}` | GET | Poll task state |
-| `/api/v1/tasks/{id}/approve` | POST | Approve agent gate |
 | `/api/v1/tasks/{id}/auto-approve` | POST | Set per-task auto-approval toggle |
 | `/api/v1/agent-terminals` | GET | List active persistent background tmux sessions |
 | `/api/v1/agent-terminals/{id}` | GET | Fetch terminal state and recent screen/scrollback lines |
@@ -108,7 +108,7 @@ The UI communicates with orchestrator via:
 | `/api/v1/sessions/{sessionID}/report` | GET | Generate exportable reports (HackerOne, Bugcrowd, Executive, JSON) |
 | `/api/v1/proxy/inject` | POST | Inject HTTP request/response flows into knowledge graph |
 | `/api/v1/operator/briefing` | GET | Surfaced tactics, skills, and findings for operator |
-| `/ws/events` | WS | Event envelopes with bounded lifecycle replay; chat/output chunks are live-only |
+| `/ws/events` | WS | Event envelopes with bounded lifecycle replay (`execution.status`, `task.status`, `decision.changed`, etc.); chat/output chunks are live-only |
 | `/ws/terminal` | WS | PTY terminal stream (Bash tab) |
 | `/ws/desktop` | WS | noVNC / websockify stream (Desktop tab) |
 | `/api/v1/system/web-search` | GET/POST | Query or toggle operator web-search capability |

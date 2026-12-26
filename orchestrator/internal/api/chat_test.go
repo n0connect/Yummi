@@ -398,8 +398,8 @@ func TestChatAutoModeGatingAndAudit(t *testing.T) {
 		t.Fatalf("expected exactly one auto-enqueued execution for whoami, got %+v", recs)
 	}
 
-	// Trying to approve the auto-executed proposal ID via /chat/approve must fail (never runs twice).
-	dup := postJSON("/api/v1/chat/approve", `{"session_id":"sess-auto-1","proposal_id":"`+recs[0].ProposalID+`"}`)
+	// Trying to approve the auto-executed proposal ID via /decisions must fail (never runs twice).
+	dup := postJSON("/api/v1/decisions/prop_"+recs[0].ProposalID, `{"session_id":"sess-auto-1","choice":"approve"}`)
 	if dup.Code == http.StatusOK {
 		t.Fatalf("auto-executed proposal must not be approvable again, got 200: %s", dup.Body.String())
 	}
@@ -446,14 +446,14 @@ func TestChatAutoModeGatingAndAudit(t *testing.T) {
 
 	// Operator approves the first proposal explicitly: runs once, audited as actor=user.
 	firstID := askResp.Data.Proposals[0].ID
-	okApprove := postJSON("/api/v1/chat/approve", `{"session_id":"sess-ask-1","proposal_id":"`+firstID+`"}`)
+	okApprove := postJSON("/api/v1/decisions/prop_"+firstID, `{"session_id":"sess-ask-1","choice":"approve"}`)
 	if okApprove.Code != http.StatusOK {
 		t.Fatalf("operator approve failed: %d %s", okApprove.Code, okApprove.Body.String())
 	}
 	if got := executions.ListBySession("sess-ask-1", 10); len(got) != 1 {
 		t.Fatalf("expected 1 execution after operator approve, got %+v", got)
 	}
-	secondApprove := postJSON("/api/v1/chat/approve", `{"session_id":"sess-ask-1","proposal_id":"`+firstID+`"}`)
+	secondApprove := postJSON("/api/v1/decisions/prop_"+firstID, `{"session_id":"sess-ask-1","choice":"approve"}`)
 	if secondApprove.Code == http.StatusOK {
 		t.Fatalf("second operator approve must fail, got 200: %s", secondApprove.Body.String())
 	}
