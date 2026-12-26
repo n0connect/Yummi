@@ -1,7 +1,8 @@
+import type { ServerErrorCode } from '../../entities/types'
+
 // Turkish texts of the orchestrator's error codes (orchestrator/internal/apperr/
-// codes.go). The English text arrives with the response itself. serverMessages.
-// test.ts reads the Go registry and fails when a code has no text here.
-export const SERVER_MESSAGES_TR: Record<string, string> = {
+// codes.go), type-checked against the generated OpenAPI ServerErrorCode union.
+export const SERVER_MESSAGES_TR: Record<ServerErrorCode, string> = {
   'OR-GEN-001': 'Beklenmeyen bir hata oluştu. Ayrıntı LOGS sekmesinde.',
   'OR-GEN-002': 'Veri kaydetmeye ya da göndermeye hazırlanamadı.',
   'OR-REQ-001': 'İstek gövdesi geçerli değil.',

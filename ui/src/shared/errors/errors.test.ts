@@ -5,8 +5,16 @@ import { AppError, codeOf, describeError, errorFromResponse, isAbort } from './e
 import { SERVER_MESSAGES_TR } from './serverMessages'
 
 const GO_REGISTRY = resolve('../orchestrator/internal/apperr/codes.go')
+const OPENAPI_SPEC = resolve('./openapi.json')
 
 describe('server messages', () => {
+  it('matches every ServerErrorCode in the generated OpenAPI spec', () => {
+    const spec = JSON.parse(readFileSync(OPENAPI_SPEC, 'utf8'))
+    const codes: string[] = spec.components?.schemas?.ServerErrorCode?.enum ?? []
+    expect(codes.length).toBeGreaterThan(50)
+    expect(Object.keys(SERVER_MESSAGES_TR).sort()).toEqual([...codes].sort())
+  })
+
   // The image build only sees ui/; CI and `make test` run on the whole checkout.
   it.skipIf(!existsSync(GO_REGISTRY))('has a text for every code of the Go registry and no others', () => {
     const registry = readFileSync(GO_REGISTRY, 'utf8')

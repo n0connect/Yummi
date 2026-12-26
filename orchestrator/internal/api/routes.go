@@ -76,6 +76,9 @@ func NewRouter(d Deps) http.Handler {
 	// Health check (container probes, CLI readiness)
 	r.Get("/healthz", HandleHealthz)
 
+	// Authoritative OpenAPI 3.1 contract (/api/v1/openapi.json, /api/v1/openapi.yaml, /api/v1/docs)
+	RegisterOpenAPI(r)
+
 	// REST API
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(JSONContentType)

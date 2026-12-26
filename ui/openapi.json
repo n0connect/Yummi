@@ -1,0 +1,2839 @@
+{
+  "components": {
+    "schemas": {
+      "ActivityEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "parent_task_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "task_id",
+          "kind",
+          "summary",
+          "timestamp"
+        ],
+        "type": "object"
+      },
+      "AgentCapabilities": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_mode": {
+            "type": "string"
+          },
+          "backend": {
+            "type": "string"
+          },
+          "context_window": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "execution_model": {
+            "type": "string"
+          },
+          "max_concurrent_sub_agents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "max_handoff_depth": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "memory_enabled": {
+            "type": "boolean"
+          },
+          "native_tool_calling": {
+            "type": "boolean"
+          },
+          "recovery_model": {
+            "type": "string"
+          },
+          "resumable": {
+            "type": "boolean"
+          },
+          "retrieval_model": {
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "skill_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "skill_governance": {
+            "type": "string"
+          },
+          "skills_enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "backend",
+          "execution_model",
+          "recovery_model",
+          "resumable",
+          "native_tool_calling",
+          "approval_mode",
+          "roles",
+          "max_handoff_depth",
+          "max_concurrent_sub_agents",
+          "memory_enabled",
+          "retrieval_model",
+          "skills_enabled",
+          "skill_count",
+          "context_window",
+          "skill_governance"
+        ],
+        "type": "object"
+      },
+      "AgentDelegationRun": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "parent_task_id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "started_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subgoal": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "parent_task_id",
+          "role",
+          "subgoal",
+          "status",
+          "started_at"
+        ],
+        "type": "object"
+      },
+      "AgentTask": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_approve_non_critical": {
+            "type": "boolean"
+          },
+          "checkpoint": {
+            "$ref": "#/components/schemas/Checkpoint"
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "finding_records": {
+            "items": {
+              "$ref": "#/components/schemas/FindingRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "findings": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "goal": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "parent_task_id": {
+            "type": "string"
+          },
+          "pause_id": {
+            "type": "string"
+          },
+          "pause_kind": {
+            "type": "string"
+          },
+          "pending_approval_kind": {
+            "type": "string"
+          },
+          "pending_command": {
+            "type": "string"
+          },
+          "pending_mcp_args": {
+            "type": "string"
+          },
+          "pending_mcp_tool": {
+            "type": "string"
+          },
+          "pending_output_preview": {
+            "type": "string"
+          },
+          "pending_preview_truncated": {
+            "type": "boolean"
+          },
+          "pending_proposal_id": {
+            "type": "string"
+          },
+          "pending_risk": {
+            "type": "string"
+          },
+          "pending_threat_rule": {
+            "type": "string"
+          },
+          "pending_threat_rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "plan": {
+            "items": {
+              "$ref": "#/components/schemas/PlanStep"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "question": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "step_budget": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "steps_used": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "tokens_used": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "goal",
+          "status",
+          "steps_used",
+          "step_budget",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "AgentTerminal": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          },
+          "windows": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "windows",
+          "size",
+          "created"
+        ],
+        "type": "object"
+      },
+      "AssetNode": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "parent_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "type",
+          "value",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "AssetTree": {
+        "additionalProperties": false,
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/AssetTree"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "parent_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "type",
+          "value",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "AuditEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "event_type": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "payload": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "timestamp",
+          "event_type",
+          "actor",
+          "payload"
+        ],
+        "type": "object"
+      },
+      "ChatProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "force_approval_reason": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "requires_approval": {
+            "type": "boolean"
+          },
+          "risk_level": {
+            "type": "string"
+          },
+          "target_mcp_server": {
+            "type": "string"
+          },
+          "target_tool": {
+            "type": "string"
+          },
+          "tool_args": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "command",
+          "rationale",
+          "risk_level",
+          "requires_approval"
+        ],
+        "type": "object"
+      },
+      "ChatResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "format": "double",
+            "type": "number"
+          },
+          "intent": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/ChatProposal"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "references": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "task_goal": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "intent",
+          "message",
+          "confidence"
+        ],
+        "type": "object"
+      },
+      "ChatStreamEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "delta": {
+            "type": "string"
+          },
+          "done": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "turn_id",
+          "done"
+        ],
+        "type": "object"
+      },
+      "Checkpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "guidance": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "pause_id": {
+            "type": "string"
+          },
+          "pause_kind": {
+            "type": "string"
+          },
+          "resume_after_restart": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionChoice"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "forced_reason": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "mcp_args": {
+            "type": "string"
+          },
+          "mcp_tool": {
+            "type": "string"
+          },
+          "output_preview": {
+            "type": "string"
+          },
+          "preview_truncated": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "risk": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "sub_task": {
+            "type": "boolean"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "threat_rule": {
+            "type": "string"
+          },
+          "threat_rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "session_id",
+          "subject",
+          "created_at",
+          "choices"
+        ],
+        "type": "object"
+      },
+      "DecisionChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "ExecutionRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "egress_target": {
+            "type": "string"
+          },
+          "elapsed_secs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mcp_args": {
+            "type": "string"
+          },
+          "mcp_tool": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "output": {
+            "type": "string"
+          },
+          "output_chunk": {
+            "type": "string"
+          },
+          "output_source": {
+            "type": "string"
+          },
+          "pinned_ips": {
+            "type": "string"
+          },
+          "proposal_id": {
+            "type": "string"
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "sanitized_error": {
+            "type": "string"
+          },
+          "sanitized_output": {
+            "type": "string"
+          },
+          "security_banner": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "proposal_id",
+          "command",
+          "mode",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "description": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "target_id": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "severity",
+          "title",
+          "description",
+          "evidence",
+          "source",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "FindingRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "oracle_kind": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "verdict"
+        ],
+        "type": "object"
+      },
+      "GatewayAuditRow": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "type": "string"
+          },
+          "dst_ip": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "src_ip": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "timestamp",
+          "src_ip",
+          "dst_ip",
+          "decision",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "GatewayEgressModeResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "GatewayRule": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "network",
+          "description",
+          "expires_at",
+          "source"
+        ],
+        "type": "object"
+      },
+      "GatewayStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "enforcement_generation": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "last_reconcile_error": {
+            "type": "string"
+          },
+          "level": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "policy_kernel_consistent": {
+            "type": "boolean"
+          },
+          "rules_active": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "uptime_secs": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level",
+          "rules_active",
+          "policy_kernel_consistent",
+          "enforcement_generation",
+          "status"
+        ],
+        "type": "object"
+      },
+      "LogEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "attrs": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "level": {
+            "type": "string"
+          },
+          "msg": {
+            "type": "string"
+          },
+          "t": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "t",
+          "level",
+          "msg"
+        ],
+        "type": "object"
+      },
+      "ModuleStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "details": {
+            "type": "string"
+          },
+          "meta": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "uptime_secs": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "status"
+        ],
+        "type": "object"
+      },
+      "OperatorBriefing": {
+        "additionalProperties": false,
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "goal": {
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SkillInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tactics": {
+            "items": {
+              "$ref": "#/components/schemas/Tactic"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "goal",
+          "tool",
+          "skills",
+          "tactics",
+          "findings"
+        ],
+        "type": "object"
+      },
+      "PendingSkill": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "draft_yaml": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "reject_reason": {
+            "type": "string"
+          },
+          "resolved_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "threat_scan_result": {
+            "type": "string"
+          },
+          "trajectory": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "origin",
+          "task_id",
+          "session_id",
+          "name",
+          "draft_yaml",
+          "trajectory",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "PersistentContext": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "key",
+          "value",
+          "origin",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "PlanStep": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "duration": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "retry_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "description",
+          "status"
+        ],
+        "type": "object"
+      },
+      "Problem": {
+        "additionalProperties": false,
+        "properties": {
+          "cause": {
+            "$ref": "#/components/schemas/ProblemCause"
+          },
+          "code": {
+            "$ref": "#/components/schemas/ServerErrorCode"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "status": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code"
+        ],
+        "type": "object"
+      },
+      "ProblemCause": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "title"
+        ],
+        "type": "object"
+      },
+      "Provenance": {
+        "additionalProperties": false,
+        "properties": {
+          "origin": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "origin"
+        ],
+        "type": "object"
+      },
+      "ProxyStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "ca_installed": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "supported_protocols": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "supported_sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "mode",
+          "ca_installed",
+          "supported_protocols",
+          "supported_sources"
+        ],
+        "type": "object"
+      },
+      "ResolveDecisionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "choice"
+        ],
+        "type": "object"
+      },
+      "ResolveDecisionResult": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "type": "string"
+          },
+          "execution": {},
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "proposal": {},
+          "reply": {
+            "type": "string"
+          },
+          "resolved": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "session_id",
+          "choice",
+          "resolved"
+        ],
+        "type": "object"
+      },
+      "ScopeRule": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "pattern",
+          "kind",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "ScopeVerdict": {
+        "additionalProperties": false,
+        "properties": {
+          "in_scope": {
+            "type": "boolean"
+          },
+          "matched_rule": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "in_scope",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "ServerChatMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "payload": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "role",
+          "content",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "ServerErrorCode": {
+        "description": "Registered orchestrator RFC 9457 error code (OR-*-*).",
+        "enum": [
+          "OR-ACC-001",
+          "OR-ACC-002",
+          "OR-AGT-001",
+          "OR-AGT-002",
+          "OR-AGT-003",
+          "OR-AGT-004",
+          "OR-AGT-005",
+          "OR-AGT-006",
+          "OR-AGT-007",
+          "OR-AGT-008",
+          "OR-AGT-009",
+          "OR-AGT-010",
+          "OR-AGT-012",
+          "OR-AGT-014",
+          "OR-AGT-015",
+          "OR-AGT-016",
+          "OR-AGT-017",
+          "OR-AGT-018",
+          "OR-AGT-019",
+          "OR-BRK-001",
+          "OR-BRK-002",
+          "OR-BRK-003",
+          "OR-BRK-004",
+          "OR-CFG-001",
+          "OR-CFG-002",
+          "OR-CFG-003",
+          "OR-CFG-004",
+          "OR-CFG-005",
+          "OR-CFG-006",
+          "OR-CFG-007",
+          "OR-CFG-008",
+          "OR-DB-001",
+          "OR-DB-002",
+          "OR-DB-003",
+          "OR-DB-004",
+          "OR-DB-005",
+          "OR-DB-006",
+          "OR-DB-007",
+          "OR-DEC-001",
+          "OR-DEC-002",
+          "OR-DEC-003",
+          "OR-DEC-004",
+          "OR-DEC-005",
+          "OR-EXE-001",
+          "OR-EXE-002",
+          "OR-EXE-003",
+          "OR-EXE-004",
+          "OR-EXE-005",
+          "OR-EXE-006",
+          "OR-EXE-007",
+          "OR-EXE-008",
+          "OR-EXE-009",
+          "OR-EXE-010",
+          "OR-EXE-011",
+          "OR-EXE-012",
+          "OR-EXE-013",
+          "OR-EXE-014",
+          "OR-GEN-001",
+          "OR-GEN-002",
+          "OR-GTW-001",
+          "OR-GTW-002",
+          "OR-GTW-003",
+          "OR-GTW-004",
+          "OR-GTW-005",
+          "OR-GTW-006",
+          "OR-GTW-007",
+          "OR-GTW-008",
+          "OR-GTW-009",
+          "OR-GTW-010",
+          "OR-GTW-011",
+          "OR-GTW-012",
+          "OR-GTW-013",
+          "OR-KNW-001",
+          "OR-KNW-002",
+          "OR-KNW-003",
+          "OR-KNW-004",
+          "OR-KNW-005",
+          "OR-KNW-006",
+          "OR-KNW-007",
+          "OR-KNW-008",
+          "OR-LLM-001",
+          "OR-LLM-002",
+          "OR-LLM-003",
+          "OR-LLM-004",
+          "OR-LLM-005",
+          "OR-LLM-006",
+          "OR-MCP-001",
+          "OR-PRP-001",
+          "OR-PRP-002",
+          "OR-REQ-001",
+          "OR-REQ-002",
+          "OR-REQ-003",
+          "OR-REQ-004",
+          "OR-REQ-005",
+          "OR-REQ-006",
+          "OR-REQ-007",
+          "OR-REQ-008",
+          "OR-REQ-009",
+          "OR-REQ-010",
+          "OR-REQ-011",
+          "OR-REQ-012",
+          "OR-REQ-013",
+          "OR-REQ-014",
+          "OR-SBX-001",
+          "OR-SBX-002",
+          "OR-SBX-003",
+          "OR-SBX-004",
+          "OR-SBX-005",
+          "OR-SBX-006",
+          "OR-SBX-007",
+          "OR-SBX-008",
+          "OR-SBX-009",
+          "OR-SES-001",
+          "OR-SES-002",
+          "OR-SKL-001",
+          "OR-SKL-002",
+          "OR-SKL-003",
+          "OR-SKL-004",
+          "OR-SKL-005",
+          "OR-SKL-006",
+          "OR-SKL-007",
+          "OR-SKL-008",
+          "OR-SKL-009"
+        ],
+        "type": "string"
+      },
+      "SessionSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "gateway_level": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "updated_at",
+          "status",
+          "gateway_level"
+        ],
+        "type": "object"
+      },
+      "SkillInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "knowledge": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          },
+          "references": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "triggers": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "name",
+          "description",
+          "triggers",
+          "tools",
+          "knowledge",
+          "provenance",
+          "digest"
+        ],
+        "type": "object"
+      },
+      "SystemStatusResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "checked_at": {
+            "type": "string"
+          },
+          "modules": {
+            "items": {
+              "$ref": "#/components/schemas/ModuleStatus"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "overall": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "overall",
+          "modules",
+          "checked_at"
+        ],
+        "type": "object"
+      },
+      "Tactic": {
+        "additionalProperties": false,
+        "properties": {
+          "command_pattern": {
+            "type": "string"
+          },
+          "context_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "hit_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tool",
+          "command_pattern",
+          "outcome",
+          "hit_count",
+          "last_used_at",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "Target": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "in_scope": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "value",
+          "in_scope",
+          "notes",
+          "created_at"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Yummi Orchestrator API",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/agent-terminals": {
+      "get": {
+        "operationId": "listAgentTerminals",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentTerminal"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List active agent tmux terminals"
+      }
+    },
+    "/api/v1/agent/capabilities": {
+      "get": {
+        "operationId": "getAgentCapabilities",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCapabilities"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "Active agent runtime capabilities"
+      }
+    },
+    "/api/v1/agent/delegations": {
+      "get": {
+        "operationId": "listAgentDelegations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentDelegationRun"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List active and recent specialist delegations"
+      }
+    },
+    "/api/v1/chat": {
+      "post": {
+        "operationId": "postChat",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "Send chat turn to conductor"
+      }
+    },
+    "/api/v1/decisions/{id}": {
+      "post": {
+        "operationId": "resolveDecision",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolveDecisionResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "Resolve an operator decision"
+      }
+    },
+    "/api/v1/executions/{id}": {
+      "get": {
+        "operationId": "getExecution",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionRecord"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "Get execution record"
+      }
+    },
+    "/api/v1/gateway/audit": {
+      "get": {
+        "operationId": "listGatewayAudit",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GatewayAuditRow"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List gateway audit rows"
+      }
+    },
+    "/api/v1/gateway/egress-mode": {
+      "get": {
+        "operationId": "getGatewayEgressMode",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayEgressModeResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "Get gateway egress mode"
+      }
+    },
+    "/api/v1/gateway/rules": {
+      "get": {
+        "operationId": "listGatewayRules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GatewayRule"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List active gateway policy rules"
+      }
+    },
+    "/api/v1/gateway/status": {
+      "get": {
+        "operationId": "getGatewayStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "Get gateway daemon status"
+      }
+    },
+    "/api/v1/operator/briefing": {
+      "get": {
+        "operationId": "getOperatorBriefing",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorBriefing"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "Get operator briefing"
+      }
+    },
+    "/api/v1/proxy/status": {
+      "get": {
+        "operationId": "getProxyStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProxyStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "Get proxy bridge status"
+      }
+    },
+    "/api/v1/sessions": {
+      "get": {
+        "operationId": "listSessions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionSummary"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List pentest sessions"
+      }
+    },
+    "/api/v1/sessions/{id}": {
+      "get": {
+        "operationId": "getSession",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionSummary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "Get session summary"
+      }
+    },
+    "/api/v1/sessions/{id}/messages": {
+      "get": {
+        "operationId": "listMessages",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ServerChatMessage"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List persisted chat messages"
+      }
+    },
+    "/api/v1/sessions/{sessionID}/activity": {
+      "get": {
+        "operationId": "listActivity",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityEvent"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List task activity events"
+      }
+    },
+    "/api/v1/sessions/{sessionID}/assets": {
+      "get": {
+        "operationId": "listAssets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AssetTree"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List session asset tree"
+      },
+      "post": {
+        "operationId": "createAsset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetNode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetNode"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "Create asset node"
+      }
+    },
+    "/api/v1/sessions/{sessionID}/audit": {
+      "get": {
+        "operationId": "listAudit",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AuditEvent"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List session audit events"
+      }
+    },
+    "/api/v1/sessions/{sessionID}/context": {
+      "get": {
+        "operationId": "listContext",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PersistentContext"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List persistent memory entries"
+      }
+    },
+    "/api/v1/sessions/{sessionID}/decisions": {
+      "get": {
+        "operationId": "listDecisions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Decision"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List pending operator decisions"
+      }
+    },
+    "/api/v1/sessions/{sessionID}/executions": {
+      "get": {
+        "operationId": "listExecutions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExecutionRecord"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List command executions"
+      }
+    },
+    "/api/v1/sessions/{sessionID}/findings": {
+      "get": {
+        "operationId": "listFindings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Finding"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List session findings"
+      }
+    },
+    "/api/v1/sessions/{sessionID}/scope-rules": {
+      "get": {
+        "operationId": "listScopeRules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ScopeRule"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List program scope rules"
+      }
+    },
+    "/api/v1/sessions/{sessionID}/scope-rules/classify": {
+      "post": {
+        "operationId": "classifyScope",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopeVerdict"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "Classify target against program scope"
+      }
+    },
+    "/api/v1/sessions/{sessionID}/targets": {
+      "get": {
+        "operationId": "listTargets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Target"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List session targets"
+      }
+    },
+    "/api/v1/sessions/{sessionID}/tasks": {
+      "get": {
+        "operationId": "listTasks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentTask"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List session agent tasks"
+      }
+    },
+    "/api/v1/skills": {
+      "get": {
+        "operationId": "listSkills",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SkillInfo"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List available skill playbooks"
+      }
+    },
+    "/api/v1/skills/pending": {
+      "get": {
+        "operationId": "listPendingSkills",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PendingSkill"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List curator-drafted pending skills"
+      }
+    },
+    "/api/v1/system/logs": {
+      "get": {
+        "operationId": "getSystemLogs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LogEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "Stream orchestrator structured logs"
+      }
+    },
+    "/api/v1/system/status": {
+      "get": {
+        "operationId": "getSystemStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemStatusResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "Aggregated system module health status"
+      }
+    },
+    "/api/v1/tactics": {
+      "get": {
+        "operationId": "listTactics",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Tactic"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "List learned procedural tactics"
+      }
+    },
+    "/api/v1/tasks/{id}": {
+      "get": {
+        "operationId": "getTask",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTask"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "Get agent task"
+      }
+    },
+    "/healthz": {
+      "get": {
+        "operationId": "getHealthz",
+        "responses": {
+          "200": {
+            "description": "Healthy"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "Orchestrator liveness probe"
+      }
+    },
+    "/ws/events": {
+      "get": {
+        "operationId": "getStreamEvents",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatStreamEvent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 error problem"
+          }
+        },
+        "summary": "WebSocket event stream schema reference"
+      }
+    }
+  }
+}

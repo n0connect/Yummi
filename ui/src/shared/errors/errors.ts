@@ -55,9 +55,11 @@ export async function errorFromResponse(response: Response): Promise<AppError> {
   return new AppError(problem.code ?? 'UI-NET-002', summary, problem)
 }
 
+const serverMessages: Readonly<Record<string, string>> = SERVER_MESSAGES_TR
+
 function messageOf(code: string, title?: string): string | undefined {
   if (code in UI_CODES) return t(UI_CODES[code as UICode])
-  return LANG === 'tr' ? (SERVER_MESSAGES_TR[code] ?? title) : title
+  return LANG === 'tr' ? (serverMessages[code] ?? title) : title
 }
 
 /**

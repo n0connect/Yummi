@@ -13,6 +13,7 @@
     "test": "vitest run",
     "lint": "eslint src",
     "knip": "knip",
+    "gen:api": "openapi-typescript openapi.json -o src/entities/api.generated.ts",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\""
   },
   "dependencies": {
@@ -44,6 +45,7 @@
     "eslint-plugin-react-hooks": "^5.1.0",
     "jsdom": "^31.3.0",
     "knip": "^6.58.0",
+    "openapi-typescript": "^7.13.0",
     "prettier": "^3.4.2",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.19.0",
