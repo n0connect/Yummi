@@ -26,10 +26,13 @@ type Query struct {
 }
 
 // MemoryItem is one retrieved, pre-formatted memory line.
-// Kind is "context", "finding", or "tactic".
+// Kind is "context", "finding", or "tactic". Author and RecordedAt are empty
+// for a tactic, which belongs to no engagement and no writer.
 type MemoryItem struct {
-	Kind string `json:"kind"`
-	Text string `json:"text"`
+	Kind       string `json:"kind"`
+	Text       string `json:"text"`
+	Author     string `json:"author,omitempty"`      // "operator", "agent" or "subagent"
+	RecordedAt int64  `json:"recorded_at,omitempty"` // unix seconds, last write
 }
 
 // RetrievalStrategy selects relevant memory for a step. StructuredRetrieval
@@ -119,6 +122,8 @@ func contextItems(contexts []PersistentContext) []MemoryItem {
 		items = append(items, MemoryItem{
 			Kind: "context",
 			Text: fmt.Sprintf("[%s] %s", pc.Key, boundedMemoryText(pc.Value, 1200)),
+
+			Author: pc.Origin, RecordedAt: pc.UpdatedAt,
 		})
 	}
 	return items
@@ -131,9 +136,20 @@ func findingItems(findings []Finding, limit int) []MemoryItem {
 		items = append(items, MemoryItem{
 			Kind: "finding",
 			Text: fmt.Sprintf("[%s] %s — %s", f.Severity, f.Title, f.Description),
+
+			Author: findingAuthor(f.Source), RecordedAt: f.CreatedAt,
 		})
 	}
 	return items
+}
+
+// findingAuthor names a finding's writer the way notes do: the source "manual"
+// is what the operator entered.
+func findingAuthor(source string) string {
+	if source == "manual" {
+		return "operator"
+	}
+	return source
 }
 
 // relevantContexts ranks session-scoped persistent contexts by lexical overlap

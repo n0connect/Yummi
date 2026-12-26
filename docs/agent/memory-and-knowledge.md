@@ -167,7 +167,11 @@ The similarity score between goal embedding $\mathbf{u}$ and stored tactic embed
 
 $$\text{sim}(\mathbf{u}, \mathbf{v}) = \frac{\mathbf{u} \cdot \mathbf{v}}{\|\mathbf{u}\| \|\mathbf{v}\|} = \frac{\sum_{i=1}^d u_i v_i}{\sqrt{\sum_{i=1}^d u_i^2} \sqrt{\sum_{i=1}^d v_i^2}}$$
 
-When ranking tactics, the system applies an outcome multiplier (successful tactics are weighted higher than failed ones at equivalent similarity).
+When ranking tactics, the system applies an outcome multiplier (successful tactics are weighted higher than failed ones at equivalent similarity). Notes, findings and tactics are ranked by one search (`nearest` in `knowledge/embeddings.go`); notes and findings need a similarity of 0.35, tactics a weighted score of 0.5.
+
+The commands a task already ran are not recalled, and their tools are the ones `StructuredRetrieval` looks tactics up for. So a first run gets no tactics from it, and a resumed run does.
+
+In the MEMORY block each note and finding carries its age and writer (`operator`, `agent`, `subagent`; the role of a specialist is not stored), and the header says that an old one may be outdated.
 
 ---
 

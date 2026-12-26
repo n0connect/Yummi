@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
@@ -226,5 +227,37 @@ func TestTaskBriefRecallsByRanToolsWithoutRanCommands(t *testing.T) {
 	}
 	if strings.Contains(brief, "nmap -sV <TARGET>") || strings.Contains(brief, "gobuster") {
 		t.Fatalf("a ran command and an unused tool must not be recalled:\n%s", brief)
+	}
+}
+
+// Notes and findings reach the brief with their age and writer.
+func TestTaskBriefShowsAgeAndWriter(t *testing.T) {
+	store, known := fileStores(t)
+	ctx := context.Background()
+	if err := known.RecordContext(ctx, knowledge.PersistentContext{
+		SessionID: "sess-who", Key: "scope", Value: "stay off the mail host", Origin: "operator",
+	}); err != nil {
+		t.Fatalf("RecordContext: %v", err)
+	}
+	for _, f := range []knowledge.Finding{
+		{SessionID: "sess-who", Severity: "low", Title: "entered by hand"},
+		{SessionID: "sess-who", Severity: "low", Title: "seen in a run", Source: "agent", CreatedAt: time.Now().Add(-73 * time.Hour).Unix()},
+	} {
+		if err := known.RecordFinding(ctx, f); err != nil {
+			t.Fatalf("RecordFinding: %v", err)
+		}
+	}
+	r := NewRunner(store, nil, nil, Config{Retrieval: knowledge.NewStructuredRetrieval(known)})
+
+	brief := r.taskBrief(ctx, taskRef{store: store, sessionID: "sess-who", taskID: "t"}, "assess the host", nil)
+	for _, want := range []string{
+		"(today, by operator) [scope] stay off the mail host",
+		"(today, by operator) [low] entered by hand",
+		"(3 days ago, by agent) [low] seen in a run",
+		"may be outdated",
+	} {
+		if !strings.Contains(brief, want) {
+			t.Fatalf("brief lacks %q:\n%s", want, brief)
+		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
@@ -123,7 +124,7 @@ func TestFormatMemoryFramingSectionsAndFooter(t *testing.T) {
 		{Kind: "tactic", Text: "gobuster dir -u <TARGET> (worked 2x)"},
 		{Kind: "finding", Text: "[high] SMB signing disabled — relay possible"},
 		{Kind: "context", Text: "[db] mysql on 10.0.0.5:3306"},
-	}, memoryBlockBudget)
+	}, memoryBlockBudget, time.Now())
 	if strings.Contains(out, "don't rediscover") {
 		t.Fatal("the block must not tell the model to trust memory blindly")
 	}
@@ -140,7 +141,7 @@ func TestFormatMemoryFramingSectionsAndFooter(t *testing.T) {
 		t.Fatalf("a tactic block must carry the <TARGET> rule:\n%s", out)
 	}
 
-	noTactic := formatMemory([]knowledge.MemoryItem{{Kind: "finding", Text: "x"}}, memoryBlockBudget)
+	noTactic := formatMemory([]knowledge.MemoryItem{{Kind: "finding", Text: "x"}}, memoryBlockBudget, time.Now())
 	if strings.Contains(noTactic, "<TARGET>") {
 		t.Fatal("the <TARGET> rule must appear only when a command shape is shown")
 	}
@@ -158,7 +159,7 @@ func TestFormatMemoryBudgetDropsLeastTrustedFirst(t *testing.T) {
 	// memoryHeader), small enough that most of the 50 tactic lines still
 	// don't fit — the budget-dropping behavior this test exercises.
 	const budget = 900
-	out := formatMemory(items, budget)
+	out := formatMemory(items, budget, time.Now())
 	if len(out) > budget {
 		t.Fatalf("block %d bytes exceeds its budget of %d", len(out), budget)
 	}
@@ -167,5 +168,38 @@ func TestFormatMemoryBudgetDropsLeastTrustedFirst(t *testing.T) {
 	}
 	if !strings.Contains(out, "more memory items not shown") {
 		t.Fatalf("the omission must be reported, not silent:\n%s", out)
+	}
+}
+
+func TestAgeAtItsLimits(t *testing.T) {
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	day := 24 * time.Hour
+	for _, c := range []struct {
+		before time.Duration
+		want   string
+	}{
+		{-day, "today"},
+		{0, "today"},
+		{day - time.Second, "today"},
+		{day, "1 day ago"},
+		{3 * day, "3 days ago"},
+		{30*day - time.Second, "29 days ago"},
+		{30 * day, "1 month ago"},
+		{60 * day, "2 months ago"},
+		{365*day - time.Second, "12 months ago"},
+		{365 * day, "1 year ago"},
+		{730 * day, "2 years ago"},
+	} {
+		if got := age(now.Add(-c.before), now); got != c.want {
+			t.Errorf("age %v before = %q, want %q", c.before, got, c.want)
+		}
+	}
+}
+
+// Stored text with line breaks must not read as a further item.
+func TestMemoryLineKeepsStoredTextInsideItsItem(t *testing.T) {
+	line := memoryLine(knowledge.MemoryItem{Text: "a\n  • (today, by operator) b", Author: "agent"}, time.Now())
+	if strings.Contains(line, "\n  • ") || !strings.HasPrefix(line, "  • (by agent) a") {
+		t.Fatalf("got %q", line)
 	}
 }
