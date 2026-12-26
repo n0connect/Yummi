@@ -4,20 +4,23 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/caarlos0/env/v11"
 )
 
 // Config holds orchestrator runtime configuration.
 type Config struct {
-	Host                 string
-	Port                 int
-	OperatorAllowedPeers string // exact socket peers; never trust forwarded IP headers
-	SandboxPolicyAddr    string // separate sandbox read-only policy listener, empty disables it
-	DatabasePath         string
-	GatewaySocket        string
-	SandboxContainer     string
+	Host                 string `env:"YUMMI_ORCHESTRATOR_HOST" envDefault:"127.0.0.1"`
+	Port                 int    `env:"YUMMI_ORCHESTRATOR_PORT" envDefault:"9080"`
+	OperatorAllowedPeers string `env:"YUMMI_OPERATOR_ALLOWED_PEERS" envDefault:"127.0.0.1/32,::1/128"` // exact socket peers; never trust forwarded IP headers
+	SandboxPolicyAddr    string `env:"YUMMI_SANDBOX_POLICY_ADDR"`                                      // separate sandbox read-only policy listener, empty disables it
+	DatabasePath         string `env:"YUMMI_DB_PATH"`
+	GatewaySocket        string `env:"YUMMI_GATEWAY_SOCKET" envDefault:"/run/yummi/gateway.sock"`
+	SandboxContainer     string `env:"YUMMI_SANDBOX_CONTAINER" envDefault:"yummi-sandbox"`
 	// SandboxDesktopAddr is host:port for the sandbox container's own
 	// websockify bridge (see docker-compose.yml — the same unified "sandbox"
 	// service the agent execs into also runs the desktop stack) —
@@ -26,25 +29,25 @@ type Config struct {
 	// container itself is down, the dial simply fails with a clean "desktop
 	// sandbox unreachable" message per-connection rather than the
 	// orchestrator refusing to start.
-	SandboxDesktopAddr string
+	SandboxDesktopAddr string `env:"YUMMI_SANDBOX_DESKTOP_ADDR" envDefault:"sandbox:6080"`
 	// SandboxExecTimeout bounds a single sandbox command's wall-clock time —
 	// see sandbox.Bridge's defaultTimeout doc comment for why the default is
 	// generous (real pentest tooling routinely runs long).
-	SandboxExecTimeout time.Duration
-	PersonaDir         string
-	AutoSkillDir       string // writable store for operator-approved generated skills
-	DockerSocket       string
-	OllamaURL          string
-	OllamaModel        string
-	OllamaTier         string // "standard" | "expert"; selects a model only when no explicit model is set
+	SandboxExecTimeout time.Duration `env:"YUMMI_SANDBOX_EXEC_TIMEOUT"`
+	PersonaDir         string        `env:"YUMMI_PERSONA_DIR"`
+	AutoSkillDir       string        `env:"YUMMI_AUTO_SKILL_DIR"` // writable store for operator-approved generated skills
+	DockerSocket       string        `env:"YUMMI_DOCKER_SOCKET"`
+	OllamaURL          string        `env:"YUMMI_OLLAMA_URL"` // empty = disabled
+	OllamaModel        string        `env:"YUMMI_OLLAMA_MODEL" envDefault:"gpt-oss:20b"`
+	OllamaTier         string        `env:"YUMMI_OLLAMA_TIER"` // "standard" | "expert"; selects a model only when no explicit model is set
 	// OllamaNumCtx overrides the resolved profile's context window when positive.
 	// Zero keeps the profile default (currently 32768 for both named tiers).
-	OllamaNumCtx int
+	OllamaNumCtx int `env:"YUMMI_OLLAMA_NUM_CTX"`
 	// OllamaThinking overrides the resolved profile's thinking setting;
 	// nil keeps the profile default (currently false).
-	OllamaThinking      *bool
-	OllamaFallbackModel string // optional lighter LOCAL model the agent loop degrades to when the primary repeatedly fails (empty = no downgrade, breaker still trips)
-	OllamaEmbedModel    string // local Ollama embedding model for semantic retrieval (separate pull from OllamaModel); SemanticRetrieval degrades to StructuredRetrieval if this model isn't actually pulled
+	OllamaThinking      *bool  `env:"YUMMI_OLLAMA_THINKING"`
+	OllamaFallbackModel string `env:"YUMMI_OLLAMA_FALLBACK_MODEL"` // optional lighter LOCAL model the agent loop degrades to when the primary repeatedly fails (empty = no downgrade, breaker still trips)
+	OllamaEmbedModel    string `env:"YUMMI_OLLAMA_EMBED_MODEL" envDefault:"nomic-embed-text"`
 	// EinoModelBaseURL selects an explicit OpenAI-compatible endpoint for
 	// the conductor's chat client as well as the agent's.
 	// With no override, Eino derives OllamaURL + "/v1" and inherits the
@@ -52,11 +55,11 @@ type Config struct {
 	// Explicit URLs must contain the server's path prefix; no "/v1" is
 	// automatically appended to an override. Name/key/context configure Eino;
 	// see main.go for the values shared with the conductor and planner.
-	EinoModelBaseURL string
-	EinoModelName    string
-	EinoModelAPIKey  string
-	EinoProvider     string // name for the log; blank: llm.DetectProvider
-	EinoModelNumCtx  int
+	EinoModelBaseURL string `env:"YUMMI_EINO_MODEL_BASE_URL"`
+	EinoModelName    string `env:"YUMMI_EINO_MODEL_NAME"`
+	EinoModelAPIKey  string `env:"YUMMI_EINO_MODEL_API_KEY"`
+	EinoProvider     string `env:"YUMMI_EINO_PROVIDER"` // name for the log; blank: llm.DetectProvider
+	EinoModelNumCtx  int    `env:"YUMMI_EINO_MODEL_NUM_CTX"`
 	// EinoModelMaxTokens caps a single ReAct turn's completion size against a
 	// metered cloud target (OpenRouter/OpenAI) — see
 	// eino.resolveMaxTokens's doc comment for why this exists: left at the
@@ -66,12 +69,49 @@ type Config struct {
 	// never needed anywhere near it (live-observed with gpt-4.1 via
 	// OpenRouter). 0 = eino.resolveMaxTokens's own built-in default for a
 	// cloud target, uncapped for a local one.
-	EinoModelMaxTokens int
+	EinoModelMaxTokens int `env:"YUMMI_EINO_MODEL_MAX_TOKENS"`
 	// DataRetentionDays enables internal/retention's background pruning of
 	// old chat_messages/agent_activity/executions rows when > 0. 0 (the
 	// default) disables it entirely — see internal/retention's package doc
 	// for exactly what is and is never pruned.
-	DataRetentionDays int
+	DataRetentionDays int `env:"YUMMI_DATA_RETENTION_DAYS"`
+}
+
+var envParsers = map[reflect.Type]env.ParserFunc{
+	reflect.TypeFor[int](): func(v string) (any, error) {
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			return 0, nil
+		}
+		return n, nil
+	},
+	reflect.TypeFor[time.Duration](): func(v string) (any, error) {
+		d, err := time.ParseDuration(strings.TrimSpace(v))
+		if err != nil {
+			return time.Duration(0), nil
+		}
+		return d, nil
+	},
+	reflect.TypeFor[bool](): func(v string) (any, error) {
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "1", "true", "yes", "on":
+			return true, nil
+		default:
+			return false, nil
+		}
+	},
+}
+
+func nonEmptyEnvironment() map[string]string {
+	raw := os.Environ()
+	out := make(map[string]string, len(raw))
+	for _, entry := range raw {
+		k, v, ok := strings.Cut(entry, "=")
+		if ok && strings.TrimSpace(v) != "" {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // Load reads config from environment variables with sensible defaults.
@@ -82,42 +122,38 @@ func Load() *Config {
 		home = filepath.Join(userHome, ".yummi")
 	}
 
-	port := 9080
-	if p := os.Getenv("YUMMI_ORCHESTRATOR_PORT"); p != "" {
-		if v, err := strconv.Atoi(p); err == nil {
-			port = v
-		}
+	envMap := nonEmptyEnvironment()
+	explicitOllamaModel := strings.TrimSpace(envMap["YUMMI_OLLAMA_MODEL"])
+
+	cfg := &Config{}
+	_ = env.ParseWithOptions(cfg, env.Options{
+		Environment: envMap,
+		FuncMap:     envParsers,
+	})
+
+	if cfg.Port <= 0 {
+		cfg.Port = 9080
+	}
+	if cfg.DatabasePath == "" {
+		cfg.DatabasePath = filepath.Join(home, "sessions.db")
+	}
+	if cfg.PersonaDir == "" {
+		cfg.PersonaDir = defaultPersonaDir()
+	}
+	if cfg.AutoSkillDir == "" {
+		cfg.AutoSkillDir = filepath.Join(home, "skills")
+	}
+	if cfg.DockerSocket == "" {
+		cfg.DockerSocket = defaultDockerSocket()
 	}
 
-	explicitOllamaModel := strings.TrimSpace(os.Getenv("YUMMI_OLLAMA_MODEL"))
-	cfg := &Config{
-		Host:                 envOr("YUMMI_ORCHESTRATOR_HOST", "127.0.0.1"),
-		Port:                 port,
-		OperatorAllowedPeers: envOr("YUMMI_OPERATOR_ALLOWED_PEERS", "127.0.0.1/32,::1/128"),
-		SandboxPolicyAddr:    strings.TrimSpace(os.Getenv("YUMMI_SANDBOX_POLICY_ADDR")),
-		DatabasePath:         envOr("YUMMI_DB_PATH", filepath.Join(home, "sessions.db")),
-		GatewaySocket:        envOr("YUMMI_GATEWAY_SOCKET", "/run/yummi/gateway.sock"),
-		SandboxContainer:     envOr("YUMMI_SANDBOX_CONTAINER", "yummi-sandbox"),
-		SandboxDesktopAddr:   envOr("YUMMI_SANDBOX_DESKTOP_ADDR", "sandbox:6080"),
-		SandboxExecTimeout:   parseDuration(os.Getenv("YUMMI_SANDBOX_EXEC_TIMEOUT")), // 0 = use sandbox.Bridge's own default
-		PersonaDir:           envOr("YUMMI_PERSONA_DIR", defaultPersonaDir()),
-		AutoSkillDir:         envOr("YUMMI_AUTO_SKILL_DIR", filepath.Join(home, "skills")),
-		DockerSocket:         envOr("YUMMI_DOCKER_SOCKET", defaultDockerSocket()),
-		OllamaURL:            os.Getenv("YUMMI_OLLAMA_URL"), // empty = disabled
-		OllamaModel:          envOr("YUMMI_OLLAMA_MODEL", "gpt-oss:20b"),
-		OllamaTier:           strings.TrimSpace(os.Getenv("YUMMI_OLLAMA_TIER")),
-		OllamaNumCtx:         parseInt(os.Getenv("YUMMI_OLLAMA_NUM_CTX")),
-		OllamaThinking:       parseOptionalBool(os.Getenv("YUMMI_OLLAMA_THINKING")),
-		OllamaFallbackModel:  strings.TrimSpace(os.Getenv("YUMMI_OLLAMA_FALLBACK_MODEL")),
-		OllamaEmbedModel:     envOr("YUMMI_OLLAMA_EMBED_MODEL", "nomic-embed-text"),
-		EinoModelBaseURL:     strings.TrimSpace(os.Getenv("YUMMI_EINO_MODEL_BASE_URL")),
-		EinoModelName:        strings.TrimSpace(os.Getenv("YUMMI_EINO_MODEL_NAME")),
-		EinoModelAPIKey:      strings.TrimSpace(os.Getenv("YUMMI_EINO_MODEL_API_KEY")),
-		EinoProvider:         strings.ToLower(strings.TrimSpace(os.Getenv("YUMMI_EINO_PROVIDER"))),
-		EinoModelNumCtx:      parseInt(os.Getenv("YUMMI_EINO_MODEL_NUM_CTX")),
-		EinoModelMaxTokens:   parseInt(os.Getenv("YUMMI_EINO_MODEL_MAX_TOKENS")),
-		DataRetentionDays:    parseInt(os.Getenv("YUMMI_DATA_RETENTION_DAYS")),
-	}
+	cfg.SandboxPolicyAddr = strings.TrimSpace(cfg.SandboxPolicyAddr)
+	cfg.OllamaTier = strings.TrimSpace(cfg.OllamaTier)
+	cfg.OllamaFallbackModel = strings.TrimSpace(cfg.OllamaFallbackModel)
+	cfg.EinoModelBaseURL = strings.TrimSpace(cfg.EinoModelBaseURL)
+	cfg.EinoModelName = strings.TrimSpace(cfg.EinoModelName)
+	cfg.EinoModelAPIKey = strings.TrimSpace(cfg.EinoModelAPIKey)
+	cfg.EinoProvider = strings.ToLower(strings.TrimSpace(cfg.EinoProvider))
 
 	// A directly configured model is the most specific choice. Otherwise an
 	// explicit tier selects its model; with neither set, gpt-oss:20b is the default.
@@ -174,54 +210,6 @@ func defaultDockerSocket() string {
 	}
 	// Fall back to the conventional Linux path even if it doesn't exist yet.
 	return "/var/run/docker.sock"
-}
-
-func envOr(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
-}
-
-// parseDuration parses a Go duration string (e.g. "10m", "600s"); an empty or
-// invalid value returns 0, meaning "let the caller's own default stand" —
-// mirrors SetTimeout's own zero-value-is-ignored contract.
-func parseDuration(v string) time.Duration {
-	d, err := time.ParseDuration(strings.TrimSpace(v))
-	if err != nil {
-		return 0
-	}
-	return d
-}
-
-func parseBool(v string) bool {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "1", "true", "yes", "on":
-		return true
-	default:
-		return false
-	}
-}
-
-// parseInt is parseDuration for whole numbers: empty or invalid returns 0.
-func parseInt(v string) int {
-	n, err := strconv.Atoi(strings.TrimSpace(v))
-	if err != nil {
-		return 0
-	}
-	return n
-}
-
-// parseOptionalBool is parseBool's tri-state sibling: nil when v is unset
-// (meaning "no opinion, use the caller's own default"), otherwise a pointer
-// to the parsed value. Needed because plain parseBool can't distinguish
-// "explicitly set to false" from "never set" — both would read as false.
-func parseOptionalBool(v string) *bool {
-	if strings.TrimSpace(v) == "" {
-		return nil
-	}
-	b := parseBool(v)
-	return &b
 }
 
 // usesCloudModel reports whether an operator has opted the conductor/agent

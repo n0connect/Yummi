@@ -193,6 +193,14 @@ func TestConfigOllamaThinkingTriState(t *testing.T) {
 	if cfg.OllamaThinking == nil || *cfg.OllamaThinking {
 		t.Errorf("expected OllamaThinking=false (explicitly, not nil), got %v", cfg.OllamaThinking)
 	}
+
+	for _, truthy := range []string{"yes", "on", "1", "YES", "On"} {
+		t.Setenv("YUMMI_OLLAMA_THINKING", truthy)
+		cfg = Load()
+		if cfg.OllamaThinking == nil || !*cfg.OllamaThinking {
+			t.Errorf("expected OllamaThinking=true for %q, got %v", truthy, cfg.OllamaThinking)
+		}
+	}
 }
 
 func TestConfigDataRetentionDisabledByDefault(t *testing.T) {

@@ -3,6 +3,8 @@ package conductor
 import (
 	"regexp"
 	"strings"
+
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // The destructive floor is a second, independent risk floor for a gap that
@@ -46,27 +48,145 @@ func destructiveFloor(cmd string) (risk, label string) {
 	return risk, label
 }
 
-var (
-	// commandEnd is what separates one simple command from the next, including the
-	// start of a substitution or a subshell.
-	commandEnd = regexp.MustCompile("&&|\\|\\|?|[;&\n\r(){}`]")
-	ifsVar     = regexp.MustCompile(`\$\{?IFS\}?`)
-)
+const maxDestructiveDepth = 4
 
-// simpleCommands takes a shell line apart into the commands it runs. Quoting is
-// removed first, because the shell removes it too: it hides nothing from bash
-// whether a command is written rm, 'rm', r\m or bash -c "rm". Text that is only
-// printed is read as a command as well; asking once too often is the safe side.
+// simpleCommands parses a shell line with mvdan.cc/sh/v3 into its individual
+// simple commands, unquoting words (including r\m, 'rm', $IFS) and recursing
+// into nested shell invocations (e.g. bash -c "rm -rf ...") and heredocs so
+// shell syntax cannot hide a destructive command. If a fragment is not valid
+// bash syntax, it falls back to inspecting the unquoted text fail-closed.
 func simpleCommands(cmd string) []string {
-	cmd = ifsVar.ReplaceAllString(cmd, " ")
-	bare := strings.NewReplacer(`"`, "", "'", "", `\`, "").Replace(cmd)
-	spaced := strings.NewReplacer(`"`, " ", "'", " ", `\`, "").Replace(cmd)
-	commands := commandEnd.Split(bare, -1)
-	if spaced != bare {
-		// bash -c"rm -rf x": without the quote the option and the command merge.
-		commands = append(commands, commandEnd.Split(spaced, -1)...)
+	var out []string
+	collectDestructiveCommands(cmd, 0, &out)
+	return out
+}
+
+func collectDestructiveCommands(cmd string, depth int, out *[]string) {
+	if depth > maxDestructiveDepth || strings.TrimSpace(cmd) == "" {
+		return
 	}
-	return commands
+	parser := syntax.NewParser(syntax.Variant(syntax.LangBash))
+	file, err := parser.Parse(strings.NewReader(cmd), "")
+	if err != nil {
+		// Fail closed on unparseable shell fragments.
+		*out = append(*out, stripQuotesFallback(cmd))
+		return
+	}
+
+	syntax.Walk(file, func(node syntax.Node) bool {
+		switch n := node.(type) {
+		case *syntax.CallExpr:
+			if len(n.Args) == 0 {
+				return true
+			}
+			words := make([]string, 0, len(n.Args))
+			for i, arg := range n.Args {
+				text := renderDestructiveWord(arg)
+				words = append(words, text)
+				if nested := nestedShellPayload(n.Args, i, text); nested != "" {
+					collectDestructiveCommands(nested, depth+1, out)
+				}
+			}
+			*out = append(*out, strings.Join(words, " "))
+		case *syntax.Redirect:
+			if isWriteRedirect(n.Op) && n.Word != nil {
+				*out = append(*out, "> "+renderDestructiveWord(n.Word))
+			}
+			if n.Hdoc != nil {
+				collectDestructiveCommands(renderDestructiveWord(n.Hdoc), depth+1, out)
+			}
+		}
+		return true
+	})
+}
+
+func isWriteRedirect(op syntax.RedirOperator) bool {
+	switch op {
+	case syntax.RdrOut, syntax.AppOut, syntax.RdrInOut, syntax.ClbOut, syntax.RdrAll, syntax.AppAll:
+		return true
+	default:
+		return false
+	}
+}
+
+// nestedShellPayload returns any command string embedded inside an argument
+// (such as bash -c "rm -rf ...", bash -c"rm -rf ...", or eval "...").
+func nestedShellPayload(args []*syntax.Word, idx int, rendered string) string {
+	if idx == 0 {
+		return ""
+	}
+	// Separate flag and payload: bash -c "rm -rf /"
+	prev := renderDestructiveWord(args[idx-1])
+	if prev == "-c" || prev == "-lc" || prev == "-ic" {
+		return rendered
+	}
+	// Attached flag and payload: bash -c"rm -rf /"
+	if strings.HasPrefix(rendered, "-c") && len(rendered) > 2 {
+		return strings.TrimSpace(rendered[2:])
+	}
+	// eval "..." or sh/bash command strings
+	prog := baseProgram(renderDestructiveWord(args[0]))
+	if prog == "eval" {
+		return rendered
+	}
+	return ""
+}
+
+func baseProgram(s string) string {
+	if idx := strings.LastIndexByte(s, '/'); idx >= 0 {
+		return s[idx+1:]
+	}
+	return s
+}
+
+func renderDestructiveWord(w *syntax.Word) string {
+	if w == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, part := range w.Parts {
+		appendDestructivePart(&b, part)
+	}
+	return b.String()
+}
+
+func appendDestructivePart(b *strings.Builder, part syntax.WordPart) {
+	switch p := part.(type) {
+	case *syntax.Lit:
+		b.WriteString(unescapeBashLit(p.Value))
+	case *syntax.SglQuoted:
+		b.WriteString(p.Value)
+	case *syntax.DblQuoted:
+		for _, inner := range p.Parts {
+			appendDestructivePart(b, inner)
+		}
+	case *syntax.ParamExp:
+		if p.Param != nil && p.Param.Value == "IFS" {
+			b.WriteByte(' ')
+		}
+	}
+}
+
+func unescapeBashLit(s string) string {
+	if !strings.ContainsRune(s, '\\') {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			i++
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+var ifsFallback = regexp.MustCompile(`\$\{?IFS\}?`)
+
+func stripQuotesFallback(cmd string) string {
+	cmd = ifsFallback.ReplaceAllString(cmd, " ")
+	return strings.NewReplacer(`"`, " ", "'", " ", `\`, "").Replace(cmd)
 }
 
 func all(conditions ...func(string) bool) func(string) bool {
