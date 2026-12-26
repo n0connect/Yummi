@@ -42,7 +42,7 @@ The source directory includes web/API, authentication, AD, cloud, network, binar
 
 ## Specialist roles <a id="subagents"></a>
 
-Role YAML lives in `persona/v0.1/subagents/` and is loaded by `LoadSubAgentDefs`. Each definition supplies identity/principles/planning, skill names and a `route`: at most 80 characters that say when to pick the role, the only text about it in the `handoff` tool. A route that is too long, or a skill name that does not exist, fails the load (delegation stays off and the error code is logged). Specialists share the stores, the approval gate and the execution path of the top-level runner. `GET /api/v1/agent/roles` describes the loaded roster. Use exact registered role names instead of relying on a static count.
+Role YAML lives in `persona/v0.1/subagents/` and is loaded by `LoadSubAgentDefs`. Each definition supplies identity/principles/planning, skill names and a `route`: at most 80 characters that say when to pick the role, the only text about it in the `handoff` tool. A role with a route that is too long, or with a skill name that does not exist, is left out and its error code is logged; the other roles load. Specialists share the stores, the approval gate and the execution path of the top-level runner. `GET /api/v1/agent/roles` describes the loaded roster. Use exact registered role names instead of relying on a static count.
 
 Example arguments of the `handoff` tool:
 

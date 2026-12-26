@@ -26,8 +26,12 @@ func TestLoadSubAgentDefs_AllBuiltinSubAgents(t *testing.T) {
 		t.Fatalf("LoadSubAgentDefs(%q): %v", dir, err)
 	}
 
-	if len(defs) == 0 {
-		t.Fatalf("expected subagent definitions to load, got 0 from %s", dir)
+	files, err := filepath.Glob(filepath.Join(dir, "*.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(defs) == 0 || len(defs) != len(files) {
+		t.Fatalf("loaded %d roles from %d files in %s: a shipped role was left out", len(defs), len(files), dir)
 	}
 
 	expectedRoles := map[string]bool{
@@ -116,21 +120,24 @@ func TestLoadSubAgentDefs_AllBuiltinSubAgents(t *testing.T) {
 	}
 }
 
-func TestLoadSubAgentDefsRefusesALongRoute(t *testing.T) {
-	for chars, want := range map[int]*apperr.Code{MaxRouteChars: nil, MaxRouteChars + 1: apperr.RoleRouteTooLong} {
-		_, err := LoadSubAgentDefs(roleDir(t, "role: web\nidentity: i\nroute: "+strings.Repeat("é", chars)+"\n"), func(string) bool { return false })
-		switch {
-		case want == nil && err != nil:
-			t.Errorf("%d characters: %v", chars, err)
-		case want != nil && apperr.CodeOf(err) != want:
-			t.Errorf("%d characters: error = %v, want %v", chars, err, want)
-		}
+func TestLoadSubAgentDefsLeavesOutARoleWithALongRoute(t *testing.T) {
+	for chars, kept := range map[int]bool{MaxRouteChars: true, MaxRouteChars + 1: false} {
+		definition := "role: web\nidentity: i\nroute: " + strings.Repeat("é", chars) + "\n"
+		assertRolesLoaded(t, definition, kept)
 	}
 }
 
-func TestLoadSubAgentDefsRefusesAnUnknownSkill(t *testing.T) {
-	dir := roleDir(t, "role: web\nidentity: i\nskills:\n  - recon\n  - ghost\n")
-	_, err := LoadSubAgentDefs(dir, func(name string) bool { return name == "recon" })
+func TestLoadSubAgentDefsLeavesOutARoleWithAnUnknownSkill(t *testing.T) {
+	assertRolesLoaded(t, "role: web\nidentity: i\nskills:\n  - recon\n  - ghost\n", false)
+}
+
+func TestSubAgentDefValidateNamesTheCode(t *testing.T) {
+	knowsRecon := func(name string) bool { return name == "recon" }
+	long := SubAgentDef{Role: "web", Route: strings.Repeat("é", MaxRouteChars+1)}
+	if err := long.validate(knowsRecon); apperr.CodeOf(err) != apperr.RoleRouteTooLong {
+		t.Fatalf("error = %v, want %v", err, apperr.RoleRouteTooLong)
+	}
+	err := SubAgentDef{Role: "web", Skills: []string{"recon", "ghost"}}.validate(knowsRecon)
 	if apperr.CodeOf(err) != apperr.RoleSkillUnknown {
 		t.Fatalf("error = %v, want %v", err, apperr.RoleSkillUnknown)
 	}
@@ -139,12 +146,25 @@ func TestLoadSubAgentDefsRefusesAnUnknownSkill(t *testing.T) {
 	}
 }
 
-// roleDir is a directory that holds one role definition.
-func roleDir(t *testing.T, definition string) string {
+// assertRolesLoaded loads definition next to a sound role, which has to load
+// whatever happens to the other one.
+func assertRolesLoaded(t *testing.T, definition string, kept bool) {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "role.yaml"), []byte(definition), 0o600); err != nil {
+	for name, text := range map[string]string{"under-test.yaml": definition, "good.yaml": "role: good\nidentity: i\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defs, err := LoadSubAgentDefs(dir, func(name string) bool { return name == "recon" })
+	if err != nil {
 		t.Fatal(err)
 	}
-	return dir
+	roles := make(map[string]bool, len(defs))
+	for _, d := range defs {
+		roles[d.Role] = true
+	}
+	if !roles["good"] || roles["web"] != kept {
+		t.Fatalf("loaded %v for %q, want good and web=%v", roles, definition, kept)
+	}
 }

@@ -10,6 +10,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/logging"
 )
 
 // MaxRouteChars bounds SubAgentDef.Route.
@@ -37,12 +38,12 @@ func (d SubAgentDef) Persona() AgentPersona {
 	return AgentPersona{Identity: d.Identity, Principles: d.Principles, Planning: d.Planning}
 }
 
-// LoadSubAgentDefs reads every *.yaml in dir as one sub-agent definition. A file
-// that fails to parse or lacks role/identity is skipped with a warning
-// (degraded, never fatal) — matching the persona/skill loading convention. A
-// definition with a route that is too long, or with a skill that hasSkill does
-// not know, fails the load. A missing
-// directory yields an empty set (delegation simply disabled).
+// LoadSubAgentDefs reads every *.yaml in dir as one sub-agent definition. A faulty
+// definition drops only its own role, never the others: a file that fails to read
+// or parse or lacks role/identity is skipped with a warning, and one with a route
+// that is too long or with a skill that hasSkill does not know is left out with
+// its error code. A missing directory yields an empty set (delegation simply
+// disabled).
 func LoadSubAgentDefs(dir string, hasSkill func(name string) bool) ([]SubAgentDef, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -72,7 +73,8 @@ func LoadSubAgentDefs(dir string, hasSkill func(name string) bool) ([]SubAgentDe
 			continue
 		}
 		if err := d.validate(hasSkill); err != nil {
-			return nil, err
+			logging.Failure("subagents: role left out", err, "file", path)
+			continue
 		}
 		defs = append(defs, d)
 	}

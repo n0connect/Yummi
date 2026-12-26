@@ -126,12 +126,11 @@ func loadSkills(cfg *config.Config) *skill.Registry {
 
 // loadRoles reads the specialist definitions (persona, skills, routing text).
 func loadRoles(cfg *config.Config, skills *skill.Registry) ([]agent.SubAgentDef, map[string]string) {
-	known := make(map[string]bool)
-	for _, s := range skills.All() {
-		known[s.Name] = true
-	}
 	roles, err := agent.LoadSubAgentDefs(filepath.Join(cfg.PersonaDir, "subagents"),
-		func(name string) bool { return known[name] })
+		func(name string) bool {
+			_, ok := skills.Lookup(name)
+			return ok
+		})
 	if err != nil {
 		logging.Failure("continuing without delegation", err)
 	}
