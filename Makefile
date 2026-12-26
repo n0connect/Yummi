@@ -14,8 +14,9 @@ UI_DIST_DIR      := $(UI_DIR)/dist
 
 # ── Source file collections for incremental builds ───────────────────────────
 CLI_SRCS          := $(shell find cmd/yummi internal -type f -name '*.go' 2>/dev/null) go.mod go.sum
-ORCHESTRATOR_SRCS := $(shell find orchestrator -type f -name '*.go' 2>/dev/null) orchestrator/go.mod orchestrator/go.sum
-SANDBOX_MCP_SRCS  := $(shell find sandbox-mcp -type f -name '*.go' 2>/dev/null) sandbox-mcp/go.mod sandbox-mcp/go.sum
+SHARED_SRCS       := $(shell find shared -type f -name '*.go' 2>/dev/null) shared/go.mod shared/go.sum
+ORCHESTRATOR_SRCS := $(shell find orchestrator -type f -name '*.go' 2>/dev/null) orchestrator/go.mod orchestrator/go.sum $(SHARED_SRCS)
+SANDBOX_MCP_SRCS  := $(shell find sandbox-mcp -type f -name '*.go' 2>/dev/null) sandbox-mcp/go.mod sandbox-mcp/go.sum $(SHARED_SRCS)
 GATEWAY_SRCS      := $(shell find $(GATEWAY_DIR)/src $(GATEWAY_DIR)/config -type f 2>/dev/null) $(GATEWAY_DIR)/Cargo.toml $(GATEWAY_DIR)/Cargo.lock
 UI_SRCS           := $(shell find $(UI_DIR)/src -type f 2>/dev/null) $(UI_DIR)/index.html $(UI_DIR)/vite.config.ts $(wildcard $(UI_DIR)/tsconfig*.json) $(wildcard .yummi.conf)
 
@@ -150,7 +151,7 @@ endef
 	lab-target-up lab-target-down \
 	lint vuln doctor install dev dev-ui dev-orchestrator \
 	app \
-	_test-cli _test-orchestrator _test-gateway _test-ui _test-sandbox-mcp _sandbox-test-base _test-brain _test-qc \
+	_test-cli _test-shared _test-orchestrator _test-gateway _test-ui _test-sandbox-mcp _sandbox-test-base _test-brain _test-qc \
 	docker-build docker-orchestrator docker-ui \
 	_container-ensure _ollama-ensure \
 	_check-brain-deps brain-install brain-run brain-mcp
@@ -619,7 +620,7 @@ close:
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 ## test    Run all module suites, isolated sandbox tests and archived QC regressions
-test: _check-deps _test-cli _test-orchestrator _test-gateway _test-ui _test-sandbox-mcp _test-brain _test-qc
+test: _check-deps _test-cli _test-shared _test-orchestrator _test-gateway _test-ui _test-sandbox-mcp _test-brain _test-qc
 	@$(call log_section,All Tests Passed)
 	@$(call log_pass,test,All suites completed successfully.)
 
@@ -741,13 +742,15 @@ lint: _check-deps
 	@./scripts/lint.sh || { $(call log_error,lint,Lint failed.); exit 1; }
 	@$(call log_pass,lint,No issues found.)
 
-## vuln    Supply-chain vulnerability scan (govulncheck, all three Go modules)
+## vuln    Supply-chain vulnerability scan (govulncheck, all four Go modules)
 vuln: _check-deps
 	@$(call log_section,Vulnerability Scan)
 	@$(call log_info,govulncheck,Scanning root module...)
 	@go run golang.org/x/vuln/cmd/govulncheck@latest ./... || { $(call log_error,vuln,Root module has known vulnerabilities.); exit 1; }
 	@$(call log_info,govulncheck,Scanning orchestrator module...)
 	@cd orchestrator && go run golang.org/x/vuln/cmd/govulncheck@latest ./... || { $(call log_error,vuln,Orchestrator module has known vulnerabilities.); exit 1; }
+	@$(call log_info,govulncheck,Scanning shared module...)
+	@cd shared && go run golang.org/x/vuln/cmd/govulncheck@latest ./... || { $(call log_error,vuln,shared module has known vulnerabilities.); exit 1; }
 	@$(call log_info,govulncheck,Scanning sandbox-mcp module...)
 	@cd sandbox-mcp && go run golang.org/x/vuln/cmd/govulncheck@latest ./... || { $(call log_error,vuln,sandbox-mcp module has known vulnerabilities.); exit 1; }
 	@$(call log_pass,vuln,No known vulnerabilities found.)
@@ -816,6 +819,11 @@ _test-cli:
 	@$(call log_info,test,Running CLI and internal packages tests...)
 	@set -o pipefail; go test ./cmd/... ./internal/... 2>&1 | sed 's/^/  /' || { $(call log_error,test,CLI tests failed.); exit 1; }
 	@$(call log_pass,test,CLI tests passed.)
+
+_test-shared:
+	@$(call log_info,test,Running shared module tests...)
+	@set -o pipefail; cd shared && go test ./... 2>&1 | sed 's/^/  /' || { $(call log_error,test,Shared module tests failed.); exit 1; }
+	@$(call log_pass,test,Shared module tests passed.)
 
 _test-orchestrator:
 	@$(call log_info,test,Running orchestrator module tests...)

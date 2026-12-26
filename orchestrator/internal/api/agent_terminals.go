@@ -13,6 +13,7 @@ import (
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
+	"github.com/n0connect/yummi/shared/ansi"
 )
 
 // agent_terminals.go: a watch-only view of the terminals the AGENT opens in
@@ -126,8 +127,8 @@ func HandleListAgentTerminals(c agentTerminalCaller) http.HandlerFunc {
 // display keeps only safe SGR styling (no OSC, cursor moves, or conceal),
 // while threat scanning runs on completely ANSI-stripped text.
 func formatAgentTerminalRead(raw string) (display, flagReason string) {
-	display = threatscan.KeepOnlySGR(raw)
-	clean := threatscan.StripANSI(raw)
+	display = ansi.KeepStyles(raw)
+	clean := ansi.Strip(raw)
 	flagReason = threatscan.FirstThreatMessage(clean, threatscan.ScopeAll)
 	return display, flagReason
 }

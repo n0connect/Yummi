@@ -30,6 +30,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/n0connect/yummi/shared/ansi"
 )
 
 // Scope selects which pattern set applies, trading breadth against false
@@ -279,7 +281,7 @@ func FirstMatch(content string, scope Scope) (Match, bool) {
 // escapes so split payloads are located intact. Returns the excerpt, every
 // matched rule ID at scope, and whether the text was truncated.
 func PreviewAroundMatch(raw string, scope Scope, maxRunes int) (preview string, rules []string, truncated bool) {
-	clean := StripANSI(raw)
+	clean := ansi.Strip(raw)
 	if clean == "" || maxRunes <= 0 {
 		return "", nil, false
 	}

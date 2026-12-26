@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/n0connect/yummi/shared/toolspec"
 )
 
 // burp_bridge.go exposes Burp Suite's own official MCP extension
@@ -167,12 +169,7 @@ func burpListToolsHandler(ctx context.Context, _ *mcp.CallToolRequest, _ struct{
 
 // ── burp_call_tool ───────────────────────────────────────────────────────────
 
-type burpCallToolArgs struct {
-	ToolName  string         `json:"tool_name" jsonschema:"the exact Burp MCP tool name, from burp_list_tools"`
-	Arguments map[string]any `json:"arguments,omitempty" jsonschema:"arguments for the tool, matching the schema burp_list_tools reports for it"`
-}
-
-func burpCallToolHandler(ctx context.Context, _ *mcp.CallToolRequest, args burpCallToolArgs) (*mcp.CallToolResult, any, error) {
+func burpCallToolHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.BurpCallToolArgs) (*mcp.CallToolResult, any, error) {
 	name := strings.TrimSpace(args.ToolName)
 	if name == "" {
 		return refuse("tool_name is required (see burp_list_tools)")
@@ -181,12 +178,6 @@ func burpCallToolHandler(ctx context.Context, _ *mcp.CallToolRequest, args burpC
 }
 
 func registerBurpTools(server *mcp.Server) {
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "burp_list_tools",
-		Description: "List the tools currently exposed by Burp Suite's own MCP extension (github.com/PortSwigger/mcp-server) — proxy history, Repeater, Scanner, Organizer, etc, depending on the Burp edition and the extension's own MCP-tab settings. Launches Burp Suite on the sandbox desktop on first use; on a fresh container this fails once with instructions to load the extension through the desktop (a one-time step), then works from then on.",
-	}, burpListToolsHandler)
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "burp_call_tool",
-		Description: "Call one tool exposed by Burp Suite's MCP extension by name. Call burp_list_tools first for the current tool names and their expected arguments — Burp's own tool surface varies by edition and by the extension's MCP-tab settings, so nothing here is hardcoded to one fixed list.",
-	}, burpCallToolHandler)
+	addTool(server, "burp_list_tools", burpListToolsHandler)
+	addTool(server, "burp_call_tool", burpCallToolHandler)
 }

@@ -3,7 +3,7 @@ package main
 // terminal.go turns this MCP server into a persistent, multi-terminal session
 // manager for the agent — the "GUI-ending" surface the operator asked for.
 //
-// The one-shot capture.go path (runCaptured*) opens a process, buffers its
+// The one-shot capture.go path (runCommand) opens a process, buffers its
 // output, and exits: it cannot connect a VPN, answer an interactive sqlmap
 // prompt, hold a reverse-shell listener, or serve a file over a background
 // http.server while a second terminal fetches it. Those are exactly the
@@ -34,12 +34,16 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/n0connect/yummi/shared/capped"
+	"github.com/n0connect/yummi/shared/toolspec"
 )
 
 const (
@@ -204,47 +208,9 @@ func capturePane(ctx context.Context, id string, full bool, lines int, color boo
 
 // ---- tool argument/result structs ----
 
-type termOpenArgs struct {
-	Label string `json:"label,omitempty" jsonschema:"optional human-readable name/id for the session, e.g. 'target-shell' (letters, digits, _ and -). Auto-generated when omitted."`
-	Cols  int    `json:"cols,omitempty" jsonschema:"optional terminal width in columns (default 200)"`
-	Rows  int    `json:"rows,omitempty" jsonschema:"optional terminal height in rows (default 50)"`
-}
-
-type termRunArgs struct {
-	ID          string `json:"id" jsonschema:"session id returned by term_open"`
-	Command     string `json:"command" jsonschema:"shell command line to type into the session (interpreted by the in-pane shell; pipes, &&, redirection all work)"`
-	Wait        *bool  `json:"wait,omitempty" jsonschema:"true (default): block until the command finishes and return its output+exit code. false: fire-and-return for interactive or long-running commands (VPN, listeners, servers) — then use term_wait/term_read."`
-	TimeoutSecs int    `json:"timeout_secs,omitempty" jsonschema:"max seconds to wait when wait=true (default 30, max 1800)"`
-}
-
-type termReadArgs struct {
-	ID    string `json:"id" jsonschema:"session id"`
-	Lines int    `json:"lines,omitempty" jsonschema:"how many trailing lines to return (default 200)"`
-	Full  bool   `json:"full,omitempty" jsonschema:"return the entire scrollback instead of just the tail"`
-	Color bool   `json:"color,omitempty" jsonschema:"operator UI only: include ANSI color escape sequences via tmux capture-pane -e. Omit for model reads."`
-}
-
-type termWaitArgs struct {
-	ID          string `json:"id" jsonschema:"session id"`
-	Pattern     string `json:"pattern,omitempty" jsonschema:"optional regular expression; return as soon as the pane tail matches it (e.g. 'password:' or 'yes/no')"`
-	IdleSecs    int    `json:"idle_secs,omitempty" jsonschema:"optional: return once the pane has not changed for this many seconds (detects a command that finished/settled)"`
-	TimeoutSecs int    `json:"timeout_secs,omitempty" jsonschema:"max seconds to wait (default 30, max 1800)"`
-}
-
-type termKeysArgs struct {
-	ID      string `json:"id" jsonschema:"session id"`
-	Keys    string `json:"keys" jsonschema:"keys or input to send. Supports tmux key names (e.g. 'C-c', 'Up', 'Tab') as well as literal text. Spaces, quotes, and punctuation are fully preserved. Do not rely on embedding the word 'Enter' here — use the enter field instead."`
-	Literal bool   `json:"literal,omitempty" jsonschema:"force sending keys strictly as literal characters without interpreting any tmux key names"`
-	Enter   bool   `json:"enter,omitempty" jsonschema:"set true to press Return after sending — REQUIRED if you want this line to actually execute. Omitted/false leaves the text sitting unexecuted on the pane, and the next term_keys call lands right after it on the SAME line."`
-}
-
-type termIDArg struct {
-	ID string `json:"id" jsonschema:"session id"`
-}
-
 // ---- handlers ----
 
-func termOpenHandler(ctx context.Context, _ *mcp.CallToolRequest, args termOpenArgs) (*mcp.CallToolResult, any, error) {
+func termOpenHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.TermOpenArgs) (*mcp.CallToolResult, any, error) {
 	if err := checkTmux(); err != nil {
 		return failResult(err)
 	}
@@ -308,7 +274,7 @@ func termOpenHandler(ctx context.Context, _ *mcp.CallToolRequest, args termOpenA
 	return textResult(fmt.Sprintf("opened terminal session %q (%dx%d). Use term_run with id=%q to run commands.", id, cols, rows, id))
 }
 
-func termRunHandler(ctx context.Context, _ *mcp.CallToolRequest, args termRunArgs) (*mcp.CallToolResult, any, error) {
+func termRunHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.TermRunArgs) (*mcp.CallToolResult, any, error) {
 	id := strings.TrimSpace(args.ID)
 	if err := requireSession(ctx, id); err != nil {
 		return failResult(err)
@@ -400,7 +366,7 @@ func termRunHandler(ctx context.Context, _ *mcp.CallToolRequest, args termRunArg
 	}
 }
 
-func termReadHandler(ctx context.Context, _ *mcp.CallToolRequest, args termReadArgs) (*mcp.CallToolResult, any, error) {
+func termReadHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.TermReadArgs) (*mcp.CallToolResult, any, error) {
 	id := strings.TrimSpace(args.ID)
 	if err := requireSession(ctx, id); err != nil {
 		return failResult(err)
@@ -416,7 +382,7 @@ func termReadHandler(ctx context.Context, _ *mcp.CallToolRequest, args termReadA
 	return textResult(capString(strings.TrimRight(pane, "\n")))
 }
 
-func termWaitHandler(ctx context.Context, _ *mcp.CallToolRequest, args termWaitArgs) (*mcp.CallToolResult, any, error) {
+func termWaitHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.TermWaitArgs) (*mcp.CallToolResult, any, error) {
 	id := strings.TrimSpace(args.ID)
 	if err := requireSession(ctx, id); err != nil {
 		return failResult(err)
@@ -647,7 +613,7 @@ var enterKeyNames = map[string]bool{"enter": true, "return": true, "kpenter": tr
 
 func isEnterKeyToken(tok string) bool { return enterKeyNames[strings.ToLower(tok)] }
 
-func termKeysHandler(ctx context.Context, _ *mcp.CallToolRequest, args termKeysArgs) (*mcp.CallToolResult, any, error) {
+func termKeysHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.TermKeysArgs) (*mcp.CallToolResult, any, error) {
 	id := strings.TrimSpace(args.ID)
 	if err := requireSession(ctx, id); err != nil {
 		return failResult(err)
@@ -662,69 +628,44 @@ func termKeysHandler(ctx context.Context, _ *mcp.CallToolRequest, args termKeysA
 	// whole runtime.
 	lockSession(id)
 	defer unlockSession(id)
-	base := []string{"send-keys", "-t", tmuxName(id)}
-	pressedReturn := args.Enter // every path below that also presses Enter sets this true itself
-
-	if args.Literal {
-		if args.Keys != "" {
-			if _, err := runTmux(ctx, append(append([]string{}, base...), "-l", "--", args.Keys)...); err != nil {
-				return failResult(err)
-			}
+	segments := keysToSend(args)
+	for _, seg := range segments {
+		argv := []string{"send-keys", "-t", tmuxName(id)}
+		if !seg.isKey {
+			argv = append(argv, "-l")
 		}
-		if args.Enter {
-			if _, err := runTmux(ctx, append(append([]string{}, base...), "--", "Enter")...); err != nil {
-				return failResult(err)
-			}
-		}
-		return keysSentResult(id, pressedReturn)
-	}
-
-	if args.Keys != "" {
-		if isAllTmuxKeys(args.Keys) {
-			// Pure space-separated tmux key names (e.g. "C-c", "Up Up Enter", "C-c C-c").
-			fields := strings.Fields(args.Keys)
-			if _, err := runTmux(ctx, append(append(append([]string{}, base...), "--"), fields...)...); err != nil {
-				return failResult(err)
-			}
-			for _, f := range fields {
-				if isEnterKeyToken(f) {
-					pressedReturn = true
-				}
-			}
-		} else if args.Enter {
-			// When Enter is requested alongside non-key text, the caller is typing a command or line
-			// of input (e.g. "find / -name user.txt 2>/dev/null", "ls -la /home", "python3 -c '...'").
-			// Sending literally (-l --) preserves all spaces, quotes, and punctuation without tmux
-			// command parsing errors on ';'.
-			if _, err := runTmux(ctx, append(append([]string{}, base...), "-l", "--", args.Keys)...); err != nil {
-				return failResult(err)
-			}
-		} else {
-			// Enter is false: parse into segments of literal text and special tmux keys (e.g. "y Enter", "admin Tab pass Enter").
-			segments := parseKeySegments(args.Keys)
-			for _, seg := range segments {
-				if seg.isKey {
-					if _, err := runTmux(ctx, append(append([]string{}, base...), "--", seg.text)...); err != nil {
-						return failResult(err)
-					}
-					if isEnterKeyToken(seg.text) {
-						pressedReturn = true
-					}
-				} else {
-					if _, err := runTmux(ctx, append(append([]string{}, base...), "-l", "--", seg.text)...); err != nil {
-						return failResult(err)
-					}
-				}
-			}
-		}
-	}
-
-	if args.Enter {
-		if _, err := runTmux(ctx, append(append([]string{}, base...), "--", "Enter")...); err != nil {
+		if _, err := runTmux(ctx, append(argv, "--", seg.text)...); err != nil {
 			return failResult(err)
 		}
 	}
-	return keysSentResult(id, pressedReturn)
+	return keysSentResult(id, slices.ContainsFunc(segments, func(seg keySegment) bool {
+		return seg.isKey && isEnterKeyToken(seg.text)
+	}))
+}
+
+// keysToSend splits the input of term_keys into what is typed as it stands and what
+// tmux presses as a key.
+func keysToSend(args toolspec.TermKeysArgs) []keySegment {
+	var segments []keySegment
+	switch {
+	case args.Keys == "":
+	case args.Literal:
+		segments = append(segments, keySegment{text: args.Keys})
+	case isAllTmuxKeys(args.Keys): // e.g. "C-c" or "Up Up Enter"
+		for _, key := range strings.Fields(args.Keys) {
+			segments = append(segments, keySegment{text: key, isKey: true})
+		}
+	case args.Enter:
+		// A command line or an answer. Typed literally, tmux keeps its spaces and quotes
+		// and does not take a ';' for the end of its own command.
+		segments = append(segments, keySegment{text: args.Keys})
+	default: // e.g. "admin Tab pass Enter"
+		segments = parseKeySegments(args.Keys)
+	}
+	if args.Enter {
+		segments = append(segments, keySegment{text: "Enter", isKey: true})
+	}
+	return segments
 }
 
 // keysSentResult is termKeysHandler's single return point, so the
@@ -774,7 +715,7 @@ func termListHandler(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*
 	return textResult(strings.TrimRight(b.String(), "\n"))
 }
 
-func termCloseHandler(ctx context.Context, _ *mcp.CallToolRequest, args termIDArg) (*mcp.CallToolResult, any, error) {
+func termCloseHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.TermIDArg) (*mcp.CallToolResult, any, error) {
 	id := strings.TrimSpace(args.ID)
 	if !sessIDPattern.MatchString(id) {
 		return refuse("invalid session id %q", id)
@@ -937,7 +878,7 @@ func capStringTo(s string, maxBytes int) string {
 	for cut < len(s) && (s[cut]&0xC0) == 0x80 {
 		cut++
 	}
-	return truncationMark + "\n" + s[cut:]
+	return capped.TruncationMark + "\n" + s[cut:]
 }
 
 // advancePastSplitEscape checks whether cut lands inside an ANSI escape sequence
@@ -1021,7 +962,7 @@ func nfSequenceEnd(s string, i int) int {
 	return i
 }
 
-// textResult wraps a successful text payload, mirroring runCaptured's success
+// textResult wraps a successful text payload, mirroring runCommand's success
 // shape.
 func textResult(text string) (*mcp.CallToolResult, any, error) {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil, nil
@@ -1029,32 +970,11 @@ func textResult(text string) (*mcp.CallToolResult, any, error) {
 
 // registerTerminalTools wires the seven session verbs into the MCP server.
 func registerTerminalTools(server *mcp.Server) {
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "term_open",
-		Description: "Open a new persistent terminal (tmux) session and return its id. Sessions survive across tool calls; open as many as you need (e.g. one to drive the target, one to serve a payload). This is your most stable way to hold onto ANY foothold: the instant you get code execution on a target (a one-shot command injection, a webshell, a reverse/bind shell), open a session HERE for it immediately — a one-shot exploit is not persistent access by itself. IMPORTANT: a plain command you run yourself (outside a session, or in a session you never connected to the target) always executes in YOUR OWN sandbox — it has no connection to any target, regardless of what an earlier command did. If you're ever unsure which machine you're commanding, check id/hostname through the SAME channel that gave you the target's execution, not with a bare command.",
-	}, termOpenHandler)
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "term_run",
-		Description: "Type a command into a session. wait=true (default) blocks for the result and returns exit code+output; wait=false fires and returns immediately for interactive/long-running commands (VPN, listeners, http.server). Only a command run inside a session actually connected to a target (a caught reverse shell, an SSH session, a webshell you're driving through repeated calls in this SAME session) lands on that target — a session that's just your own sandbox shell runs locally like any other command.",
-	}, termRunHandler)
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "term_read",
-		Description: "Read a session's current screen/scrollback (the tail by default). Use to inspect a fire-and-return command's progress.",
-	}, termReadHandler)
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "term_wait",
-		Description: "Block until a session's output matches a pattern (e.g. 'password:', 'yes/no') or has been idle for idle_secs. This is how you 'watch' an interactive/long command instead of a human staring at the screen.",
-	}, termWaitHandler)
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "term_keys",
-		Description: "Send raw keys or input to a session — answer a prompt, interrupt with Ctrl-C, navigate a menu, or type into an interactive program. NOT for an ordinary command: use term_run instead, which always executes what you send and tells you when it finished. Return is NEVER pressed automatically — set the enter field to true to execute the line, or the text just sits typed on the pane and the NEXT term_keys call lands right after it on the SAME unexecuted line, silently concatenating both into one garbled command.",
-	}, termKeysHandler)
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "term_list",
-		Description: "List open terminal sessions with size and label.",
-	}, termListHandler)
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "term_close",
-		Description: "Close (kill) a terminal session.",
-	}, termCloseHandler)
+	addTool(server, "term_open", termOpenHandler)
+	addTool(server, "term_run", termRunHandler)
+	addTool(server, "term_read", termReadHandler)
+	addTool(server, "term_wait", termWaitHandler)
+	addTool(server, "term_keys", termKeysHandler)
+	addTool(server, "term_list", termListHandler)
+	addTool(server, "term_close", termCloseHandler)
 }

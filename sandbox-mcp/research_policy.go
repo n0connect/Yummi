@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/n0connect/yummi/shared/publicip"
 )
 
 const researchProviderURL = "https://openrouter.ai/api/v1/chat/completions"
@@ -100,7 +102,7 @@ func validateResearchURL(raw string) (*url.URL, error) {
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || (u.Port() != "" && u.Port() != "443") {
 		return nil, newFailure(codeResearchSource, "research requires a public HTTPS URL on port 443 without credentials")
 	}
-	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && !publicResearchIP(ip) {
+	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && !publicip.Is(ip) {
 		return nil, newFailure(codeResearchSource, "research refuses non-public addresses")
 	}
 	if strings.EqualFold(u.Hostname(), "localhost") || strings.ContainsAny(raw, "\x00\r\n") {
@@ -108,19 +110,6 @@ func validateResearchURL(raw string) (*url.URL, error) {
 	}
 	u.Fragment = ""
 	return u, nil
-}
-
-func publicResearchIP(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
-		return false
-	}
-	for _, cidr := range []string{"100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4", "2001:db8::/32", "64:ff9b::/96"} {
-		if netip.MustParsePrefix(cidr).Contains(ip) {
-			return false
-		}
-	}
-	return true
 }
 
 // The transport resolves and connects to the SAME checked address, never
@@ -143,7 +132,7 @@ func newResearchHTTPClient() *http.Client {
 			return nil, newFailure(codeResearchUnavailable, "research DNS resolution failed")
 		}
 		for _, ip := range ips {
-			if !publicResearchIP(ip) {
+			if !publicip.Is(ip) {
 				return nil, newFailure(codeResearchSource, "research DNS returned a non-public address")
 			}
 		}

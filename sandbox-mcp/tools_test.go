@@ -174,28 +174,6 @@ func TestCurlProbe_RejectsFlagInjectionInMethodAndHeaders(t *testing.T) {
 	}
 }
 
-func TestHeaderFlags(t *testing.T) {
-	argv, err := headerFlags([]string{"X-Forwarded-For: 127.0.0.1", "", "Content-Type: application/json"})
-	if err != nil {
-		t.Fatalf("headerFlags: %v", err)
-	}
-	want := []string{"-H", "X-Forwarded-For: 127.0.0.1", "-H", "Content-Type: application/json"}
-	if len(argv) != len(want) {
-		t.Fatalf("headerFlags = %v, want %v", argv, want)
-	}
-	for i := range want {
-		if argv[i] != want[i] {
-			t.Fatalf("headerFlags = %v, want %v", argv, want)
-		}
-	}
-}
-
-func TestHeaderFlags_RejectsFlagShapedHeader(t *testing.T) {
-	if _, err := headerFlags([]string{"--evil-flag"}); err == nil {
-		t.Fatal("expected an error for a flag-shaped header value")
-	}
-}
-
 func TestWhatwebScan_EmptyURL(t *testing.T) {
 	session := newTestServer(t)
 	result, _ := session.CallTool(context.Background(), &mcp.CallToolParams{
@@ -223,30 +201,6 @@ func TestNiktoScan_EmptyHost(t *testing.T) {
 	})
 	if !result.IsError {
 		t.Fatal("expected IsError for empty host")
-	}
-}
-
-func TestRejectIfFlagLike(t *testing.T) {
-	cases := []struct {
-		value   string
-		wantErr bool
-	}{
-		{"10.0.0.1", false},
-		{"example.com", false},
-		{"http://example.com/path", false},
-		{"--script=/tmp/evil.nse", true},
-		{"-oN /tmp/out.txt", true},
-		{"-K /tmp/curlrc", true},
-		{"-", true}, // no legitimate target/url is a bare dash either
-	}
-	for _, tc := range cases {
-		err := rejectIfFlagLike("target", tc.value)
-		if tc.wantErr && err == nil {
-			t.Errorf("rejectIfFlagLike(%q): expected an error, got nil", tc.value)
-		}
-		if !tc.wantErr && err != nil {
-			t.Errorf("rejectIfFlagLike(%q): unexpected error: %v", tc.value, err)
-		}
 	}
 }
 

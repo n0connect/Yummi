@@ -5,31 +5,12 @@ import (
 	"strings"
 
 	"github.com/cloudwego/eino/components/tool"
-	"github.com/cloudwego/eino/schema"
 
 	"github.com/n0connect/yummi/orchestrator/internal/sandboxmcp"
 )
 
-// callParams are the two fields every tool that acts on the sandbox asks for. They
-// belong to the approval and are never sent to the tool.
-var callParams = map[string]*schema.ParameterInfo{
-	"rationale":  {Type: "string", Desc: "One sentence: why this command, right now", Required: true},
-	"risk_level": {Type: "string", Desc: "Your own risk assessment: low, medium, high, or critical", Required: true},
-}
-
-// withCallParams returns params together with callParams.
-func withCallParams(params map[string]*schema.ParameterInfo) *schema.ParamsOneOf {
-	all := make(map[string]*schema.ParameterInfo, len(params)+len(callParams))
-	for name, p := range params {
-		all[name] = p
-	}
-	for name, p := range callParams {
-		all[name] = p
-	}
-	return schema.NewParamsOneOfByParams(all)
-}
-
-// callReason is callParams for a tool that is built from the type of its arguments.
+// callReason is asked for by every tool that acts on the sandbox. It belongs to the
+// approval and is never sent to the tool.
 type callReason struct {
 	Rationale string `json:"rationale" jsonschema_description:"One sentence: why this command, right now"`
 	RiskLevel string `json:"risk_level" jsonschema_description:"Your own risk assessment: low, medium, high, or critical"`

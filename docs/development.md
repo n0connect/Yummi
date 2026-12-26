@@ -16,9 +16,9 @@ This page assumes you've already completed [Installation](installation.md) - a w
 
 ---
 
-## Three Go modules — the mistake almost everyone makes once <a id="two-go-modules"></a>
+## Four Go modules — the mistake almost everyone makes once <a id="two-go-modules"></a>
 
-This is worth repeating from [Architecture](architecture.md#build-ecosystems) because it causes real confusion the first time: `go.mod` at the repo root, `orchestrator/go.mod`, and `sandbox-mcp/go.mod` are **three independent Go modules**. Running `go test ./...` from the repo root only ever exercises the CLI module — every orchestrator and sandbox-mcp test is silently skipped, not failed, so there's no error to tip you off.
+This is worth repeating from [Architecture](architecture.md#build-ecosystems) because it causes real confusion the first time: `go.mod` at the repo root, `orchestrator/go.mod`, `sandbox-mcp/go.mod` and `shared/go.mod` are **four independent Go modules**. Running `go test ./...` from the repo root only ever exercises the CLI module — every orchestrator and sandbox-mcp test is silently skipped, not failed, so there's no error to tip you off.
 
 > [!IMPORTANT]
 > **Mandatory sandbox execution placement**: Never run `go test` directly inside `sandbox-mcp` on the developer host machine. Live sandbox-MCP tests launch real tools, tmux sessions, and headless Chromium, which require Linux Docker, UID 1000, and the container runtime. Always use `make _test-sandbox-mcp` to build `sandbox-mcp/Dockerfile.test` and run real tests inside an isolated Kali container.
@@ -29,6 +29,7 @@ go test ./...
 
 # RIGHT
 go test ./...                     # CLI (root module)
+(cd shared && go test ./...)       # What orchestrator and sandbox-mcp share
 (cd orchestrator && go test ./...) # Orchestrator unit tests
 make _test-sandbox-mcp            # Sandbox-MCP tests (inside isolated Kali container)
 ```
@@ -102,11 +103,11 @@ The `cmd/test_engine` and `cmd/test_loop` binaries under `orchestrator/cmd/` are
 ## Linting and vulnerability scanning <a id="lint-vuln"></a>
 
 ```bash
-make lint    # scripts/lint.sh — golangci-lint for each Go module: root, orchestrator, sandbox-mcp
-make vuln    # govulncheck — supply-chain scan, all three Go modules
+make lint    # scripts/lint.sh — golangci-lint for each Go module: root, shared, orchestrator, sandbox-mcp
+make vuln    # govulncheck — supply-chain scan, all four Go modules
 ```
 
-`golangci-lint` works on one Go module at a time, so `scripts/lint.sh` runs it at the repo root (CLI module), in `orchestrator/` and in `sandbox-mcp/`. CI runs the same script. Each module is checked twice, against two configurations at the repo root:
+`golangci-lint` works on one Go module at a time, so `scripts/lint.sh` runs it at the repo root (CLI module), in `shared/`, `orchestrator/` and `sandbox-mcp/`. CI runs the same script. Each module is checked twice, against two configurations at the repo root:
 
 | Configuration | Applies to | Rules |
 | --- | --- | --- |

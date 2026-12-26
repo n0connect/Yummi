@@ -15,6 +15,7 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/sandboxmcp"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
+	"github.com/n0connect/yummi/shared/ansi"
 )
 
 // pipeline is the only way from a tool call of the model to the sandbox. Every call
@@ -159,7 +160,7 @@ func (p *pipeline) execute(ctx context.Context, call toolCall, command string) (
 // observe turns the result into the model's observation. Scan and verdict see the
 // whole output, before anything is cut.
 func (p *pipeline) observe(ctx context.Context, call toolCall, proposal conductor.Proposal, result agent.ToolResult) (string, error) {
-	result.Content = threatscan.StripANSI(result.Content)
+	result.Content = ansi.Strip(result.Content)
 	if threatscan.Banner(result.Content) == "" {
 		return p.answer(proposal.Command, result, result.Content), nil
 	}

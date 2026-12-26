@@ -11,7 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
-	"github.com/n0connect/yummi/orchestrator/internal/sandboxmcp"
+	"github.com/n0connect/yummi/shared/toolspec"
 )
 
 // mcpLister is the minimal surface search_pentest_tools needs from
@@ -76,7 +76,7 @@ func newSearchPentestToolsTool(lister mcpLister) tool.InvokableTool {
 
 type runPentestToolArgs struct {
 	Tool string         `json:"tool" jsonschema_description:"The tool name, e.g. as returned by search_pentest_tools"`
-	Args map[string]any `json:"args" jsonschema_description:"Arguments matching the tool's own schema (must include its target field)"`
+	Args map[string]any `json:"args" jsonschema_description:"Arguments matching the tool's own schema"`
 	callReason
 }
 
@@ -88,9 +88,9 @@ func newRunPentestTool(pipe *pipeline) tool.InvokableTool {
 		if strings.TrimSpace(args.Tool) == "" {
 			return "tool is required", nil
 		}
-		if _, ok := sandboxmcp.Target(args.Tool, args.Args); !ok {
-			return fmt.Sprintf("%s needs a non-empty target (call search_pentest_tools to check its schema)", args.Tool), nil
+		if _, known := toolspec.Lookup(args.Tool); !known {
+			return fmt.Sprintf("unknown tool %q (search_pentest_tools lists them)", args.Tool), nil
 		}
-		return pipe.run(ctx, catalogCall(args.Tool, args.Args, args.Rationale, args.RiskLevel))
+		return pipe.runCatalogTool(ctx, args.Tool, args.Args, args.callReason)
 	})
 }

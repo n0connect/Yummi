@@ -1,6 +1,10 @@
 package sandboxmcp
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/n0connect/yummi/shared/toolspec"
+)
 
 // CallFromShell recognises a command line that names a cataloged tool, such as
 // "term_open --label check1", and returns the call it means. Models that know the
@@ -12,7 +16,7 @@ func CallFromShell(command string) (tool string, args map[string]any, ok bool) {
 	if len(fields) == 0 {
 		return "", nil, false
 	}
-	if _, known := catalog[fields[0]]; !known {
+	if _, known := toolspec.Lookup(fields[0]); !known {
 		return "", nil, false
 	}
 	args = map[string]any{}

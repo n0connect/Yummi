@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/shared/capped"
 )
 
 const (
@@ -25,75 +26,36 @@ const (
 	// operators who need it shorter (fast dev iteration) or longer still.
 	defaultTimeout = 10 * time.Minute
 	maxOutputBytes = 1 << 20 // 1 MiB
-	truncationMark = "\n... [truncated]"
 )
 
-// cappedBuffer accepts the complete writer contract while retaining at most
-// limit bytes. This bounds memory during execution instead of first buffering
-// an unbounded stream and truncating it after the process exits.
-type cappedBuffer struct {
-	buf       bytes.Buffer
-	limit     int
-	truncated bool
-}
-
-func newCappedBuffer(limit int) *cappedBuffer {
-	if limit < 0 {
-		limit = 0
-	}
-	b := &cappedBuffer{limit: limit}
-	b.buf.Grow(min(limit, 4096))
-	return b
-}
-
-func (b *cappedBuffer) Write(p []byte) (int, error) {
-	n := len(p)
-	remaining := b.limit - b.buf.Len()
-	if remaining > 0 {
-		keep := min(remaining, n)
-		_, _ = b.buf.Write(p[:keep])
-	}
-	if n > remaining {
-		b.truncated = true
-	}
-	return n, nil
-}
-
-func (b *cappedBuffer) String() string {
-	if b.truncated {
-		return b.buf.String() + truncationMark
-	}
-	return b.buf.String()
-}
-
-// streamWriter wraps a cappedBuffer so a command's output can be tapped as it
+// streamWriter wraps a capped.Buffer so a command's output can be tapped as it
 // arrives, without changing what ends up stored or how the cap is enforced:
-// every Write still goes through cappedBuffer's own Write first (same
+// every Write still goes through capped.Buffer's own Write first (same
 // accounting, same truncation), and — only for bytes accepted before the cap
 // was hit — onChunk (display-only) is invoked with a defensive copy of that
 // Write's bytes afterward. Once the buffer is truncated, onChunk stops being
 // called entirely: the live side-channel can never outlive or outgrow the
 // same bound the persisted output already respects. onChunk may be nil, in
-// which case a streamWriter behaves exactly like a bare cappedBuffer.
+// which case a streamWriter behaves exactly like a bare capped.Buffer.
 type streamWriter struct {
-	*cappedBuffer
+	*capped.Buffer
 	source  string
 	onChunk func(source string, chunk []byte)
 }
 
 func (w *streamWriter) Write(p []byte) (int, error) {
-	wasTruncated := w.truncated
-	keptBefore := w.buf.Len()
-	n, err := w.cappedBuffer.Write(p)
-	// cappedBuffer.Write always reports n == len(p) (it silently drops the
+	wasTruncated := w.Truncated()
+	keptBefore := w.Len()
+	n, err := w.Buffer.Write(p)
+	// capped.Buffer.Write always reports n == len(p) (it silently drops the
 	// tail past the cap rather than erroring — see its own doc comment), so n
 	// cannot be used to learn how much of p actually landed in the buffer.
 	// keptBefore/keptAfter can: on the exact call that crosses the cap, only
 	// the accepted prefix should ever reach onChunk, or the live side-channel
 	// would transiently show bytes the persisted/final output never kept.
-	kept := w.buf.Len() - keptBefore
+	kept := w.Len() - keptBefore
 	if kept > len(p) {
-		kept = len(p) // defensive: cappedBuffer never grows buf by more than len(p)
+		kept = len(p) // defensive: capped.Buffer never grows buf by more than len(p)
 	}
 	if w.onChunk != nil && !wasTruncated && kept > 0 {
 		p = p[:kept]
@@ -147,7 +109,7 @@ func (b *Bridge) Exec(ctx context.Context, command string) (*Result, error) {
 // write as the command produces it (source is "stdout" or "stderr"), so a
 // caller can show live progress while a slow command (a full nikto run, a
 // wide nmap sweep) is still in flight. onChunk is purely a display aid: it
-// taps the same cappedBuffer writers Exec already used, so it changes
+// taps the same capped.Buffer writers Exec already used, so it changes
 // nothing about what is invoked or what is ultimately returned/stored.
 // onChunk may be nil, in which case this is identical to Exec.
 func (b *Bridge) ExecStream(ctx context.Context, command string, onChunk func(source string, chunk []byte)) (*Result, error) {
@@ -170,8 +132,8 @@ func (b *Bridge) ExecStream(ctx context.Context, command string, onChunk func(so
 
 	cmd := exec.CommandContext(ctx, "docker", args...)
 
-	stdout := &streamWriter{cappedBuffer: newCappedBuffer(maxOutputBytes), source: "stdout", onChunk: onChunk}
-	stderr := &streamWriter{cappedBuffer: newCappedBuffer(maxOutputBytes), source: "stderr", onChunk: onChunk}
+	stdout := &streamWriter{Buffer: capped.New(maxOutputBytes), source: "stdout", onChunk: onChunk}
+	stderr := &streamWriter{Buffer: capped.New(maxOutputBytes), source: "stderr", onChunk: onChunk}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 

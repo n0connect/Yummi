@@ -8,6 +8,7 @@ import (
 
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
+	"github.com/n0connect/yummi/shared/ansi"
 )
 
 // NoteOutcome is the model-facing result of one remember/forget call. Both
@@ -35,8 +36,8 @@ type NoteOutcome struct {
 // that must not carry target-controlled text. It is scanned at strict scope and
 // BLOCKED, not warned. origin is "agent" or "subagent", for provenance.
 func ApplyNote(ctx context.Context, ks *knowledge.Store, sessionID, origin, key, value string) NoteOutcome {
-	key = threatscan.StripANSI(strings.TrimSpace(key))
-	value = threatscan.StripANSI(strings.TrimSpace(value))
+	key = ansi.Strip(strings.TrimSpace(key))
+	value = ansi.Strip(strings.TrimSpace(value))
 	if key == "" {
 		return NoteOutcome{Message: "remember needs a key"}
 	}

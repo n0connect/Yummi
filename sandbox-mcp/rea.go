@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/n0connect/yummi/shared/toolspec"
 )
 
 // rea.go bridges sandbox-mcp to REA (https://github.com/morluto/rea) —
@@ -46,11 +48,7 @@ func prepareRea(context.Context) (*exec.Cmd, error) {
 
 // ── rea_list_tools ───────────────────────────────────────────────────────────
 
-type reaListToolsArgs struct {
-	NameFilter string `json:"name_filter,omitempty" jsonschema:"optional case-insensitive substring to narrow the list (REA exposes ~230 tools across native binaries, Android/iOS, browser/JS, firmware, packet captures, and more — filter rather than scanning the whole catalog, e.g. 'android', 'frida', 'pe_')"`
-}
-
-func reaListToolsHandler(ctx context.Context, _ *mcp.CallToolRequest, args reaListToolsArgs) (*mcp.CallToolResult, any, error) {
+func reaListToolsHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.ReaListToolsArgs) (*mcp.CallToolResult, any, error) {
 	tools, guidance, err := globalRea.list(ctx)
 	if err != nil {
 		return failResult(err)
@@ -76,12 +74,7 @@ func reaListToolsHandler(ctx context.Context, _ *mcp.CallToolRequest, args reaLi
 
 // ── rea_call_tool ────────────────────────────────────────────────────────────
 
-type reaCallToolArgs struct {
-	ToolName  string         `json:"tool_name" jsonschema:"the exact REA tool name, from rea_list_tools"`
-	Arguments map[string]any `json:"arguments,omitempty" jsonschema:"arguments for the tool, matching the schema rea_list_tools reports for it"`
-}
-
-func reaCallToolHandler(ctx context.Context, _ *mcp.CallToolRequest, args reaCallToolArgs) (*mcp.CallToolResult, any, error) {
+func reaCallToolHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.ReaCallToolArgs) (*mcp.CallToolResult, any, error) {
 	name := strings.TrimSpace(args.ToolName)
 	if name == "" {
 		return refuse("tool_name is required (see rea_list_tools)")
@@ -90,12 +83,6 @@ func reaCallToolHandler(ctx context.Context, _ *mcp.CallToolRequest, args reaCal
 }
 
 func registerReaTools(server *mcp.Server) {
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "rea_list_tools",
-		Description: "List REA's (morluto/rea) reverse-engineering tools: native ELF/PE/Mach-O binaries, Go/Rust/managed code, Android/iOS apps, browser/JS/Electron, firmware, packet captures, model artifacts, and more — plus REA's own usage guidance. Filter by name_filter since the full catalog is large. Full native decompilation needs a configured engine (Ghidra/Hopper/IDA, none installed by default); calls needing one fail with a clear provider_unavailable error rather than hanging.",
-	}, reaListToolsHandler)
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "rea_call_tool",
-		Description: "Call one REA tool by name. Call rea_list_tools first for the current tool names and their argument schemas — REA's surface is too large to hardcode here, and nothing here guesses at it.",
-	}, reaCallToolHandler)
+	addTool(server, "rea_list_tools", reaListToolsHandler)
+	addTool(server, "rea_call_tool", reaCallToolHandler)
 }

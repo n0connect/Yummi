@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/n0connect/yummi/shared/publicip"
+	"github.com/n0connect/yummi/shared/toolspec"
 )
 
 func TestResearchPublicURLAndAddressBoundary(t *testing.T) {
@@ -15,14 +18,14 @@ func TestResearchPublicURLAndAddressBoundary(t *testing.T) {
 		}
 	}
 	for _, ip := range []string{"100.64.0.1", "198.18.0.1", "224.0.0.1", "0.0.0.0", "fd00::1", "2001:db8::1", "64:ff9b::a00:1"} {
-		if publicResearchIP(netip.MustParseAddr(ip)) {
+		if publicip.Is(netip.MustParseAddr(ip)) {
 			t.Errorf("unsafe resolved IP accepted: %q", ip)
 		}
 	}
 	if _, err := validateResearchURL("https://www.openssh.com/releasenotes.html"); err != nil {
 		t.Fatal(err)
 	}
-	if !publicResearchIP(netip.MustParseAddr("1.1.1.1")) {
+	if !publicip.Is(netip.MustParseAddr("1.1.1.1")) {
 		t.Fatal("public address rejected")
 	}
 }
@@ -56,7 +59,7 @@ func TestResearchDisabledDoesNotDial(t *testing.T) {
 		t.Skip("real sandbox test required")
 	}
 	t.Setenv("YUMMI_WEB_SEARCH_ENABLED", "false")
-	res, _, err := webSearchHandler(context.Background(), nil, webSearchArgs{Query: "OpenSSH advisory"})
+	res, _, err := webSearchHandler(context.Background(), nil, toolspec.WebSearchArgs{Query: "OpenSSH advisory"})
 	if err != nil || res == nil || !res.IsError {
 		t.Fatalf("disabled search accepted: %v %v", res, err)
 	}

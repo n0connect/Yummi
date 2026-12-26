@@ -6,12 +6,13 @@ import (
 	stdhtml "html"
 	"io"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
 
 	"golang.org/x/net/html"
+
+	"github.com/n0connect/yummi/shared/ansi"
 )
 
 const (
@@ -41,10 +42,6 @@ type researchEvidence struct {
 	Excerpt     string        `json:"excerpt"`
 	Trust       researchTrust `json:"trust"`
 }
-
-var (
-	researchANSI = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]")
-)
 
 // normalizeResearchEvidence converts a sandbox-fetched response into the
 // only form allowed to leave sandbox-mcp: bounded, plain-text, cited evidence.
@@ -98,7 +95,7 @@ func normalizeResearchEvidence(candidate researchCandidate, body []byte, content
 }
 
 func normalizeResearchText(in string) string {
-	in = researchANSI.ReplaceAllString(in, "")
+	in = ansi.Strip(in)
 	in = stdhtml.UnescapeString(in)
 	in = strings.Map(func(r rune) rune {
 		switch {

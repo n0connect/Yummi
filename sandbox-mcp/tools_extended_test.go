@@ -75,7 +75,7 @@ func TestHydraBruteforce_RequiresUserOrUserList(t *testing.T) {
 // TestExtendedTools_RejectsFlagInjection proves every field passed as a bare
 // positional argument to its underlying binary (no preceding flag of its own
 // claiming the next argv slot) is refused when it would be parsed as a flag
-// instead of data — see rejectIfFlagLike's doc comment. Fields passed
+// instead of data — see toolspec.RefuseFlag. Fields passed
 // immediately after their own flag (e.g. "-d", domain) are excluded here:
 // they are already safe regardless of content, since the flag consumes the
 // next argv slot as its literal value no matter what it looks like.

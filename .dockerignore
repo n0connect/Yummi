@@ -67,4 +67,5 @@ CHANGELOG.md
 #   sandbox/          — sandbox/Dockerfile: entrypoint.sh, profile-yummi.sh, pwnbox.md
 #   sandbox-mcp/      — sandbox/Dockerfile: go.mod/go.sum/*.go (MCP server build stage)
 #   orchestrator/     — orchestrator/Dockerfile: the whole module
+#   shared/           — the module that sandbox-mcp and orchestrator both build with
 #   persona/          — orchestrator/Dockerfile: COPY persona /persona

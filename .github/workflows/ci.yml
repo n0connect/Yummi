@@ -31,6 +31,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: orchestrator/go.mod
+      - run: go test ./...
+        working-directory: shared
       - run: go build ./...
         working-directory: orchestrator
       - run: go test ./...
@@ -98,7 +100,7 @@ jobs:
           fetch-depth: 0 # .golangci.new-code.yml compares with an earlier revision
       - uses: actions/setup-go@v5
         with:
-          go-version-file: sandbox-mcp/go.mod # highest of the three modules' requirements; satisfies the other two via GOTOOLCHAIN=auto
+          go-version-file: sandbox-mcp/go.mod # highest of the modules' requirements; satisfies the others via GOTOOLCHAIN=auto
       - uses: golangci/golangci-lint-action@v9
         with:
           version: latest
@@ -112,8 +114,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: sandbox-mcp/go.mod # highest of the three modules' requirements; satisfies the other two via GOTOOLCHAIN=auto
+          go-version-file: sandbox-mcp/go.mod # highest of the modules' requirements; satisfies the others via GOTOOLCHAIN=auto
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+        working-directory: shared
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
         working-directory: orchestrator
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

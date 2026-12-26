@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/n0connect/yummi/shared/toolspec"
 )
 
 func liveChromiumAvailable() bool {
@@ -29,13 +31,13 @@ func TestBrowserOpenValidation(t *testing.T) {
 	ctx := context.Background()
 
 	// Empty URL must be rejected
-	res, _, _ := browserOpenHandler(ctx, nil, browserOpenArgs{URL: ""})
+	res, _, _ := browserOpenHandler(ctx, nil, toolspec.BrowserOpenArgs{URL: ""})
 	if res == nil || !res.IsError {
 		t.Error("expected error for empty URL")
 	}
 
 	// Flag-like target must be rejected (security injection guard)
-	res, _, _ = browserOpenHandler(ctx, nil, browserOpenArgs{URL: "--remote-debugging-port=9999"})
+	res, _, _ = browserOpenHandler(ctx, nil, toolspec.BrowserOpenArgs{URL: "--remote-debugging-port=9999"})
 	if res == nil || !res.IsError {
 		t.Error("expected error for flag-like URL")
 	}
@@ -45,7 +47,7 @@ func TestBrowserInteractValidation(t *testing.T) {
 	ctx := context.Background()
 
 	// Empty action must be rejected
-	res, _, _ := browserInteractHandler(ctx, nil, browserInteractArgs{Action: ""})
+	res, _, _ := browserInteractHandler(ctx, nil, toolspec.BrowserInteractArgs{Action: ""})
 	if res == nil || !res.IsError {
 		t.Error("expected error for empty action")
 	}
@@ -55,7 +57,7 @@ func TestBrowserStorageValidation(t *testing.T) {
 	ctx := context.Background()
 
 	// Empty action must be rejected
-	res, _, _ := browserStorageHandler(ctx, nil, browserStorageArgs{Action: ""})
+	res, _, _ := browserStorageHandler(ctx, nil, toolspec.BrowserStorageArgs{Action: ""})
 	if res == nil || !res.IsError {
 		t.Error("expected error for empty storage action")
 	}
@@ -65,7 +67,7 @@ func TestBrowserTabsValidation(t *testing.T) {
 	ctx := context.Background()
 
 	// Empty action must be rejected
-	res, _, _ := browserTabsHandler(ctx, nil, browserTabsArgs{Action: ""})
+	res, _, _ := browserTabsHandler(ctx, nil, toolspec.BrowserTabsArgs{Action: ""})
 	if res == nil || !res.IsError {
 		t.Error("expected error for empty tab action")
 	}

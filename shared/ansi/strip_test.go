@@ -1,64 +1,64 @@
-package threatscan
+package ansi
 
 import (
 	"strings"
 	"testing"
 )
 
-func TestStripANSIColorsAndCursor(t *testing.T) {
+func TestStripColorsAndCursor(t *testing.T) {
 	// SGR color codes + cursor move, as nmap/gobuster emit.
 	in := "\x1b[1;32mPORT\x1b[0m   STATE\x1b[2K\x1b[1G open"
-	got := StripANSI(in)
+	got := Strip(in)
 	want := "PORT   STATE open"
 	if got != want {
-		t.Fatalf("StripANSI()=%q want %q", got, want)
+		t.Fatalf("Strip()=%q want %q", got, want)
 	}
 }
 
-func TestStripANSIOscTitle(t *testing.T) {
+func TestStripOscTitle(t *testing.T) {
 	// OSC window-title set, BEL-terminated.
 	in := "\x1b]0;malicious title\x07real output"
-	if got := StripANSI(in); got != "real output" {
+	if got := Strip(in); got != "real output" {
 		t.Fatalf("OSC not stripped: %q", got)
 	}
 	// OSC ST-terminated (ESC \).
 	in2 := "\x1b]2;t\x1b\\after"
-	if got := StripANSI(in2); got != "after" {
+	if got := Strip(in2); got != "after" {
 		t.Fatalf("ST-terminated OSC not stripped: %q", got)
 	}
 }
 
-func TestStripANSICleanFastPath(t *testing.T) {
+func TestStripCleanFastPath(t *testing.T) {
 	clean := "22/tcp open ssh\n80/tcp open http"
-	if got := StripANSI(clean); got != clean {
+	if got := Strip(clean); got != clean {
 		t.Fatalf("clean text must pass through unchanged, got %q", got)
 	}
-	if StripANSI("") != "" {
+	if Strip("") != "" {
 		t.Fatal("empty input must return empty")
 	}
 }
 
-func TestStripANSILoneC1(t *testing.T) {
+func TestStripLoneC1(t *testing.T) {
 	// A UTF-8-encoded 8-bit C1 control (U+009B = CSI) should be removed. Note:
 	// a *raw* invalid 0x9B byte cannot be safely touched (it decodes to U+FFFD
 	// and stripping arbitrary 0x80-0x9F bytes would corrupt valid multibyte
 	// UTF-8) — modern tools emit the 7-bit ESC forms anyway.
 	in := "a" + string(rune(0x9b)) + "31mb"
-	if got := StripANSI(in); got != "ab" {
+	if got := Strip(in); got != "ab" {
 		t.Fatalf("8-bit CSI not stripped: %q", got)
 	}
 }
 
-// StripANSI must not disturb legitimate content that merely contains brackets or
+// Strip must not disturb legitimate content that merely contains brackets or
 // percent signs (no ESC byte → fast path, untouched).
-func TestStripANSIPreservesBenignBrackets(t *testing.T) {
+func TestStripPreservesBenignBrackets(t *testing.T) {
 	in := "found [admin] at /admin?x=1 (100%)"
-	if got := StripANSI(in); got != in {
+	if got := Strip(in); got != in {
 		t.Fatalf("benign brackets altered: %q", got)
 	}
 }
 
-func TestKeepOnlySGR(t *testing.T) {
+func TestKeepStyles(t *testing.T) {
 	cases := []struct {
 		name string
 		in   string
@@ -123,18 +123,18 @@ func TestKeepOnlySGR(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := KeepOnlySGR(tc.in)
+			got := KeepStyles(tc.in)
 			if got != tc.want {
-				t.Fatalf("KeepOnlySGR(%q) = %q, want %q", tc.in, got, tc.want)
+				t.Fatalf("KeepStyles(%q) = %q, want %q", tc.in, got, tc.want)
 			}
 			// Security invariant: stripping SGR from the result must leave zero ESC or C1 runes.
-			plain := StripANSI(got)
+			plain := Strip(got)
 			if strings.ContainsRune(plain, 0x1b) {
-				t.Fatalf("raw ESC remained after StripANSI(KeepOnlySGR(%q)): %q", tc.in, plain)
+				t.Fatalf("raw ESC remained after Strip(KeepStyles(%q)): %q", tc.in, plain)
 			}
 			for _, r := range plain {
 				if r >= 0x80 && r <= 0x9f {
-					t.Fatalf("C1 rune %U remained after StripANSI(KeepOnlySGR(%q)): %q", r, tc.in, plain)
+					t.Fatalf("C1 rune %U remained after Strip(KeepStyles(%q)): %q", r, tc.in, plain)
 				}
 			}
 		})

@@ -236,10 +236,8 @@ func (r *Runner) tools(x *run) []tool.BaseTool {
 		newReportProgressTool(x.taskRef),
 	}
 	if r.cfg.MCPExec != nil {
-		for _, specs := range [][]pentestToolSpec{pentestToolSpecs, terminalToolSpecs} {
-			for _, spec := range specs {
-				tools = append(tools, newPentestTool(spec, pipe))
-			}
+		for _, name := range directTools {
+			tools = append(tools, newPentestTool(name, pipe))
 		}
 		if r.cfg.MCPList != nil {
 			tools = append(tools, newSearchPentestToolsTool(r.cfg.MCPList), newRunPentestTool(pipe))

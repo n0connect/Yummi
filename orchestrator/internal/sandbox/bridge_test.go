@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/n0connect/yummi/shared/capped"
 )
 
 func TestNewBridge(t *testing.T) {
@@ -40,23 +42,6 @@ func TestSetTimeout(t *testing.T) {
 	b.SetTimeout(-5 * time.Second)
 	if b.timeout != 30*time.Minute {
 		t.Fatalf("SetTimeout(negative) must be a no-op, got %v", b.timeout)
-	}
-}
-
-func TestCappedBuffer(t *testing.T) {
-	b := newCappedBuffer(50)
-	if n, err := b.Write([]byte("hello")); err != nil || n != 5 {
-		t.Fatalf("first write = (%d, %v), want (5, nil)", n, err)
-	}
-	long := strings.Repeat("x", 100)
-	if n, err := b.Write([]byte(long)); err != nil || n != len(long) {
-		t.Fatalf("overflow write = (%d, %v), want (%d, nil)", n, err, len(long))
-	}
-	if b.buf.Len() != 50 {
-		t.Fatalf("retained %d bytes, want hard cap 50", b.buf.Len())
-	}
-	if !strings.HasSuffix(b.String(), truncationMark) {
-		t.Fatalf("result should end with truncation marker: %q", b.String())
 	}
 }
 
@@ -191,14 +176,14 @@ func TestExecIntegration(t *testing.T) {
 // ─── streamWriter unit tests (no docker required) ──────────────────────────
 
 // TestStreamWriterTapsWritesInOrder proves the tap is purely additive: the
-// underlying cappedBuffer accumulates exactly as it would on its own, and
+// underlying capped.Buffer accumulates exactly as it would on its own, and
 // onChunk observes each Write's bytes, in order, unmodified.
 func TestStreamWriterTapsWritesInOrder(t *testing.T) {
 	var mu sync.Mutex
 	var got []string
 	w := &streamWriter{
-		cappedBuffer: newCappedBuffer(1024),
-		source:       "stdout",
+		Buffer: capped.New(1024),
+		source: "stdout",
 		onChunk: func(source string, chunk []byte) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -231,8 +216,8 @@ func TestStreamWriterTapsWritesInOrder(t *testing.T) {
 func TestStreamWriterStopsChunksOnceTruncated(t *testing.T) {
 	var chunks [][]byte
 	w := &streamWriter{
-		cappedBuffer: newCappedBuffer(10),
-		source:       "stdout",
+		Buffer: capped.New(10),
+		source: "stdout",
 		onChunk: func(_ string, chunk []byte) {
 			chunks = append(chunks, chunk)
 		},
@@ -249,7 +234,7 @@ func TestStreamWriterStopsChunksOnceTruncated(t *testing.T) {
 	if len(chunks) != 2 {
 		t.Fatalf("expected exactly 2 onChunk calls (the writes before truncation), got %d: %q", len(chunks), chunks)
 	}
-	// The second write crosses the cap mid-write: cappedBuffer only keeps
+	// The second write crosses the cap mid-write: capped.Buffer only keeps
 	// "world" (5 of the 10 bytes — the buffer had exactly 5 bytes of
 	// headroom left after "hello"). onChunk must receive only that accepted
 	// prefix, never the dropped tail — the live side-channel must not show
@@ -257,8 +242,8 @@ func TestStreamWriterStopsChunksOnceTruncated(t *testing.T) {
 	if string(chunks[0]) != "hello" || string(chunks[1]) != "world" {
 		t.Fatalf("unexpected chunk contents: %q", chunks)
 	}
-	if !w.truncated {
-		t.Fatal("expected the underlying cappedBuffer to be marked truncated")
+	if !w.Truncated() {
+		t.Fatal("expected the underlying capped.Buffer to be marked truncated")
 	}
 }
 
@@ -270,9 +255,9 @@ func TestStreamWriterStopsChunksOnceTruncated(t *testing.T) {
 func TestStreamWriterChunkIsIndependentCopy(t *testing.T) {
 	var got []byte
 	w := &streamWriter{
-		cappedBuffer: newCappedBuffer(1024),
-		source:       "stdout",
-		onChunk:      func(_ string, chunk []byte) { got = chunk },
+		Buffer:  capped.New(1024),
+		source:  "stdout",
+		onChunk: func(_ string, chunk []byte) { got = chunk },
 	}
 	buf := []byte("hello")
 	if _, err := w.Write(buf); err != nil {
@@ -287,7 +272,7 @@ func TestStreamWriterChunkIsIndependentCopy(t *testing.T) {
 // TestStreamWriterNilOnChunk proves a nil callback (Exec's own usage, via
 // ExecStream(ctx, cmd, nil)) is a safe no-op, not a panic.
 func TestStreamWriterNilOnChunk(t *testing.T) {
-	w := &streamWriter{cappedBuffer: newCappedBuffer(1024), source: "stdout"}
+	w := &streamWriter{Buffer: capped.New(1024), source: "stdout"}
 	if _, err := w.Write([]byte("fine")); err != nil {
 		t.Fatalf("write with nil onChunk: %v", err)
 	}

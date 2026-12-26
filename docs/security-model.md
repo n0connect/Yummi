@@ -160,7 +160,7 @@ Network firewalls cannot prevent indirect prompt injection or payload smuggling 
 | **`strict`** | Backdoor signatures (`authorized_keys`), credentials, agent configuration overrides. | Persistent memory writes (`REMEMBER`) and skill YAMLs. | Hard block; rejects write. |
 
 > [!NOTE]
-> ANSI escape codes and terminal formatting sequences are stripped prior to pattern evaluation (`StripANSI`) to prevent evasion via split characters.
+> ANSI escape codes and terminal formatting sequences are stripped prior to pattern evaluation (`shared/ansi`) to prevent evasion via split characters.
 
 ### Enforcement Points in Execution Pipeline <a id="threatscan-call-sites"></a>
 

@@ -8,12 +8,14 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/n0connect/yummi/shared/toolspec"
 )
 
 func TestRunCaptured_Success(t *testing.T) {
-	result, _, err := runCaptured(context.Background(), "echo", "hello")
+	result, _, err := runCommand(context.Background(), toolspec.Command{Program: "echo", Args: []string{"hello"}})
 	if err != nil {
-		t.Fatalf("runCaptured: %v", err)
+		t.Fatalf("runCommand: %v", err)
 	}
 	if result.IsError {
 		t.Fatalf("expected success, got IsError with content %+v", result.Content)
@@ -25,9 +27,9 @@ func TestRunCaptured_Success(t *testing.T) {
 }
 
 func TestRunCaptured_NonZeroExit(t *testing.T) {
-	result, _, err := runCaptured(context.Background(), "sh", "-c", "echo boom >&2; exit 3")
+	result, _, err := runCommand(context.Background(), toolspec.Command{Program: "sh", Args: []string{"-c", "echo boom >&2; exit 3"}})
 	if err != nil {
-		t.Fatalf("runCaptured returned a Go error for a normal non-zero exit: %v", err)
+		t.Fatalf("runCommand returned a Go error for a normal non-zero exit: %v", err)
 	}
 	if !result.IsError {
 		t.Fatal("expected IsError=true for a non-zero exit")
@@ -35,25 +37,27 @@ func TestRunCaptured_NonZeroExit(t *testing.T) {
 }
 
 func TestRunCaptured_LaunchFailure(t *testing.T) {
-	result, _, err := runCaptured(context.Background(), "yummi-definitely-not-a-real-binary")
+	result, _, err := runCommand(context.Background(), toolspec.Command{Program: "yummi-definitely-not-a-real-binary"})
 	if err != nil {
-		t.Fatalf("runCaptured returned a Go error for a launch failure: %v", err)
+		t.Fatalf("runCommand returned a Go error for a launch failure: %v", err)
 	}
 	if !result.IsError {
 		t.Fatal("expected IsError=true when the binary does not exist")
 	}
 }
 
-// TestRunCapturedEnv_OverridesVar proves runCapturedEnv actually layers the
+// TestRunCommand_OverridesVar proves runCommand actually layers the
 // extra env on top of the inherited environment (not replacing it) — the
-// regression this exists for: wpscanHandler needs HOME redirected to a
+// regression this exists for: wpscan_scan needs HOME redirected to a
 // writable path without losing PATH/etc, which a bare os.Setenv would also
 // achieve but unsafely, racing across this server's concurrent tool calls.
-func TestRunCapturedEnv_OverridesVar(t *testing.T) {
+func TestRunCommand_OverridesVar(t *testing.T) {
 	t.Setenv("YUMMI_TEST_MARKER", "inherited")
-	result, _, err := runCapturedEnv(context.Background(), []string{"HOME=/tmp/overridden"}, "sh", "-c", "echo HOME=$HOME MARKER=$YUMMI_TEST_MARKER")
+	result, _, err := runCommand(context.Background(), toolspec.Command{
+		Program: "sh", Args: []string{"-c", "echo HOME=$HOME MARKER=$YUMMI_TEST_MARKER"}, Env: []string{"HOME=/tmp/overridden"},
+	})
 	if err != nil {
-		t.Fatalf("runCapturedEnv: %v", err)
+		t.Fatalf("runCommand: %v", err)
 	}
 	if result.IsError {
 		t.Fatalf("expected success, got IsError with content %+v", result.Content)
@@ -70,15 +74,15 @@ func TestRunCapturedEnv_OverridesVar(t *testing.T) {
 // TestRunCapturedToFile_SavesExactlyWhatWasCaptured proves the saved file's
 // content matches the text the model itself reads back — no re-derivation
 // from the underlying tool's own -o/-f convention, no risk of the two
-// diverging (see runCapturedToFile's doc comment for why that matters).
+// diverging (see runCommand's doc comment for why that matters).
 func TestRunCapturedToFile_SavesExactlyWhatWasCaptured(t *testing.T) {
 	home := t.TempDir()
 	sandboxHome = home
 	t.Cleanup(func() { sandboxHome = "/home/pentester" })
 	path := filepath.Join(home, "nested", "output.txt")
-	result, _, err := runCapturedToFile(context.Background(), path, "echo", "sub1.example.com")
+	result, _, err := runCommand(context.Background(), toolspec.Command{Program: "echo", Args: []string{"sub1.example.com"}, SaveTo: path})
 	if err != nil {
-		t.Fatalf("runCapturedToFile: %v", err)
+		t.Fatalf("runCommand: %v", err)
 	}
 	if result.IsError {
 		t.Fatalf("expected success, got IsError with content %+v", result.Content)
@@ -103,20 +107,20 @@ func TestRunCapturedToFile_SavesExactlyWhatWasCaptured(t *testing.T) {
 }
 
 func TestRunCapturedToFile_EmptyPathIsNoop(t *testing.T) {
-	result, _, err := runCapturedToFile(context.Background(), "", "echo", "hello")
+	result, _, err := runCommand(context.Background(), toolspec.Command{Program: "echo", Args: []string{"hello"}})
 	if err != nil {
-		t.Fatalf("runCapturedToFile: %v", err)
+		t.Fatalf("runCommand: %v", err)
 	}
 	text, ok := result.Content[0].(*mcp.TextContent)
 	if !ok || text.Text != "hello\n" {
-		t.Fatalf("expected plain runCaptured behavior with no save note, got %+v", result.Content)
+		t.Fatalf("expected plain runCommand behavior with no save note, got %+v", result.Content)
 	}
 }
 
 func TestRunCapturedToFile_RelativePathRejected(t *testing.T) {
-	result, _, err := runCapturedToFile(context.Background(), "relative/path.txt", "echo", "hello")
+	result, _, err := runCommand(context.Background(), toolspec.Command{Program: "echo", Args: []string{"hello"}, SaveTo: "relative/path.txt"})
 	if err != nil {
-		t.Fatalf("runCapturedToFile: %v", err)
+		t.Fatalf("runCommand: %v", err)
 	}
 	text, ok := result.Content[0].(*mcp.TextContent)
 	if !ok || !strings.Contains(text.Text, "must be an absolute path") {
@@ -183,16 +187,5 @@ func TestSaveNote_RejectsSymlinkEscape(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(outsideDir, "output.txt")); !os.IsNotExist(err) {
 		t.Fatalf("expected no file to be written through the symlink, stat err = %v", err)
-	}
-}
-
-func TestCappedBuffer_Truncates(t *testing.T) {
-	b := newCappedBuffer(10)
-	_, _ = b.Write([]byte("0123456789ABCDEF"))
-	if !strings.HasSuffix(b.String(), truncationMark) {
-		t.Fatalf("expected truncation marker, got %q", b.String())
-	}
-	if len(b.String()) != 10+len(truncationMark) {
-		t.Fatalf("expected capped length, got %d", len(b.String()))
 	}
 }

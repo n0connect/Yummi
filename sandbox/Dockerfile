@@ -27,6 +27,7 @@ ARG SANDBOX_BASE=toolbox
 FROM golang:1.27.5-bookworm AS mcpbuilder
 WORKDIR /build
 COPY sandbox-mcp/go.mod sandbox-mcp/go.sum ./
+COPY shared/ /shared/
 RUN go mod download
 COPY sandbox-mcp/*.go ./
 RUN CGO_ENABLED=0 go build -trimpath -o /out/yummi-sandbox-mcp .

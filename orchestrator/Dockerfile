@@ -10,9 +10,11 @@ WORKDIR /build
 
 # Cache dependencies separately
 COPY orchestrator/go.mod orchestrator/go.sum ./
+COPY shared/go.mod shared/go.sum /shared/
 RUN go mod download
 
 # Build binary (CGO required for go-sqlite3)
+COPY shared/ /shared/
 COPY orchestrator/ ./
 RUN CGO_ENABLED=1 GOOS=linux go build \
     -trimpath \

@@ -1,4 +1,5 @@
-package threatscan
+// Package ansi removes terminal escape sequences from text that a target can write.
+package ansi
 
 import (
 	"regexp"
@@ -46,7 +47,7 @@ var (
 	anchoredEscape  = regexp.MustCompile("^(?s)(?:" + ansiEscape.String() + ")")
 )
 
-// StripANSI removes ANSI/C1 escape sequences from tool output before it enters
+// Strip removes ANSI/C1 escape sequences from tool output before it enters
 // the LLM prompt and the operator's observation log. Two reasons it matters for
 // a pentest conductor:
 //
@@ -54,7 +55,7 @@ var (
 //     leads weak models to echo escape bytes back into commands and file writes.
 //  2. Safety — escape sequences are a terminal/log-injection vector (a malicious
 //     target can emit OSC/CSI to spoof log lines or manipulate a terminal that
-//     later renders the output). threatscan.Scan catches invisible unicode; this
+//     later renders the output). the orchestrator's threatscan catches invisible unicode; this
 //     handles the escape-sequence family.
 //
 // Clean text (no ESC / C1 byte) returns unchanged via the fast path. The raw
@@ -70,7 +71,7 @@ var (
 // the output stops changing. Each pass strictly shrinks the string (every
 // replacement removes ≥1 byte), so this always terminates; the loop bound is a
 // belt-and-suspenders guard against any future non-shrinking edit.
-func StripANSI(s string) string {
+func Strip(s string) string {
 	if s == "" || !hasEscape.MatchString(s) {
 		return s
 	}
@@ -88,15 +89,15 @@ func StripANSI(s string) string {
 	return s
 }
 
-// KeepOnlySGR preserves well-formed 7-bit SGR (color and text styling) escape
+// KeepStyles preserves well-formed 7-bit SGR (color and text styling) escape
 // sequences for terminal display and strips all other escape sequences: OSC
 // window titles/hyperlinks, cursor movement/erase CSI, DCS/APC/PM/SOS strings,
 // 8-bit C1 controls, truncated/malformed escape prefixes, and SGR 8 (conceal,
 // which hides terminal text from the operator).
 //
-// Do NOT pass its return value to threat scanning or LLM context; use StripANSI
+// Do NOT pass its return value to threat scanning or LLM context; use Strip
 // for those paths.
-func KeepOnlySGR(s string) string {
+func KeepStyles(s string) string {
 	if s == "" || !hasEscape.MatchString(s) {
 		return s
 	}

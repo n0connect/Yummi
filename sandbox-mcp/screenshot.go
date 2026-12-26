@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/n0connect/yummi/shared/toolspec"
 )
 
 // screenshot_triage exists for the recon workflow's real bottleneck: once
@@ -21,42 +23,13 @@ import (
 // steps already invoke, not a new dependency to bundle from scratch — so a
 // resolved host list becomes a directory of screenshots plus the same
 // status/title/tech triage httpx_probe already gives, in one call.
-type screenshotTriageArgs struct {
-	Target    string `json:"target" jsonschema:"absolute path to a file of URLs or hosts (one per line) to screenshot — e.g. osint-enum's resolved_hosts.txt or httpx_probe's own output_file"`
-	OutputDir string `json:"output_dir" jsonschema:"absolute directory under /home/pentester/work/ to save screenshots into"`
-}
-
-func screenshotTriageHandler(ctx context.Context, _ *mcp.CallToolRequest, args screenshotTriageArgs) (*mcp.CallToolResult, any, error) {
-	target := strings.TrimSpace(args.Target)
-	if target == "" {
-		return refuse("target is required")
-	}
-	if !filepath.IsAbs(target) {
-		return refuse("target %q must be an absolute path to a file of hosts (one per line)", target)
-	}
-
-	outDir := strings.TrimSpace(args.OutputDir)
-	if outDir == "" {
-		return refuse("output_dir is required")
-	}
-	clean, reason := confineDir(outDir)
+func runScreenshots(ctx context.Context, cmd toolspec.Command) (*mcp.CallToolResult, any, error) {
+	clean, reason := confineDir(cmd.FillDir)
 	if reason != "" {
-		return refuse("output_dir %q %s", outDir, reason)
+		return refuse("output_dir %q %s", cmd.FillDir, reason)
 	}
-
-	// -system-chrome: use the sandbox's own installed chromium rather than
-	// httpx trying to download one at runtime, which the gateway's
-	// fail-closed egress would refuse anyway. -srd is httpx's own
-	// screenshot-response-dir flag. The rest mirrors httpx_probe's proven
-	// triage flags (status/title/tech/server), so one pass gives both the
-	// screenshots and the same text summary a subdomain-only probe would.
-	argv := []string{
-		"-l", target, "-silent",
-		"-ss", "-system-chrome", "-srd", clean,
-		"-sc", "-title", "-td", "-server", "-fr",
-	}
-	result, meta, err := runCaptured(ctx, "httpx", argv...)
-	if err != nil || result == nil || len(result.Content) == 0 {
+	result, meta, err := runCommand(ctx, cmd)
+	if err != nil {
 		return result, meta, err
 	}
 	text, ok := result.Content[0].(*mcp.TextContent)

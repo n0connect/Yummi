@@ -9,7 +9,7 @@ first change.
 ## Table of contents
 
 - [The prime directive](#the-prime-directive)
-- [Repository layout — three Go modules, one Rust crate, one SPA](#repository-layout)
+- [Repository layout — four Go modules, one Rust crate, one SPA](#repository-layout)
 - [Getting set up](#getting-set-up)
 - [Build, test, lint](#build-test-lint)
 - [Running a single test](#running-a-single-test)
@@ -36,7 +36,7 @@ reachable from agent/LLM output. This is enforced in CI by AST-walking
 fitness-function tests (see [below](#security-invariants)), not just by
 convention — a violating change fails the build.
 
-## Repository layout — three Go modules, one Rust crate, one SPA <a id="repository-layout"></a>
+## Repository layout — four Go modules, one Rust crate, one SPA <a id="repository-layout"></a>
 
 The single most common way to trip up here is treating the repo as one Go
 module. It is **three separate Go modules** plus a Rust crate and a React app:
@@ -85,7 +85,7 @@ make _build-cli _build-orchestrator _build-gateway _build-ui
 make docker-build # runtime images, including Docker-built sandbox MCP
 make test      # root/orchestrator Go, Rust, UI, isolated sandbox MCP, optional brain, archived QC
 make lint      # golangci-lint (root + orchestrator + sandbox-mcp)
-make vuln      # govulncheck on all three Go modules
+make vuln      # govulncheck on all four Go modules
 ```
 
 New tests must exercise real components; retain the browser environment

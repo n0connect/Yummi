@@ -166,7 +166,7 @@ After source or UI-language changes, use `make start BUILD=1` (or `make rebase`)
 ```bash
 make _build-cli _build-orchestrator _build-gateway _build-ui  # Native developer outputs
 make test    # CLI, orchestrator, gateway, UI, Docker sandbox-MCP, Brain and QC tests
-make lint    # Runs golangci-lint across all three Go modules
+make lint    # Runs golangci-lint across all four Go modules
 # Use Docker for sandbox-MCP builds/tests: make _test-sandbox-mcp
 ```
 

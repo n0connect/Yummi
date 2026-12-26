@@ -22,7 +22,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 Yummi is a privacy-first AI pentest conductor that translates natural language into practical security workflows while maintaining explicit traffic control and operator authority. The system enforces a fail-closed trust boundary between the AI orchestrator and the Kali-based execution sandbox.
 
-Five default Compose services (`orchestrator`, `gateway`, `sandbox`, `docker-proxy`, `yummi-ui`); three Go modules, one Rust crate and one npm UI package:
+Five default Compose services (`orchestrator`, `gateway`, `sandbox`, `docker-proxy`, `yummi-ui`); four Go modules, one Rust crate and one npm UI package:
 
 ```
 User/CLI  →  orchestrator (Go)  →  gateway (Rust, IPC)  →  sandbox (Kali Docker)
@@ -55,7 +55,7 @@ make stop      # docker compose stop (same set)
 make clean     # remove native outputs, UI node_modules/dist, Brain env/checkpoints and repo-local *.db files (not Docker volumes)
 make test      # CLI + orchestrator + gateway + UI + Docker sandbox-MCP + optional Brain (uv) + QC
 make lint      # scripts/lint.sh: golangci-lint for each Go module, .golangci.yml on the whole tree and the stricter .golangci.new-code.yml on new code
-make vuln      # govulncheck supply-chain scan, all three Go modules
+make vuln      # govulncheck supply-chain scan, all four Go modules
 make doctor    # ./bin/yummi --doctor, falling back to scripts/doctor.sh
 make dev       # scripts/dev.sh hot-reload bootstrap
 make dev-ui          # Vite HMR dev server on :3000 (cd ui && npm run dev)
@@ -82,6 +82,7 @@ make docker-orchestrator / make docker-ui   # single-image rebuilds
 
 make _test-cli           # go test ./cmd/... ./internal/...  (root module)
 make _test-orchestrator  # cd orchestrator && go test ./...
+make _test-shared        # cd shared && go test ./...
 make _test-gateway       # cd gateway && cargo test
 make _test-ui            # UI vitest (unsets VITE_YUMMI_LANG for default-language fixtures)
 make _test-sandbox-mcp   # real installed MCP/tools in isolated Kali Docker
@@ -144,7 +145,7 @@ cd gateway && cargo test policy::tests::test_allow_in_scope
    - `internal/knowledge` — two-layer memory store (`persistent_context` + `procedural_memory`/tactics), `StructuredRetrieval` and `SemanticRetrieval` (local-embedding cosine similarity via Ollama, degrades to structured when no embedder), origin/provenance tracking.
    - `internal/skill` — declarative YAML playbooks, explicitly knowledge-only (no execution path); `Select`/`Subset`/`Render`; versioned, threat-scanned on load.
    - `internal/skillcurator` — auto-skill-creation: drafts a candidate skill from a successful task trajectory, sanitizes it (PII/credential/target scrub, `sanitize.go`), threat-scans it, and quarantines it in a `pending_skills` store for explicit operator approval.
-   - `internal/security/threatscan` — content-layer prompt-injection/exfiltration/invisible-unicode scanner (scopes: all/context/strict), ANSI/C1 stripping.
+   - `internal/security/threatscan` — content-layer prompt-injection/exfiltration/invisible-unicode scanner (scopes: all/context/strict).
    - `internal/security/invariants` — executable architectural fitness-function tests (AST-walking `go/parser`) that lock the single-exec-path and mcp-dormancy invariants in CI.
    - `internal/llm` — Ollama HTTP client (`client.go`), embeddings (`embed.go`), resilience wrapper (`resilient.go`).
    - `internal/sandbox` — Docker exec bridge to the Kali container (`bridge.go`).
@@ -156,6 +157,11 @@ cd gateway && cargo test policy::tests::test_allow_in_scope
    - `internal/dnsresolve` — leaf package dialing Cloudflare DNS (1.1.1.1:53) directly.
 
 3. **sandbox-mcp module** (`sandbox-mcp/go.mod`, `github.com/n0connect/yummi/sandbox-mcp`): the MCP server that runs *inside* the Kali sandbox container — compiled into `sandbox/Dockerfile`'s image via a Go multi-stage build. MCP `tools/list` registers the current catalog: typed/cataloged pentest tools, 2 pure-Go utilities (`consolidate_hosts`, `passive_recon_batch`), 7 persistent tmux tools, 9 browser tools (`browser_open`, `browser_snapshot`, `browser_interact`, `browser_eval`, `browser_screenshot`, `browser_storage`, `browser_tabs`, `browser_logs`, `browser_session`), 2 sandbox-only research tools (`web_search`, `web_fetch`), 2 REA bridge tools (`rea_list_tools`, `rea_call_tool` — pass through to [morluto/rea](https://github.com/morluto/rea)'s own `rea --mcp` stdio server rather than wrapping its CLI, after an earlier CLI-wrapping version was caught guessing wrong on real verification), and 2 Burp Suite bridge tools (`burp_list_tools`, `burp_call_tool` — pass through to Burp's own official [PortSwigger/mcp-server](https://github.com/PortSwigger/mcp-server) extension via its bundled stdio proxy; Burp has no documented non-interactive way to load an extension, so the extension itself still needs a one-time load through the sandbox desktop's Extensions tab before these resolve any tools). Discover actual schemas rather than relying on historical tool counts. Persistent Docker transport must outlive individual execution contexts; close it on orchestrator shutdown. Research observations must remain bounded valid JSON, not generic head/tail fragments.
+
+4. **shared module** (`shared/go.mod`, `github.com/n0connect/yummi/shared`): what the orchestrator and sandbox-mcp have to agree on. Both reach it through a `replace` directive, so their images copy `shared/` as well.
+   - `toolspec` — the one table of all sandbox tools: names, argument types, model-facing schema and the command line a call means. A new tool that runs a program is one entry there; the approval text is that same command line.
+   - `secrets` — what a credential looks like. The log modules of the UI and the brain hold the same patterns, checked against `secrets/testdata/samples.json`.
+   - `ansi`, `capped`, `publicip` — escape sequences, bounded output, and which addresses belong to the public internet.
 
 Root `go test ./...` skips the other Go modules. Run orchestrator tests from `orchestrator/`; run sandbox-MCP builds/tests only through the Docker targets above, never a host `cd sandbox-mcp && go test` invocation.
 

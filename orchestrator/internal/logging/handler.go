@@ -9,7 +9,7 @@ import (
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
-	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
+	"github.com/n0connect/yummi/shared/secrets"
 )
 
 const (
@@ -19,7 +19,7 @@ const (
 	redacted      = "[redacted]"
 )
 
-var secretKey = regexp.MustCompile(`(?i)(` + threatscan.SecretNames + `)`)
+var secretKey = regexp.MustCompile(`(?i)(` + secrets.Names + `)`)
 
 // handler cleans every record once and hands the same attributes to the JSON
 // output and to the buffer.
@@ -117,7 +117,7 @@ func clean(a slog.Attr) slog.Attr {
 }
 
 func bounded(text string) string {
-	text = threatscan.TokenShapes.ReplaceAllString(text, redacted)
+	text = secrets.Shapes.ReplaceAllString(text, redacted)
 	if len(text) <= maxValueBytes {
 		return text
 	}

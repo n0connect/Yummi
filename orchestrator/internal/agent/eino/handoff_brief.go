@@ -6,6 +6,7 @@ import (
 
 	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
+	"github.com/n0connect/yummi/shared/ansi"
 )
 
 // handoffContextCap bounds known and expected, in characters each. A specialist
@@ -47,7 +48,7 @@ func indentContinuations(text string) string {
 
 // relayedText makes one model's text safe to hand to another model.
 func relayedText(text string) string {
-	text = modeltext.Truncate(modeltext.Clean(threatscan.StripANSI(text)), handoffContextCap, "…")
+	text = modeltext.Truncate(modeltext.Clean(ansi.Strip(text)), handoffContextCap, "…")
 	if banner := threatscan.Banner(text); banner != "" {
 		text = banner + "\n" + text
 	}

@@ -4,18 +4,14 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-)
 
-// passiveReconSources is the full default source set for passive_recon_batch
-// — matches osint-enum.yaml's own step 1 passive-source list exactly, so the
-// batch tool is a drop-in faster alternative to four separate sequential
-// tool calls (and four separate operator approvals), not a different
-// methodology.
-var passiveReconSources = []string{"subfinder", "amass", "theharvester", "gau"}
+	"github.com/n0connect/yummi/shared/toolspec"
+)
 
 // passive_recon_batch exists because subfinder/amass/theHarvester/gau are
 // each independent and read-only — none depends on another's result — yet
@@ -27,11 +23,7 @@ var passiveReconSources = []string{"subfinder", "amass", "theharvester", "gau"}
 // failing source (theHarvester timing out is common) never blocks or hides
 // the others, matching the same multi-source-resilience philosophy the
 // individual tools and osint-enum.yaml's methodology already rely on.
-type passiveReconBatchArgs struct {
-	Domain    string   `json:"domain" jsonschema:"the target domain to enumerate"`
-	Sources   []string `json:"sources,omitempty" jsonschema:"which passive sources to run concurrently: subfinder, amass, theharvester, gau (default: all four)"`
-	OutputDir string   `json:"output_dir" jsonschema:"absolute directory to write each source's raw output to as subs_<source>.txt (e.g. subs_subfinder.txt) — sandbox-mcp's own working directory is fixed, so this must be an absolute path"`
-}
+type passiveSource = struct{ Name, Tool string }
 
 type passiveReconResult struct {
 	source string
@@ -39,13 +31,13 @@ type passiveReconResult struct {
 	isErr  bool
 }
 
-func passiveReconBatchHandler(ctx context.Context, _ *mcp.CallToolRequest, args passiveReconBatchArgs) (*mcp.CallToolResult, any, error) {
+func passiveReconBatchHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.PassiveReconBatchArgs) (*mcp.CallToolResult, any, error) {
 	domain := strings.TrimSpace(args.Domain)
 	if domain == "" {
 		return refuse("domain is required")
 	}
-	if err := rejectIfFlagLike("domain", domain); err != nil {
-		return failResult(err)
+	if err := toolspec.RefuseFlag("domain", domain); err != nil {
+		return refuse("%s", err)
 	}
 	outputDir := strings.TrimSpace(args.OutputDir)
 	if outputDir == "" {
@@ -64,7 +56,7 @@ func passiveReconBatchHandler(ctx context.Context, _ *mcp.CallToolRequest, args 
 	var wg sync.WaitGroup
 	for i, source := range runSet {
 		wg.Add(1)
-		go func(i int, source string) {
+		go func(i int, source passiveSource) {
 			defer wg.Done()
 			results[i] = runPassiveReconSource(ctx, source, domain, outputDir)
 		}(i, source)
@@ -75,27 +67,23 @@ func passiveReconBatchHandler(ctx context.Context, _ *mcp.CallToolRequest, args 
 }
 
 // resolvePassiveReconSources validates and de-duplicates the requested
-// source list, defaulting to every known source when none is given.
-func resolvePassiveReconSources(requested []string) ([]string, error) {
+// source list, defaulting to every known source when none is given. It returns the
+// tool behind each source.
+func resolvePassiveReconSources(requested []string) ([]passiveSource, error) {
 	if len(requested) == 0 {
-		return passiveReconSources, nil
+		return toolspec.PassiveSources, nil
 	}
-	knownSet := make(map[string]bool, len(passiveReconSources))
-	for _, s := range passiveReconSources {
-		knownSet[s] = true
-	}
-	seen := make(map[string]bool, len(requested))
-	var runSet []string
-	for _, s := range requested {
-		s = strings.ToLower(strings.TrimSpace(s))
-		if s == "" || seen[s] {
+	var runSet []passiveSource
+	for _, name := range requested {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if name == "" || slices.ContainsFunc(runSet, func(s passiveSource) bool { return s.Name == name }) {
 			continue
 		}
-		if !knownSet[s] {
-			return nil, newFailure(codeArgument, "unknown source %q — must be one of subfinder, amass, theharvester, gau", s)
+		known := slices.IndexFunc(toolspec.PassiveSources, func(s passiveSource) bool { return s.Name == name })
+		if known < 0 {
+			return nil, newFailure(codeArgument, "unknown source %q — must be one of subfinder, amass, theharvester, gau", name)
 		}
-		seen[s] = true
-		runSet = append(runSet, s)
+		runSet = append(runSet, toolspec.PassiveSources[known])
 	}
 	if len(runSet) == 0 {
 		return nil, newFailure(codeArgument, "sources must name at least one known passive source")
@@ -103,22 +91,17 @@ func resolvePassiveReconSources(requested []string) ([]string, error) {
 	return runSet, nil
 }
 
-// runPassiveReconSource execs exactly the same command each source's own
-// individual handler (subfinderHandler, amassHandler, theharvesterHandler,
-// gauHandler) already builds — this function exists to run one of them
-// concurrently with the others, not to diverge from their behavior.
-func runPassiveReconSource(ctx context.Context, source, domain, outputDir string) passiveReconResult {
+// runPassiveReconSource runs the source's own tool.
+func runPassiveReconSource(ctx context.Context, source passiveSource, domain, outputDir string) passiveReconResult {
+	args := map[string]any{"domain": domain}
+	if source.Name == "amass" {
+		args["passive"] = true
+	}
 	var result *mcp.CallToolResult
-	var err error
-	switch source {
-	case "subfinder":
-		result, _, err = runCaptured(ctx, "subfinder", "-d", domain, "-silent")
-	case "amass":
-		result, _, err = runCaptured(ctx, amassBinary, "enum", "-d", domain, "-passive")
-	case "theharvester":
-		result, _, err = runCaptured(ctx, "theHarvester", "-d", domain, "-b", "all")
-	case "gau":
-		result, _, err = runCaptured(ctx, "gau", "--subs", "--threads", "4", "--timeout", "10", domain)
+	spec, _ := toolspec.Lookup(source.Tool)
+	cmd, err := spec.Build(args, resolveWordlist)
+	if err == nil {
+		result, _, err = runCommand(ctx, cmd)
 	}
 	text, isErr := "", err != nil
 	if err != nil {
@@ -131,8 +114,8 @@ func runPassiveReconSource(ctx context.Context, source, domain, outputDir string
 			}
 		}
 	}
-	text += saveNote(filepath.Join(outputDir, "subs_"+source+".txt"), text)
-	return passiveReconResult{source: source, text: text, isErr: isErr}
+	text += saveNote(filepath.Join(outputDir, "subs_"+source.Name+".txt"), text)
+	return passiveReconResult{source: source.Name, text: text, isErr: isErr}
 }
 
 // formatPassiveReconResults reports every source's own outcome. The whole
@@ -154,9 +137,5 @@ func formatPassiveReconResults(domain string, results []passiveReconResult) stri
 }
 
 func registerPassiveReconTool(server *mcp.Server) {
-	mcp.AddTool(server, &mcp.Tool{
-		Name: "passive_recon_batch",
-		Description: "Run multiple passive subdomain-enumeration sources (subfinder, amass, theHarvester, gau) " +
-			"CONCURRENTLY against one domain in a single tool call, instead of one sequential call (and approval) per source.",
-	}, passiveReconBatchHandler)
+	addTool(server, "passive_recon_batch", passiveReconBatchHandler)
 }

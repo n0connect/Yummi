@@ -52,7 +52,7 @@ func TestResolvePassiveReconSources(t *testing.T) {
 		t.Fatalf("resolvePassiveReconSources case-fold/dedup = %v, want %v", subset, want)
 	}
 	for i := range want {
-		if subset[i] != want[i] {
+		if subset[i].Name != want[i] {
 			t.Fatalf("resolvePassiveReconSources = %v, want %v", subset, want)
 		}
 	}

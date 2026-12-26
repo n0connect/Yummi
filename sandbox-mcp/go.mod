@@ -6,6 +6,7 @@ require (
 	github.com/go-rod/rod v0.116.2
 	github.com/go-rod/stealth v0.4.9
 	github.com/modelcontextprotocol/go-sdk v1.7.0
+	github.com/n0connect/yummi/shared v0.0.0
 	github.com/ysmood/gson v0.7.3
 	golang.org/x/net v0.61.0
 )
@@ -24,3 +25,5 @@ require (
 	golang.org/x/sys v0.49.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 )
+
+replace github.com/n0connect/yummi/shared => ../shared

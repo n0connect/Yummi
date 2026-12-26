@@ -28,7 +28,7 @@ func TestPipeline_EmitsActCommandAndActCommandDoneOnSuccess(t *testing.T) {
 	}
 
 	mcpExec := &fakeMCPExecer{result: agent.ToolResult{Content: "Nmap done: 1 host up"}}
-	pt := newPentestTool(nmapScanSpec, &pipeline{
+	pt := newPentestTool("nmap_scan", &pipeline{
 		taskRef: taskRef{store: store, sessionID: "sess-activity", taskID: task.ID},
 		mcpExec: mcpExec,
 		gate:    agent.NewGate(), validator: nil,
@@ -84,7 +84,7 @@ func TestPipeline_BlockedCommand_NoActCommandDone(t *testing.T) {
 	mcpExec := &fakeMCPExecer{result: agent.ToolResult{
 		IsError: true, Content: "GATEWAY_BLOCKED: target 10.0.0.5 is out of scope",
 	}}
-	pt := newPentestTool(nmapScanSpec, &pipeline{
+	pt := newPentestTool("nmap_scan", &pipeline{
 		taskRef: taskRef{store: store, sessionID: "sess-blocked", taskID: task.ID},
 		mcpExec: mcpExec,
 		gate:    agent.NewGate(), validator: nil,
@@ -150,7 +150,7 @@ func TestPipeline_ExecTimeout_RecoversInsteadOfAbortingTask(t *testing.T) {
 	}
 
 	mcpExec := &fakeMCPExecer{err: apperr.New(apperr.ExecutionWaitTimeout, "wait timeout: mcp tool nmap_scan did not finish within 10m0s")}
-	pt := newPentestTool(nmapScanSpec, &pipeline{
+	pt := newPentestTool("nmap_scan", &pipeline{
 		taskRef: taskRef{store: store, sessionID: "sess-1", taskID: task.ID},
 		mcpExec: mcpExec,
 		gate:    agent.NewGate(), validator: nil,

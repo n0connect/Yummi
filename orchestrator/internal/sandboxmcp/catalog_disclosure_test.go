@@ -3,6 +3,8 @@ package sandboxmcp
 import (
 	"strings"
 	"testing"
+
+	"github.com/n0connect/yummi/shared/toolspec"
 )
 
 // Who approves a call reads this text, so every argument that runs has to be in it.
@@ -37,7 +39,8 @@ func TestRenderCommand_ShowsEveryArgument(t *testing.T) {
 
 // No tool of the catalog may swallow an argument its renderer does not know.
 func TestRenderCommand_NoToolHidesAnUnknownArgument(t *testing.T) {
-	for tool := range catalog {
+	for _, spec := range toolspec.All() {
+		tool := spec.Name
 		got := RenderCommand(tool, map[string]any{"zz_text": "t", "zz_number": 41.0, "zz_flag": true})
 		for _, want := range []string{`zz_text="t"`, "zz_number=41", "zz_flag=true"} {
 			if !strings.Contains(got, want) {

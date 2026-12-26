@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/n0connect/yummi/shared/toolspec"
 )
 
 // Uses the real process environment. The Go builder container must reject
@@ -30,7 +32,7 @@ func TestConfinementRejectsProcessAndBrowserBeforeSideEffects(t *testing.T) {
 		t.Skip("rejection test runs in the real builder container, not the Kali sandbox")
 	}
 	ctx := context.Background()
-	result, _, err := runCaptured(ctx, "/bin/sh", "-c", "printf MUST_NOT_EXECUTE")
+	result, _, err := runCommand(ctx, toolspec.Command{Program: "/bin/sh", Args: []string{"-c", "printf MUST_NOT_EXECUTE"}})
 	if err != nil || result == nil || !result.IsError {
 		t.Fatalf("process execution not blocked: result=%v err=%v", result, err)
 	}

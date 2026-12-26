@@ -12,7 +12,7 @@ import (
 	"github.com/eino-contrib/jsonschema"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
-	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
+	"github.com/n0connect/yummi/shared/ansi"
 )
 
 // handoffDeps is what delegating to specialists needs. The coordinator bounds how
@@ -144,7 +144,7 @@ func (ht *handoffTool) adoptEvidence(taskID string) []traceCall {
 // report tells the operator how a handoff ended and renders it for the model.
 func (ht *handoffTool) report(res handoffResult) string {
 	if res.status == handoffCompleted {
-		ht.deps.emit(agent.ActHandoffOut, res.target.Role+" specialist completed the subtask", threatscan.StripANSI(res.summary))
+		ht.deps.emit(agent.ActHandoffOut, res.target.Role+" specialist completed the subtask", ansi.Strip(res.summary))
 	} else {
 		ht.deps.emit(agent.ActHandoffOut, res.target.Role+" specialist could not complete the subtask", res.openPoints)
 	}

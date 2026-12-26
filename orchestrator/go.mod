@@ -14,6 +14,7 @@ require (
 	github.com/jellydator/ttlcache/v3 v3.4.1
 	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/modelcontextprotocol/go-sdk v1.7.0
+	github.com/n0connect/yummi/shared v0.0.0
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/sony/gobreaker/v2 v2.4.0
 	go.yaml.in/yaml/v3 v3.0.6
@@ -59,3 +60,5 @@ require (
 	golang.org/x/time v0.15.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
+
+replace github.com/n0connect/yummi/shared => ../shared

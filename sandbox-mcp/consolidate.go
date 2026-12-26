@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/n0connect/yummi/shared/toolspec"
 )
 
 // consolidate_hosts is the one tool in this catalog that execs nothing at
@@ -22,20 +24,13 @@ import (
 // same logic that belongs in one well-tested place instead. TargetField is
 // deliberately "" in the catalog (see sandboxmcp.NeedsTarget) — there is
 // nothing here for the gateway to scope-check.
-type consolidateArgs struct {
-	InputFiles         []string `json:"input_files" jsonschema:"absolute paths to merge and de-duplicate, one hostname per line each — a missing or unreadable file is skipped and noted in the summary, not a hard failure"`
-	Domain             string   `json:"domain" jsonschema:"the apex domain — only lines that are the bare domain itself or a *.<domain> subdomain are kept, filtering out banner/progress-bar noise mixed into any input file"`
-	OutputFile         string   `json:"output_file" jsonschema:"absolute path to write the de-duplicated, validated result to"`
-	HighConfidenceOnly bool     `json:"high_confidence_only,omitempty" jsonschema:"also drop machine-generated-looking names (very short, all-numeric, or unusually long leftmost label) — a secondary triage filter on top of domain-suffix validity, not a correctness requirement"`
-}
-
-func consolidateHandler(_ context.Context, _ *mcp.CallToolRequest, args consolidateArgs) (*mcp.CallToolResult, any, error) {
+func consolidateHandler(_ context.Context, _ *mcp.CallToolRequest, args toolspec.ConsolidateArgs) (*mcp.CallToolResult, any, error) {
 	domain := strings.ToLower(strings.TrimSpace(args.Domain))
 	if domain == "" {
 		return refuse("domain is required")
 	}
-	if err := rejectIfFlagLike("domain", domain); err != nil {
-		return failResult(err)
+	if err := toolspec.RefuseFlag("domain", domain); err != nil {
+		return refuse("%s", err)
 	}
 	if len(args.InputFiles) == 0 {
 		return refuse("input_files is required")
@@ -122,7 +117,7 @@ func looksHighConfidence(hostname string) bool {
 	return false // every rune was a digit
 }
 
-func consolidateSummary(args consolidateArgs, domain, outputFile string, linesRead, uniqueCount, dropped int, unreadable, unique []string) string {
+func consolidateSummary(args toolspec.ConsolidateArgs, domain, outputFile string, linesRead, uniqueCount, dropped int, unreadable, unique []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Consolidated %d input file(s) into %s\n", len(args.InputFiles), outputFile)
 	fmt.Fprintf(&b, "  lines read: %d\n", linesRead)
@@ -143,8 +138,5 @@ func consolidateSummary(args consolidateArgs, domain, outputFile string, linesRe
 }
 
 func registerConsolidateTool(server *mcp.Server) {
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "consolidate_hosts",
-		Description: "Merge multiple hostname list files into one de-duplicated, domain-validated list — replaces a hand-written union/dedupe/regex shell pipeline.",
-	}, consolidateHandler)
+	addTool(server, "consolidate_hosts", consolidateHandler)
 }

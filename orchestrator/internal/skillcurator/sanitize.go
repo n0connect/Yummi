@@ -7,6 +7,8 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
+	"github.com/n0connect/yummi/shared/ansi"
+	"github.com/n0connect/yummi/shared/secrets"
 )
 
 const redacted = "<REDACTED>"
@@ -17,9 +19,9 @@ var (
 	emailPattern = regexp.MustCompile(`\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b`)
 	// secretPattern leaves a placeholder alone, so that the quote behind it
 	// stays. A quote that is left open takes the rest of the line.
-	secretPattern    = regexp.MustCompile(`(?i)\b(` + threatscan.SecretNames + `)(\s*[:=]\s*)(?:<REDACTED>|"(?:\\.|[^"\\\n])*\\?"?|'[^'\n]*'?|[^\s,;"'][^\s,;]*)`)
+	secretPattern    = regexp.MustCompile(`(?i)\b(` + secrets.Names + `)(\s*[:=]\s*)(?:<REDACTED>|"(?:\\.|[^"\\\n])*\\?"?|'[^'\n]*'?|[^\s,;"'][^\s,;]*)`)
 	credentialHeader = threatscan.HeaderName(`(?:proxy-)?authorization|(?:set-)?cookie`)
-	secretJSONKey    = threatscan.JSONKey(threatscan.SecretNames)
+	secretJSONKey    = threatscan.JSONKey(secrets.Names)
 )
 
 // SanitizeTrajectory removes engagement identifiers and credentials before a
@@ -53,7 +55,7 @@ func SanitizeTrajectory(in Trajectory) Trajectory {
 }
 
 func sanitizeTrajectoryText(text string, maxRunes int) string {
-	text = threatscan.StripANSI(strings.TrimSpace(text))
+	text = ansi.Strip(strings.TrimSpace(text))
 	text = urlPattern.ReplaceAllString(text, "<TARGET_URL>")
 	text = ipv4Pattern.ReplaceAllString(text, "<TARGET_IP>")
 	text = emailPattern.ReplaceAllString(text, "<EMAIL>")
@@ -63,7 +65,7 @@ func sanitizeTrajectoryText(text string, maxRunes int) string {
 		return ""
 	}
 	text = secretPattern.ReplaceAllString(text, "${1}${2}"+redacted)
-	text = threatscan.TokenShapes.ReplaceAllString(text, redacted)
+	text = secrets.Shapes.ReplaceAllString(text, redacted)
 	if threatscan.FirstThreatMessage(text, threatscan.ScopeStrict) != "" {
 		return ""
 	}

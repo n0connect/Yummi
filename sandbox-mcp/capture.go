@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,140 +11,57 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/n0connect/yummi/shared/capped"
+	"github.com/n0connect/yummi/shared/toolspec"
 )
 
 const (
 	maxOutputBytes = 1 << 20 // 1 MiB, mirrors orchestrator's sandbox.Bridge cap
-	truncationMark = "\n... [truncated]"
 	execTimeout    = 10 * time.Minute
 )
 
-// cappedBuffer accepts the complete io.Writer contract while retaining at
-// most limit bytes — bounds memory during execution rather than buffering
-// unbounded output and truncating after the fact.
-type cappedBuffer struct {
-	buf       bytes.Buffer
-	limit     int
-	truncated bool
-}
-
-func newCappedBuffer(limit int) *cappedBuffer {
-	b := &cappedBuffer{limit: limit}
-	b.buf.Grow(min(limit, 4096))
-	return b
-}
-
-func (b *cappedBuffer) Write(p []byte) (int, error) {
-	n := len(p)
-	remaining := b.limit - b.buf.Len()
-	if remaining > 0 {
-		keep := min(remaining, n)
-		_, _ = b.buf.Write(p[:keep])
-	}
-	if n > remaining {
-		b.truncated = true
-	}
-	return n, nil
-}
-
-func (b *cappedBuffer) String() string {
-	if b.truncated {
-		return b.buf.String() + truncationMark
-	}
-	return b.buf.String()
-}
-
-// runCaptured execs program with argv directly — never a shell, so there is
-// no metacharacter injection surface. A non-zero exit or a launch failure
-// (binary not found) both become an MCP IsError result; the returned Go
-// error is reserved for something runCaptured itself cannot express as a
-// result (there is none today — kept for signature symmetry with AddTool's
-// handler shape).
-func runCaptured(ctx context.Context, program string, args ...string) (*mcp.CallToolResult, any, error) {
-	return runCapturedEnv(ctx, nil, program, args...)
-}
-
-// runCapturedEnv is runCaptured with additional environment variables layered
-// on top of the inherited environment (each entry overrides any existing var
-// of the same name, matching os/exec.Cmd.Env's "last wins" semantics). Exists
-// for the rare tool that needs a per-invocation override — e.g. wpscan writes
-// its vulnerability-database cache under $HOME/.cache, which fails outright
-// under the sandbox's read-only root filesystem unless HOME is redirected
-// somewhere writable (/tmp is a tmpfs mount, unaffected by the read-only
-// root) — rather than a global os.Setenv, which would race across this
-// server's concurrently-handled tool calls.
-func runCapturedEnv(ctx context.Context, extraEnv []string, program string, args ...string) (*mcp.CallToolResult, any, error) {
+// runCommand runs the program of cmd directly, never through a shell, so nothing in its
+// arguments can mean more than an argument. A program that fails or is missing gives an
+// MCP error result, not a Go error.
+//
+// With SaveTo the same text also goes into a file, so that a later step can read it as
+// its input. A failed save is noted in the text and hides nothing of the result.
+func runCommand(ctx context.Context, cmd toolspec.Command) (*mcp.CallToolResult, any, error) {
 	if err := requireSandboxRuntime(); err != nil {
 		return failResult(err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, execTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, program, args...)
-	if len(extraEnv) > 0 {
-		cmd.Env = append(os.Environ(), extraEnv...)
-	}
-	stdout := newCappedBuffer(maxOutputBytes)
-	stderr := newCappedBuffer(maxOutputBytes)
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
+	proc := exec.CommandContext(ctx, cmd.Program, cmd.Args...)
+	proc.Env = append(os.Environ(), cmd.Env...)
+	stdout, stderr := capped.New(maxOutputBytes), capped.New(maxOutputBytes)
+	proc.Stdout, proc.Stderr = stdout, stderr
 
-	runErr := cmd.Run()
+	runErr := proc.Run()
 	out := stdout.String()
-	if stderr.String() != "" {
+	if errText := stderr.String(); errText != "" {
 		if out != "" {
 			out += "\n--- stderr ---\n"
 		}
-		out += stderr.String()
+		out += errText
 	}
 	if runErr != nil {
 		code := codeToolFailed
 		if errors.Is(runErr, exec.ErrNotFound) {
 			code = codeToolMissing
 		}
-		logFailure("program failed", wrapFailure(code, runErr, "%s", program), "output", out)
+		logFailure("program failed", wrapFailure(code, runErr, "%s", cmd.Program), "output", out)
 		if out == "" {
 			out = runErr.Error()
 		}
-		// The program's own words, unchanged: they are what the agent acts on.
-		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: out}}}, nil, nil
 	}
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: out}}}, nil, nil
-}
-
-// runCapturedToFile behaves exactly like runCapturedEnv, but when outputFile
-// is non-empty also persists the exact same text the caller sees to that
-// path. This is what lets a recon tool's result feed straight into a later
-// step's file-based input (dnsx/alterx/nuclei's own -l flag, a follow-up
-// grep/sort pipeline) without the model having to hand-copy potentially
-// large tool output into a new file itself via a separate shell step. Using
-// the text this function ALREADY captured — rather than trusting each tool's
-// own native -o/-f flag, whose conventions vary (some tools mix a progress
-// bar into the same stream a naive shell redirect would capture) — guarantees
-// the saved file always matches what the model just read, tool by tool,
-// with no separate flag-convention surface to get wrong. A save failure is
-// reported inline in the returned text but never replaces or hides the
-// tool's own captured output — the pentest command already ran and produced
-// a real result regardless of whether the convenience save succeeded.
-func runCapturedToFile(ctx context.Context, outputFile string, program string, args ...string) (*mcp.CallToolResult, any, error) {
-	return runCapturedEnvToFile(ctx, nil, outputFile, program, args...)
-}
-
-// runCapturedEnvToFile is runCapturedToFile with the extra-environment layer
-// runCapturedEnv itself supports — the one caller that needs both together is
-// wpscanHandler (HOME redirected to a writable path, output also saved for a
-// later step).
-func runCapturedEnvToFile(ctx context.Context, extraEnv []string, outputFile string, program string, args ...string) (*mcp.CallToolResult, any, error) {
-	result, meta, err := runCapturedEnv(ctx, extraEnv, program, args...)
-	if outputFile == "" || result == nil || len(result.Content) == 0 {
-		return result, meta, err
+	if cmd.SaveTo != "" {
+		out += saveNote(cmd.SaveTo, out)
 	}
-	text, ok := result.Content[0].(*mcp.TextContent)
-	if !ok {
-		return result, meta, err
-	}
-	text.Text += saveNote(outputFile, text.Text)
-	return result, meta, err
+	// The program's own words, unchanged: they are what the agent acts on.
+	return &mcp.CallToolResult{IsError: runErr != nil, Content: []mcp.Content{&mcp.TextContent{Text: out}}}, nil, nil
 }
 
 // sandboxHome is the pentester UID's own home directory (sandbox/Dockerfile's

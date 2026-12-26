@@ -11,6 +11,7 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
+	"github.com/n0connect/yummi/shared/ansi"
 )
 
 // findings.go holds the evidence rule: the model may claim a finding, but only
@@ -101,7 +102,7 @@ func CleanClaims(claims []FindingClaim) []FindingClaim {
 		// ANSI goes first: an escape sequence must not split a phrase the threat
 		// scan looks for.
 		for _, field := range []*string{&c.Title, &c.Severity, &c.Description, &c.Evidence} {
-			*field = modeltext.Clean(threatscan.StripANSI(*field))
+			*field = modeltext.Clean(ansi.Strip(*field))
 		}
 		if c.Title == "" {
 			c.Title = c.Description

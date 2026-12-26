@@ -21,7 +21,7 @@ The shell bridge invokes `/bin/bash -lc` inside the configured sandbox. The MCP 
 
 For shell targets, `scope.ExtractTargets` feeds hostname-policy checks and IP resolution, then gateway egress checks. Every extracted target has to pass, and so does every address a name resolves to: one address that needs an approval holds the execution, even next to an allowed one. The executor opens no rules; an `allow` verdict means the packet filter already lets the target through. A block returns `ErrOutOfScope`; a `needs_approval` verdict holds the execution in `awaiting_egress_approval`. Operator resolution opens the held addresses for one hour (not extended by use) and requeues the execution. Gateway availability fails closed where a network decision is required.
 
-For MCP, `sandboxmcp/catalog.go` supplies the target field and display rendering. A target-bearing call goes through the same check (`checkToolScope`); other calls dispatch directly into sandbox-MCP. **No target field does not mean no network activity.** Terminal commands, in-page browser actions, file-driven tools and research may initiate connections without an orchestrator-extracted target. The gateway's packet policy remains authoritative for forwarded egress; the browser proxy and research client also apply their sandbox policy checks. Local/same-subnet traffic is outside that FORWARD boundary.
+For MCP, the shared tool table (`shared/toolspec`) names the target field and builds the command line that both the approval shows and the sandbox runs. A target-bearing call goes through the same check (`checkToolScope`); other calls dispatch directly into sandbox-MCP. **No target field does not mean no network activity.** Terminal commands, in-page browser actions, file-driven tools and research may initiate connections without an orchestrator-extracted target. The gateway's packet policy remains authoritative for forwarded egress; the browser proxy and research client also apply their sandbox policy checks. Local/same-subnet traffic is outside that FORWARD boundary.
 
 Research `web_search`/`web_fetch` return typed pinned-IP approval requests from their sandbox policy client. `processMCP` translates these into the same execution egress hold. Research tools never mutate gateway rules themselves.
 
@@ -32,7 +32,7 @@ Use MCP `tools/list` through the installed sandbox transport for current names, 
 | Family | Examples / reference |
 |---|---|
 | Typed wrappers | `nmap_scan`, `whatweb_scan`, `curl_probe`, `gobuster_dir`, `ffuf_fuzz`, `nikto_scan` |
-| Extended pentest wrappers | `sandbox-mcp/tools_extended.go`; names such as `sqlmap_scan`, `nuclei_scan`, `httpx_probe` |
+| Extended pentest wrappers | `shared/toolspec/scan.go`; names such as `sqlmap_scan`, `nuclei_scan`, `httpx_probe` |
 | Utilities | `consolidate_hosts` merges host lists; `passive_recon_batch` invokes configured recon binaries concurrently |
 | Persistent tmux | `term_open`, `term_run`, `term_read`, `term_wait`, `term_keys`, `term_list`, `term_close` |
 | Chromium | [Browser automation](browser-automation.md) |

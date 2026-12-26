@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+
+	"github.com/n0connect/yummi/shared/secrets"
 )
 
 // maxLoggedText bounds one logged value; tool output can be megabytes.
@@ -31,6 +33,7 @@ func setupLogging(w io.Writer) {
 			if secret != "" {
 				text = strings.ReplaceAll(text, secret, "[redacted]")
 			}
+			text = secrets.Shapes.ReplaceAllString(text, "[redacted]")
 			if len(text) > maxLoggedText {
 				text = strings.ToValidUTF8(text[:maxLoggedText], "") + " …(cut)"
 			}

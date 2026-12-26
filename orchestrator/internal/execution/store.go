@@ -20,6 +20,7 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/pubsub"
 	"github.com/n0connect/yummi/orchestrator/internal/scope"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
+	"github.com/n0connect/yummi/shared/ansi"
 )
 
 const (
@@ -849,7 +850,7 @@ func (s *Store) updateStatusIfIn(id string, allowed []string, status, output, er
 		// can forget to. Detection only (a banner), never blocking or mutating
 		// the raw output: the operator can't intervene mid-command and a
 		// researcher may legitimately be reading attacker write-ups.
-		rec.SanitizedOutput = threatscan.StripANSI(output)
+		rec.SanitizedOutput = ansi.Strip(output)
 		rec.SecurityBanner = threatscan.Banner(rec.SanitizedOutput)
 	}
 	if errText != "" {
@@ -857,7 +858,7 @@ func (s *Store) updateStatusIfIn(id string, allowed []string, status, output, er
 		// Failure output (stderr / error body) is equally attacker-influenced.
 		// Only set a banner from the error when the output itself was clean, so
 		// we never clobber a hit found on stdout.
-		rec.SanitizedError = threatscan.StripANSI(errText)
+		rec.SanitizedError = ansi.Strip(errText)
 		if rec.SecurityBanner == "" {
 			rec.SecurityBanner = threatscan.Banner(rec.SanitizedError)
 		}
@@ -964,13 +965,13 @@ func (s *Store) loadFromDB() error {
 		// recompute them on load so a restored record carries the same
 		// content-layer verdict and LLM-safe copy it had live.
 		if rec.Output != "" {
-			rec.SanitizedOutput = threatscan.StripANSI(rec.Output)
+			rec.SanitizedOutput = ansi.Strip(rec.Output)
 			rec.SecurityBanner = threatscan.Banner(rec.SanitizedOutput)
 		} else if rec.Error != "" {
-			rec.SecurityBanner = threatscan.Banner(threatscan.StripANSI(rec.Error))
+			rec.SecurityBanner = threatscan.Banner(ansi.Strip(rec.Error))
 		}
 		if rec.Error != "" {
-			rec.SanitizedError = threatscan.StripANSI(rec.Error)
+			rec.SanitizedError = ansi.Strip(rec.Error)
 		}
 		// EgressTarget is derived, not stored — re-derive it for a record still
 		// held for egress approval so a post-restart resolve can name the target.

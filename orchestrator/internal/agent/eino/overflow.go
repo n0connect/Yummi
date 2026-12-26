@@ -14,6 +14,7 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
 	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
+	"github.com/n0connect/yummi/shared/ansi"
 )
 
 // overflow.go keeps a long task inside the context window. The conversation is
@@ -146,7 +147,7 @@ func compactWork(ctx context.Context, llm agent.LLM, trace *runTrace) string {
 // overflowMessage opens the conversation after a summary. The summary is indented, so
 // that nothing the target wrote can pass for a line of the server.
 func overflowMessage(goal, compacted string) string {
-	compacted = threatscan.StripANSI(compacted)
+	compacted = ansi.Strip(compacted)
 	if banner := threatscan.Banner(compacted); banner != "" {
 		compacted = banner + "\n" + compacted
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
+	"github.com/n0connect/yummi/shared/ansi"
 )
 
 // handoffStatus is how a handoff ended.
@@ -51,9 +52,9 @@ func (res handoffResult) render() string {
 	}
 	var b, scanned strings.Builder
 	fmt.Fprintf(&b, "Specialist %q on goal: %s\nstatus: %s\n",
-		res.target.Role, indentContinuations(threatscan.StripANSI(res.target.Goal)), res.status)
+		res.target.Role, indentContinuations(ansi.Strip(res.target.Goal)), res.status)
 	for _, field := range fields {
-		value := strings.TrimSpace(threatscan.StripANSI(field.value))
+		value := strings.TrimSpace(ansi.Strip(field.value))
 		scanned.WriteString(value + "\n")
 		fmt.Fprintf(&b, "%s: %s\n", field.name, indentContinuations(orElse(value, "(none)")))
 	}

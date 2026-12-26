@@ -136,18 +136,18 @@ func TestPrimarySixCatalog_NewFieldsRender(t *testing.T) {
 				"headers": []string{"Content-Type: application/json"},
 			},
 			"http://x/graphql",
-			`curl -s -i -X POST -H Content-Type: application/json -d {"query":"{__schema{types{name}}}"} http://x/graphql`,
+			`curl -s -i -X POST -H 'Content-Type: application/json' -d '{"query":"{__schema{types{name}}}"}' http://x/graphql`,
 		},
 		{
 			"gobuster_dir",
 			map[string]any{"url": "http://x", "wordlist": "common.txt", "output_file": "/home/pentester/work/x/gobuster.txt"},
-			"http://x", "gobuster dir -u http://x -w common.txt  [saves output to /home/pentester/work/x/gobuster.txt]",
+			"http://x", "gobuster dir -u http://x -w /wordlists/common.txt  [saves output to /home/pentester/work/x/gobuster.txt]",
 		},
-		{"ffuf_fuzz", map[string]any{"url": "http://x", "wordlist": "common.txt"}, "http://x", "ffuf -u http://x -w common.txt -s"},
+		{"ffuf_fuzz", map[string]any{"url": "http://x", "wordlist": "common.txt"}, "http://x", "ffuf -u http://x/FUZZ -w /wordlists/common.txt -s"},
 		{
 			"ffuf_fuzz",
 			map[string]any{"url": "http://x", "wordlist": "common.txt", "match_codes": "200,301,403"},
-			"http://x", "ffuf -u http://x -w common.txt -s -mc 200,301,403",
+			"http://x", "ffuf -u http://x/FUZZ -w /wordlists/common.txt -s -mc 200,301,403",
 		},
 		{
 			"nikto_scan",
@@ -179,11 +179,11 @@ func TestExtendedCatalog_TargetAndRender(t *testing.T) {
 		wantTarget string
 		wantRender string
 	}{
-		{"amass_enum", map[string]any{"domain": "example.com", "passive": true}, "example.com", "amass enum -d example.com -passive"},
+		{"amass_enum", map[string]any{"domain": "example.com", "passive": true}, "example.com", "/usr/lib/amass/amass enum -d example.com -passive"},
 		{
 			"amass_enum",
 			map[string]any{"domain": "example.com", "passive": true, "output_file": "/home/pentester/work/example.com/subs_amass.txt"},
-			"example.com", "amass enum -d example.com -passive  [saves output to /home/pentester/work/example.com/subs_amass.txt]",
+			"example.com", "/usr/lib/amass/amass enum -d example.com -passive  [saves output to /home/pentester/work/example.com/subs_amass.txt]",
 		},
 		{"subfinder_enum", map[string]any{"domain": "example.com"}, "example.com", "subfinder -d example.com -silent"},
 		{"theharvester_scan", map[string]any{"domain": "example.com"}, "example.com", "theHarvester -d example.com -b all"},
@@ -228,19 +228,19 @@ func TestExtendedCatalog_TargetAndRender(t *testing.T) {
 			map[string]any{"url": "http://x", "output_file": "/home/pentester/work/example.com/katana.txt"},
 			"http://x", "katana -u http://x -d 2 -jc -silent  [saves output to /home/pentester/work/example.com/katana.txt]",
 		},
-		{"dalfox_scan", map[string]any{"url": "http://x?p=1"}, "http://x?p=1", "dalfox url http://x?p=1 --silence"},
-		{"sqlmap_scan", map[string]any{"url": "http://x?id=1"}, "http://x?id=1", "sqlmap -u http://x?id=1 --batch"},
+		{"dalfox_scan", map[string]any{"url": "http://x?p=1"}, "http://x?p=1", "dalfox url 'http://x?p=1' --silence --no-color"},
+		{"sqlmap_scan", map[string]any{"url": "http://x?id=1"}, "http://x?id=1", "sqlmap -u 'http://x?id=1' --batch"},
 		{"dirb_scan", map[string]any{"url": "http://x"}, "http://x", "dirb http://x"},
-		{"dirb_scan", map[string]any{"url": "http://x", "wordlist": "common.txt"}, "http://x", "dirb http://x common.txt"},
+		{"dirb_scan", map[string]any{"url": "http://x", "wordlist": "common.txt"}, "http://x", "dirb http://x /wordlists/common.txt"},
 		{
 			"hydra_bruteforce",
 			map[string]any{"target": "10.0.0.5", "service": "ssh", "user": "admin", "pass_list": "rockyou.txt"},
-			"10.0.0.5", "hydra -l admin -P rockyou.txt 10.0.0.5 ssh",
+			"10.0.0.5", "hydra -l admin -P /wordlists/rockyou.txt 10.0.0.5 ssh",
 		},
 		{
 			"medusa_bruteforce",
 			map[string]any{"target": "10.0.0.5", "module": "ssh", "user_list": "users.txt", "pass_list": "rockyou.txt"},
-			"10.0.0.5", "medusa -h 10.0.0.5 -U users.txt -P rockyou.txt -M ssh",
+			"10.0.0.5", "medusa -h 10.0.0.5 -U /wordlists/users.txt -P /wordlists/rockyou.txt -M ssh",
 		},
 		{"snmpwalk_enum", map[string]any{"target": "10.0.0.5"}, "10.0.0.5", "snmpwalk -v2c -c public 10.0.0.5"},
 		{
@@ -261,7 +261,7 @@ func TestExtendedCatalog_TargetAndRender(t *testing.T) {
 			"screenshot_triage",
 			map[string]any{"target": "/home/pentester/work/example.com/resolved_hosts.txt", "output_dir": "/home/pentester/work/example.com/shots"},
 			"/home/pentester/work/example.com/resolved_hosts.txt",
-			"httpx -l /home/pentester/work/example.com/resolved_hosts.txt -ss -system-chrome -sc -title -td -server  [screenshots saved to /home/pentester/work/example.com/shots]",
+			"httpx -l /home/pentester/work/example.com/resolved_hosts.txt -silent -ss -system-chrome -srd /home/pentester/work/example.com/shots -sc -title -td -server -fr",
 		},
 	}
 	for _, c := range cases {

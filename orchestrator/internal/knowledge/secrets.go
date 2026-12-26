@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
+	"github.com/n0connect/yummi/shared/secrets"
 )
 
 // secrets.go removes credentials from a command before it is kept as a tactic.
@@ -18,7 +19,7 @@ const secretPlaceholder = "<SECRET>"
 
 // credentialNames mark the name of an assignment or of a JSON key as that of a
 // credential.
-const credentialNames = threatscan.SecretNames + `|pass|pwd|pw|key|auth|hash|cred|session|sig|user|login`
+const credentialNames = secrets.Names + `|pass|pwd|pw|key|auth|hash|cred|session|sig|user|login`
 
 var (
 	quoteMark      = regexp.MustCompile(`['"]`)
@@ -27,7 +28,7 @@ var (
 	// whose name says that the value is a credential.
 	secretAssignment = regexp.MustCompile(`(?i)([\w.\-\[\]]*(?:` + credentialNames + `)[\w.\-\[\]]*=)([^&]+)`)
 	secretJSONKey    = threatscan.JSONKey(credentialNames)
-	secretHeader     = threatscan.HeaderName(threatscan.SecretNames + `|[\w-]*(?:token|api-?key|secret|auth|session|password)[\w-]*`)
+	secretHeader     = threatscan.HeaderName(secrets.Names + `|[\w-]*(?:token|api-?key|secret|auth|session|password)[\w-]*`)
 	urlUserInfo      = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\-]*://)[^/\s'"]+@`)
 	// longHex is an NTLM, SHA or similar hash.
 	longHex = regexp.MustCompile(`\b[0-9a-fA-F]{32,}\b`)
@@ -197,7 +198,7 @@ func scrubText(text string) (string, bool) {
 		}
 		return parts[1] + secretPlaceholder
 	})
-	clean = threatscan.TokenShapes.ReplaceAllString(clean, secretPlaceholder)
+	clean = secrets.Shapes.ReplaceAllString(clean, secretPlaceholder)
 	clean = longHex.ReplaceAllString(clean, secretPlaceholder)
 	return windowsOption.ReplaceAllString(clean, "${1}"+secretPlaceholder), true
 }

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/n0connect/yummi/shared/toolspec"
 )
 
 func auditPage(html string) string {
@@ -26,7 +28,7 @@ func TestAuditWaitMsFreshSnapshot(t *testing.T) {
 	globalBrowser.driver = d
 	globalBrowser.mu.Unlock()
 	defer func() { globalBrowser.mu.Lock(); globalBrowser.driver = old; globalBrowser.mu.Unlock() }()
-	res, _, err := browserOpenHandler(ctx, nil, browserOpenArgs{URL: auditPage(`<html><body><button>Loading</button><script>addEventListener('load',()=>setTimeout(()=>{document.querySelector('button').textContent='SPA Ready'},500))</script></body></html>`), WaitMs: 1200})
+	res, _, err := browserOpenHandler(ctx, nil, toolspec.BrowserOpenArgs{URL: auditPage(`<html><body><button>Loading</button><script>addEventListener('load',()=>setTimeout(()=>{document.querySelector('button').textContent='SPA Ready'},500))</script></body></html>`), WaitMs: 1200})
 	if err != nil || res.IsError {
 		t.Fatalf("open: %v %+v", err, res)
 	}
@@ -116,7 +118,7 @@ func TestBrowserOpenWaitCancellation(t *testing.T) {
 	defer func() { globalBrowser.mu.Lock(); globalBrowser.driver = old; globalBrowser.mu.Unlock() }()
 	waitCtx, waitCancel := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer waitCancel()
-	res, _, err := browserOpenHandler(waitCtx, nil, browserOpenArgs{URL: auditPage(`<button>Loading</button>`), WaitMs: 5000})
+	res, _, err := browserOpenHandler(waitCtx, nil, toolspec.BrowserOpenArgs{URL: auditPage(`<button>Loading</button>`), WaitMs: 5000})
 	if err != nil {
 		t.Fatal(err)
 	}
