@@ -30,8 +30,19 @@ func specialistBrief(t handoffTarget) string {
 // writeBriefSection leaves out a section that has nothing to say.
 func writeBriefSection(b *strings.Builder, heading, text string) {
 	if text != "" {
-		fmt.Fprintf(b, "%s:\n  %s\n", heading, strings.ReplaceAll(text, "\n", "\n  "))
+		fmt.Fprintf(b, "%s:\n  %s\n", heading, indentContinuations(text))
 	}
+}
+
+// lineBreaks turns every character that a reader may take for a new line into \n.
+var lineBreaks = strings.NewReplacer(
+	"\r\n", "\n", "\r", "\n", "\v", "\n", "\f", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n",
+)
+
+// indentContinuations indents every line of text after its first, so that only the
+// server's own labels start a line in the brief and in the result of a handoff.
+func indentContinuations(text string) string {
+	return strings.ReplaceAll(lineBreaks.Replace(text), "\n", "\n  ")
 }
 
 // relayedText makes one model's text safe to hand to another model.

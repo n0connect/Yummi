@@ -37,7 +37,7 @@ type handoffResult struct {
 
 // render gives every outcome the same fields in the same order. What the specialist
 // wrote and what its commands printed is target-controlled, so it is stripped and
-// scanned like tool output.
+// scanned like tool output, and none of its lines can pass for a field.
 func (res handoffResult) render() string {
 	findings := ""
 	for _, f := range res.findings {
@@ -50,11 +50,12 @@ func (res handoffResult) render() string {
 		{"open points", res.openPoints},
 	}
 	var b, scanned strings.Builder
-	fmt.Fprintf(&b, "Specialist %q on goal: %s\nstatus: %s\n", res.target.Role, res.target.Goal, res.status)
+	fmt.Fprintf(&b, "Specialist %q on goal: %s\nstatus: %s\n",
+		res.target.Role, indentContinuations(threatscan.StripANSI(res.target.Goal)), res.status)
 	for _, field := range fields {
 		value := strings.TrimSpace(threatscan.StripANSI(field.value))
 		scanned.WriteString(value + "\n")
-		fmt.Fprintf(&b, "%s: %s\n", field.name, orElse(value, "(none)"))
+		fmt.Fprintf(&b, "%s: %s\n", field.name, indentContinuations(orElse(value, "(none)")))
 	}
 	if banner := threatscan.Banner(scanned.String()); banner != "" {
 		b.WriteString(banner + "\n")
