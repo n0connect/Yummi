@@ -680,6 +680,18 @@ func keysSentResult(id string, pressedReturn bool) (*mcp.CallToolResult, any, er
 			"directly after it on the SAME line and the two will concatenate into one garbled command.", id))
 }
 
+type terminalListItem struct {
+	ID      string `json:"id"`
+	Label   string `json:"label,omitempty"`
+	Windows string `json:"windows"`
+	Size    string `json:"size"`
+	Created string `json:"created"`
+}
+
+type terminalListPayload struct {
+	Terminals []terminalListItem `json:"terminals"`
+}
+
 func termListHandler(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 	if err := checkTmux(); err != nil {
 		return failResult(err)
@@ -688,11 +700,15 @@ func termListHandler(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*
 	if err != nil {
 		// tmux exits non-zero with "no server running" when nothing is open.
 		if strings.Contains(err.Error(), "no server running") || strings.Contains(err.Error(), "error connecting") {
-			return textResult("no open sessions")
+			return &mcp.CallToolResult{
+				Content:           []mcp.Content{&mcp.TextContent{Text: "no open sessions"}},
+				StructuredContent: terminalListPayload{Terminals: []terminalListItem{}},
+			}, nil, nil
 		}
 		return failResult(err)
 	}
 	var b strings.Builder
+	items := make([]terminalListItem, 0)
 	terminals.mu.Lock()
 	for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
 		if !strings.HasPrefix(line, tmuxSessionPrefix) {
@@ -701,18 +717,37 @@ func termListHandler(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*
 		fields := strings.SplitN(line, "\t", 4)
 		id := strings.TrimPrefix(fields[0], tmuxSessionPrefix)
 		label := terminals.labels[id]
-		fields[0] = id
+		item := terminalListItem{ID: id}
 		if label != "" && label != id {
-			fields = append(fields, "label="+label)
+			item.Label = label
+		}
+		if len(fields) > 1 {
+			item.Windows = fields[1]
+		}
+		if len(fields) > 2 {
+			item.Size = fields[2]
+		}
+		if len(fields) > 3 {
+			item.Created = fields[3]
+		}
+		items = append(items, item)
+
+		fields[0] = id
+		if item.Label != "" {
+			fields = append(fields, "label="+item.Label)
 		}
 		b.WriteString(strings.Join(fields, "  "))
 		b.WriteByte('\n')
 	}
 	terminals.mu.Unlock()
-	if b.Len() == 0 {
-		return textResult("no open sessions")
+	text := "no open sessions"
+	if b.Len() > 0 {
+		text = strings.TrimRight(b.String(), "\n")
 	}
-	return textResult(strings.TrimRight(b.String(), "\n"))
+	return &mcp.CallToolResult{
+		Content:           []mcp.Content{&mcp.TextContent{Text: text}},
+		StructuredContent: terminalListPayload{Terminals: items},
+	}, nil, nil
 }
 
 func termCloseHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.TermIDArg) (*mcp.CallToolResult, any, error) {

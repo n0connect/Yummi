@@ -4,7 +4,7 @@
 # auto-fetching a newer toolchain if this tag falls behind go.mod's floor
 # (a go.mod bump once broke the v1.1.0 image publish with exactly that error;
 # ci.yml's images job now builds every published image on each push).
-FROM golang:1.27.5-bookworm AS builder
+FROM golang:1.27.5-trixie AS builder
 
 WORKDIR /build
 
@@ -23,10 +23,12 @@ RUN CGO_ENABLED=1 GOOS=linux go build \
     ./cmd/orchestrator
 
 # --- Runtime stage ---
-FROM debian:bookworm-slim
+# debian:trixie-slim ships `docker-cli` (client binary only) without pulling in
+# the full Docker daemon (`docker.io`) into the orchestrator container.
+FROM debian:trixie-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    docker.io \
+    docker-cli \
     ca-certificates \
     curl \
     && rm -rf /var/lib/apt/lists/*

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
@@ -57,18 +58,18 @@ func allowedAgentTerminalVerb(tool string) bool {
 	return agentTerminalReadVerbs[tool]
 }
 
-// agentTerminalCall is the single chokepoint for every sandbox call made by
-// this view. A non-read verb is refused before any MCP traffic.
-func agentTerminalCall(ctx context.Context, c agentTerminalCaller, tool string, args map[string]any) (string, error) {
+// agentTerminalCallResult is the single chokepoint for every sandbox call made
+// by this view. A non-read verb is refused before any MCP traffic.
+func agentTerminalCallResult(ctx context.Context, c agentTerminalCaller, tool string, args map[string]any) (*mcp.CallToolResult, string, error) {
 	if !allowedAgentTerminalVerb(tool) {
-		return "", apperr.New(apperr.TerminalFailed, "terminal view is read-only: %q is not permitted", tool)
+		return nil, "", apperr.New(apperr.TerminalFailed, "terminal view is read-only: %q is not permitted", tool)
 	}
 	if c == nil {
-		return "", apperr.New(apperr.TerminalUnavailable, "sandbox terminal client not configured")
+		return nil, "", apperr.New(apperr.TerminalUnavailable, "sandbox terminal client not configured")
 	}
 	res, err := c.CallTool(ctx, tool, args)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	var b strings.Builder
 	for _, content := range res.Content {
@@ -77,9 +78,35 @@ func agentTerminalCall(ctx context.Context, c agentTerminalCaller, tool string, 
 		}
 	}
 	if res.IsError {
-		return "", apperr.Wrap(apperr.TerminalFailed, errors.New(strings.TrimSpace(b.String())), "sandbox terminal")
+		return nil, "", apperr.Wrap(apperr.TerminalFailed, errors.New(strings.TrimSpace(b.String())), "sandbox terminal")
 	}
-	return b.String(), nil
+	return res, b.String(), nil
+}
+
+// agentTerminalCall is the text-returning convenience wrapper over
+// agentTerminalCallResult.
+func agentTerminalCall(ctx context.Context, c agentTerminalCaller, tool string, args map[string]any) (string, error) {
+	_, text, err := agentTerminalCallResult(ctx, c, tool, args)
+	return text, err
+}
+
+// decodeStructuredTermList reads MCP structuredContent from term_list when
+// present so labels/timestamps with whitespace never suffer whitespace splitting.
+func decodeStructuredTermList(res *mcp.CallToolResult) ([]AgentTerminal, bool) {
+	if res == nil || res.StructuredContent == nil {
+		return nil, false
+	}
+	raw, err := json.Marshal(res.StructuredContent)
+	if err != nil {
+		return nil, false
+	}
+	var payload struct {
+		Terminals []AgentTerminal `json:"terminals"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil || payload.Terminals == nil {
+		return nil, false
+	}
+	return payload.Terminals, true
 }
 
 // AgentTerminal is one open agent-owned session as the UI shows it.
@@ -114,12 +141,16 @@ func parseTermList(out string) []AgentTerminal {
 // HandleListAgentTerminals lists the agent's open terminals.
 func HandleListAgentTerminals(c agentTerminalCaller) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		out, err := agentTerminalCall(r.Context(), c, "term_list", map[string]any{})
+		res, out, err := agentTerminalCallResult(r.Context(), c, "term_list", map[string]any{})
 		if err != nil {
 			writeError(w, apperr.TerminalFailed, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"terminals": parseTermList(out)})
+		terms, ok := decodeStructuredTermList(res)
+		if !ok {
+			terms = parseTermList(out)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"terminals": terms})
 	}
 }
 

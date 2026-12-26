@@ -60,3 +60,25 @@ func TestNormalizeResearchEvidenceRejectsUnsupportedContentType(t *testing.T) {
 		t.Fatalf("normalizeResearchEvidence() error = %v, want unsupported-content rejection", err)
 	}
 }
+
+func TestNormalizeResearchEvidencePreservesCodeAndTableStructure(t *testing.T) {
+	body := []byte(`<!doctype html><html><head><title>Advisory</title></head><body>` +
+		`<table><thead><tr><th>Version</th><th>Status</th></tr></thead>` +
+		`<tbody><tr><td>1.2</td><td>Vulnerable</td></tr></tbody></table>` +
+		`<pre><code>curl -i https://target/api</code></pre>` +
+		`</body></html>`)
+
+	got, err := normalizeResearchEvidence(researchCandidate{
+		URL:   "https://security.example.com/advisories/table",
+		Trust: researchTrustPrimary,
+	}, body, "text/html", time.Now().UTC())
+	if err != nil {
+		t.Fatalf("normalizeResearchEvidence() error = %v", err)
+	}
+	if !strings.Contains(got.Excerpt, "| Version |") || !strings.Contains(got.Excerpt, "| 1.2") || !strings.Contains(got.Excerpt, "Vulnerable |") {
+		t.Fatalf("expected Markdown table in excerpt, got:\n%s", got.Excerpt)
+	}
+	if !strings.Contains(got.Excerpt, "```") || !strings.Contains(got.Excerpt, "curl -i https://target/api") {
+		t.Fatalf("expected fenced code block in excerpt, got:\n%s", got.Excerpt)
+	}
+}

@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # ── Build stage ──────────────────────────────────────────────────────────────
 FROM rust:1.97-slim-bookworm AS builder
 
@@ -7,18 +8,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /build
 
-# Cache dependency layer: build a dummy binary first so cargo fetches crates
 COPY gateway/Cargo.toml gateway/Cargo.lock ./
-RUN mkdir src && echo "fn main() {}" > src/main.rs && echo "" > src/lib.rs && \
-    cargo build --release 2>/dev/null || true && \
-    rm -rf src \
-           target/release/yummi-gateway \
-           target/release/deps/yummi_gateway* \
-           target/release/.fingerprint/yummi-gateway*
-
-# Build the real binary
 COPY gateway/src ./src
-RUN cargo build --release
+
+# BuildKit cache mounts speed up rebuilds without dummy main.rs stubs or
+# error-swallowing `|| true` workarounds.
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/build/target \
+    cargo build --release --locked && \
+    cp /build/target/release/yummi-gateway /usr/local/bin/yummi-gateway
 
 # ── Runtime stage ─────────────────────────────────────────────────────────────
 FROM debian:bookworm-slim
@@ -37,7 +36,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Directories for audit DB, IPC socket, and config
 RUN mkdir -p /var/lib/yummi/gateway /run/yummi /etc/yummi
 
-COPY --from=builder /build/target/release/yummi-gateway /usr/local/bin/yummi-gateway
+COPY --from=builder /usr/local/bin/yummi-gateway /usr/local/bin/yummi-gateway
 COPY gateway/config/default.yaml /etc/yummi/gateway.yaml
 
 # gateway runs as root — required for CAP_NET_ADMIN (nftables management).

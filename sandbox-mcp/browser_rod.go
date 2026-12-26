@@ -846,12 +846,56 @@ func (d *RodDriver) generateSnapshotLocked(ctx context.Context, interactiveOnly,
 		b.WriteString("[no interactive elements detected]\n")
 	}
 
+	axNodes := collectAccessibilityTree(page, 120)
+
 	return &SnapshotResult{
 		URL:      urlStr,
 		Title:    title,
 		TreeText: b.String(),
 		Elements: d.currentElems,
+		AXNodes:  axNodes,
 	}, nil
+}
+
+// collectAccessibilityTree queries Chrome's native CDP Accessibility tree so
+// callers have browser-authoritative accessible roles and names alongside the
+// @eN interactive element list. Non-fatal if CDP returns nothing.
+func collectAccessibilityTree(page *rod.Page, limit int) []AXNode {
+	res, err := (proto.AccessibilityGetFullAXTree{}).Call(page)
+	if err != nil || res == nil || len(res.Nodes) == 0 {
+		return nil
+	}
+	nodes := make([]AXNode, 0, min(len(res.Nodes), limit))
+	for _, n := range res.Nodes {
+		if n == nil || n.Ignored || n.Role == nil {
+			continue
+		}
+		role := strings.TrimSpace(n.Role.Value.Str())
+		if role == "" || role == "none" || role == "generic" || role == "InlineTextBox" {
+			continue
+		}
+		var name, val string
+		if n.Name != nil {
+			name = strings.TrimSpace(n.Name.Value.Str())
+			if len(name) > 120 {
+				name = name[:117] + "..."
+			}
+		}
+		if n.Value != nil {
+			val = strings.TrimSpace(n.Value.Value.Str())
+			if len(val) > 80 {
+				val = val[:77] + "..."
+			}
+		}
+		if name == "" && val == "" && role == "StaticText" {
+			continue
+		}
+		nodes = append(nodes, AXNode{Role: role, Name: name, Value: val})
+		if len(nodes) >= limit {
+			break
+		}
+	}
+	return nodes
 }
 
 // Snapshot generates a compact accessibility tree snapshot.

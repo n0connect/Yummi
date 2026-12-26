@@ -96,12 +96,21 @@ type SnapshotElement struct {
 	Attributes  map[string]string `json:"attributes,omitempty"`
 }
 
+// AXNode is a compact accessibility-tree node returned by Chrome's CDP
+// Accessibility.getFullAXTree alongside the @eN DOM snapshot.
+type AXNode struct {
+	Role  string `json:"role"`
+	Name  string `json:"name,omitempty"`
+	Value string `json:"value,omitempty"`
+}
+
 // SnapshotResult carries the rendered text tree and ref mappings.
 type SnapshotResult struct {
 	URL      string            `json:"url"`
 	Title    string            `json:"title"`
 	TreeText string            `json:"tree_text"` // compact formatted text for the LLM prompt
 	Elements []SnapshotElement `json:"elements,omitempty"`
+	AXNodes  []AXNode          `json:"ax_nodes,omitempty"`
 }
 
 // InteractResult reports the outcome of a click, fill, or other interaction.

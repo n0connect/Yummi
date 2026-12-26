@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"strconv"
 	"strings"
 	"sync"
@@ -87,46 +88,50 @@ func (p *browserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			addresses = append(addresses, resolved.String())
 		}
 	}
-	if r.Method != http.MethodConnect && !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
-		// Setup deadlines must not cancel long downloads or event streams.
-		outReq := r.Clone(r.Context())
-		outReq.RequestURI = ""
-		outReq.Header.Del("Proxy-Authorization")
-		outReq.Header.Del("Proxy-Connection")
 
-		transport := &http.Transport{
-			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				connectCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-				defer cancel()
-				return dialAddresses(connectCtx, addresses, port)
-			},
-			ResponseHeaderTimeout: 30 * time.Second,
-		}
-		defer transport.CloseIdleConnections()
-
-		resp, err := transport.RoundTrip(outReq)
-		if err != nil {
-			http.Error(w, "gateway egress blocked or destination unavailable", http.StatusBadGateway)
-			return
-		}
-		defer func() { _ = resp.Body.Close() }()
-
-		for k, vv := range resp.Header {
-			for _, v := range vv {
-				w.Header().Add(k, v)
-			}
-		}
-		w.WriteHeader(resp.StatusCode)
-		if err := http.NewResponseController(w).Flush(); err != nil {
-			return
-		}
-		if _, err := io.Copy(browserStreamWriter{w}, resp.Body); err != nil {
-			// Do not turn a truncated upstream response into a successful EOF.
-			panic(http.ErrAbortHandler)
-		}
+	if r.Method != http.MethodConnect {
+		p.serveHTTPProxy(w, r, addresses, port)
 		return
 	}
+	p.serveConnectTunnel(w, r, ctx, addresses, port)
+}
 
+// serveHTTPProxy delegates plain HTTP and WebSocket upgrades to Go's standard
+// httputil.ReverseProxy using the already-validated destination IP list and
+// FlushInterval: -1 so SSE/incremental responses stream immediately.
+func (p *browserProxy) serveHTTPProxy(w http.ResponseWriter, r *http.Request, addresses []string, port string) {
+	targetScheme := r.URL.Scheme
+	targetHost := r.URL.Host
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			connectCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			return dialAddresses(connectCtx, addresses, port)
+		},
+		ResponseHeaderTimeout: 30 * time.Second,
+	}
+	defer transport.CloseIdleConnections()
+
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.URL.Scheme = targetScheme
+			pr.Out.URL.Host = targetHost
+			pr.Out.Host = r.Host
+			pr.Out.Header.Del("Proxy-Authorization")
+			pr.Out.Header.Del("Proxy-Connection")
+		},
+		Transport:     transport,
+		FlushInterval: -1,
+		ErrorHandler: func(rw http.ResponseWriter, _ *http.Request, _ error) {
+			http.Error(rw, "gateway egress blocked or destination unavailable", http.StatusBadGateway)
+		},
+	}
+	proxy.ServeHTTP(w, r)
+}
+
+// serveConnectTunnel handles HTTPS CONNECT tunneling after hostname policy
+// and DNS resolution have already been enforced.
+func (p *browserProxy) serveConnectTunnel(w http.ResponseWriter, _ *http.Request, ctx context.Context, addresses []string, port string) {
 	upstream, err := dialAddresses(ctx, addresses, port)
 	if err != nil || upstream == nil {
 		http.Error(w, "gateway egress blocked or destination unavailable", http.StatusBadGateway)
@@ -157,22 +162,8 @@ func (p *browserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(p.connections, upstream)
 		p.mu.Unlock()
 	}()
-	if r.Method == http.MethodConnect {
-		_, err = fmt.Fprint(buffer, "HTTP/1.1 200 Connection Established\r\n\r\n")
-		if err != nil || buffer.Flush() != nil {
-			return
-		}
-	} else {
-		r.RequestURI = ""
-		r.URL.Scheme = ""
-		r.URL.Host = ""
-		r.Header.Del("Proxy-Authorization")
-		r.Header.Del("Proxy-Connection")
-		_ = upstream.SetWriteDeadline(time.Now().Add(30 * time.Second))
-		if err = r.Write(upstream); err != nil {
-			return
-		}
-		_ = upstream.SetWriteDeadline(time.Time{})
+	if _, err = fmt.Fprint(buffer, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil || buffer.Flush() != nil {
+		return
 	}
 	done := make(chan struct{}, 2)
 	go func() { _, _ = io.Copy(upstream, buffer); done <- struct{}{} }()
@@ -181,17 +172,6 @@ func (p *browserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = client.Close()
 	_ = upstream.Close()
 	<-done
-}
-
-// Flush each upstream chunk so SSE and incremental responses stay interactive.
-type browserStreamWriter struct{ http.ResponseWriter }
-
-func (w browserStreamWriter) Write(data []byte) (int, error) {
-	n, err := w.ResponseWriter.Write(data)
-	if err == nil {
-		err = http.NewResponseController(w.ResponseWriter).Flush()
-	}
-	return n, err
 }
 
 func dialAddresses(ctx context.Context, addresses []string, port string) (net.Conn, error) {

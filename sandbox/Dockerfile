@@ -218,6 +218,7 @@ RUN apt-get update && \
       vim-tiny \
       wafw00f \
       webshells \
+      supervisor \
       websockify \
       wfuzz \
       wget \
@@ -256,7 +257,7 @@ RUN apt-get update && \
       (command -v fdfind >/dev/null && [ ! -f /usr/local/bin/fd ] && ln -sf "$(command -v fdfind)" /usr/local/bin/fd || true) && \
       (command -v /usr/share/peass/linpeas/linpeas.sh >/dev/null && ln -sf /usr/share/peass/linpeas/linpeas.sh /usr/local/bin/linpeas && ln -sf /usr/share/peass/linpeas/linpeas.sh /usr/local/bin/linpeas.sh || true) && \
       (command -v certipy-ad >/dev/null && [ ! -f /usr/local/bin/certipy ] && ln -sf "$(command -v certipy-ad)" /usr/local/bin/certipy || true) && \
-      for tool in nmap curl ffuf gobuster nikto whatweb grep rg git tmux Xtigervnc websockify xfce4-session convert r2 radare2 gdb checksec binwalk strace ltrace file strings objdump readelf dig chromium feroxbuster commix masscan whois sslscan dnsrecon gitleaks ping hping3 fping searchsploit smbmap john hashcat wfuzz cewl ps less nano 7z unzip tree rsync dirsearch evil-winrm certipy coercer bat fzf traceroute mtr nxc netexec rlwrap penelope openvpn kinit msfconsole msfvenom java; do command -v "$tool" >/dev/null || { echo "tool missing: $tool" >&2; exit 1; }; done && \
+      for tool in nmap curl ffuf gobuster nikto whatweb grep rg git tmux Xtigervnc websockify supervisord xfce4-session convert r2 radare2 gdb checksec binwalk strace ltrace file strings objdump readelf dig chromium feroxbuster commix masscan whois sslscan dnsrecon gitleaks ping hping3 fping searchsploit smbmap john hashcat wfuzz cewl ps less nano 7z unzip tree rsync dirsearch evil-winrm certipy coercer bat fzf traceroute mtr nxc netexec rlwrap penelope openvpn kinit msfconsole msfvenom java; do command -v "$tool" >/dev/null || { echo "tool missing: $tool" >&2; exit 1; }; done && \
       rm -rf /var/lib/apt/lists/*
 
 # GitHub-sourced Python pentest tools with no Kali apt package: jwt_tool,
@@ -273,10 +274,11 @@ RUN apt-get update && \
 # thin argv-forwarding script on PATH under each tool's own exec name.
 RUN apt-get update && apt-get install -y --no-install-recommends python3-pip && \
     rm -rf /var/lib/apt/lists/* && \
-    git clone --depth 1 https://github.com/ticarpi/jwt_tool.git /opt/jwt_tool && \
-    git clone --depth 1 https://github.com/initstring/cloud_enum.git /opt/cloud_enum && \
-    git clone --depth 1 https://github.com/dolevf/graphql-cop.git /opt/graphql-cop && \
-    git clone --depth 1 https://github.com/s0md3v/Corsy.git /opt/corsy && \
+    clone_pin() { mkdir -p "$3" && git -C "$3" init -q && git -C "$3" fetch --depth 1 "$1" "$2" && git -C "$3" checkout -q FETCH_HEAD; } && \
+    clone_pin https://github.com/ticarpi/jwt_tool.git 3bc7407cf2222d6a821dcc19c776e5a1b1cb9a9b /opt/jwt_tool && \
+    clone_pin https://github.com/initstring/cloud_enum.git 21af4f9b0899bebb8f0b6dd4c0839eec33d2bb19 /opt/cloud_enum && \
+    clone_pin https://github.com/dolevf/graphql-cop.git 2b7e086efae672f28b419c7fcdfe6b48d846c9dc /opt/graphql-cop && \
+    clone_pin https://github.com/s0md3v/Corsy.git 2985ae24da524ba6905d36bfbadca7fe71a9f199 /opt/corsy && \
     pip3 install --break-system-packages --no-cache-dir \
       termcolor cprint pycryptodomex requests ratelimit simplejson PySocks \
       dnspython requests-futures && \
@@ -326,8 +328,11 @@ RUN mkdir -p /usr/share/keyrings && \
 COPY --from=burpmcp /out/ /opt/burp-mcp/
 
 # PayloadsAllTheThings: curated collection of payloads and bypasses for Web, API,
-# Network, and PrivEsc engagements. Cloned into /opt and symlinked into user home.
-RUN git clone --depth 1 https://github.com/swisskyrepo/PayloadsAllTheThings.git /opt/PayloadsAllTheThings
+# Network, and PrivEsc engagements. Pinned commit SHA for reproducible builds.
+RUN mkdir -p /opt/PayloadsAllTheThings && \
+    git -C /opt/PayloadsAllTheThings init -q && \
+    git -C /opt/PayloadsAllTheThings fetch --depth 1 https://github.com/swisskyrepo/PayloadsAllTheThings.git 22a2a5f0a3016efd5ecf83d77512d5db2d01ce0a && \
+    git -C /opt/PayloadsAllTheThings checkout -q FETCH_HEAD
 
 # revshell — lightweight reverse shell payload generator.
 # Usage: revshell [PORT]  (defaults to 4444)
@@ -626,7 +631,12 @@ RUN mkdir -p /usr/share/backgrounds/yummi && \
 FROM ${SANDBOX_BASE}
 
 COPY sandbox/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod 0755 /usr/local/bin/entrypoint.sh
+COPY sandbox/yummi-xfce-session.sh /usr/local/bin/yummi-xfce-session.sh
+COPY sandbox/supervisord.conf /etc/supervisor/conf.d/yummi-desktop.conf
+RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/yummi-xfce-session.sh && \
+    chmod 0644 /etc/supervisor/conf.d/yummi-desktop.conf && \
+    bash -n /usr/local/bin/entrypoint.sh && \
+    bash -n /usr/local/bin/yummi-xfce-session.sh
 
 # Workbench env for login shells (agent `bash -lc` included) — see the file's
 # header for why this is not in .bashrc. Manifest the model reads on demand.

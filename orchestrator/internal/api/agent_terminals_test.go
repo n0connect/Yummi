@@ -3,6 +3,8 @@ package api
 import (
 	"strings"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // The operator-facing terminal view must never be able to write to an agent
@@ -92,5 +94,29 @@ func TestFormatAgentTerminalReadKeepsOnlySGRAndScansCleanText(t *testing.T) {
 	}
 	if flagReason == "" {
 		t.Fatalf("expected threat flag for SGR-split prompt injection, got empty (display=%q)", display)
+	}
+}
+
+func TestDecodeStructuredTermListPreservesSpaces(t *testing.T) {
+	res := &mcp.CallToolResult{
+		Content: []mcp.Content{&mcp.TextContent{Text: "scan  1w  200x50  Sat Oct 3 17:44:01 2026"}},
+		StructuredContent: map[string]any{
+			"terminals": []map[string]any{
+				{
+					"id":      "scan",
+					"label":   "web recon label",
+					"windows": "1w",
+					"size":    "200x50",
+					"created": "Sat Oct  3 17:44:01 2026",
+				},
+			},
+		},
+	}
+	got, ok := decodeStructuredTermList(res)
+	if !ok || len(got) != 1 {
+		t.Fatalf("decodeStructuredTermList() = (%+v, %v), want 1 entry", got, ok)
+	}
+	if got[0].Label != "web recon label" || got[0].Created != "Sat Oct  3 17:44:01 2026" {
+		t.Fatalf("structured fields lost whitespace: %+v", got[0])
 	}
 }
