@@ -74,7 +74,7 @@
 
   --text-xs: 11px; --text-sm: 13px; --text-md: 14px; --text-lg: 16px; --text-xl: 20px;
   --tracking-label: 0.08em;
-  --app-chrome-height: 48px;
+  --app-chrome-height: 56px;
 
   /* ── Elevation ───────────────────────────────────────────────────────── */
   --shadow-sm: 0 1px 2px light-dark(rgba(15, 23, 32, 0.08), rgba(0, 0, 0, 0.4));
@@ -179,13 +179,19 @@ select {
 .status-bar {
   position: relative;
   z-index: 30;
-  height: 48px;
+  height: 56px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 var(--space-lg);
+  padding: 0 var(--space-xl);
   gap: var(--space-lg);
-  background: var(--bg-secondary);
+  background: linear-gradient(
+    180deg,
+    light-dark(rgba(255, 255, 255, 0.92), rgba(20, 24, 27, 0.9)),
+    light-dark(rgba(247, 248, 249, 0.75), rgba(14, 17, 19, 0.7))
+  );
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
 }
@@ -219,13 +225,13 @@ select {
 .nav-seg {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
+  gap: 3px;
+  padding: 4px;
   background: var(--wash-soft);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
   /* Scrolls internally rather than forcing the logo to clip (see .left's
-     comment) once the nav labels no longer fit the available width. */
+     comment) once six nav labels no longer fit the available width. */
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -234,27 +240,30 @@ select {
   flex: none;
   width: 1px;
   height: 16px;
-  margin: 0 8px;
+  margin: 0 10px;
   background: var(--border-strong);
+  opacity: 0.65;
 }
 .status-nav-link {
   cursor: pointer;
   text-decoration: none;
-  color: var(--text-secondary);
+  color: light-dark(var(--text-tertiary), rgba(244, 247, 246, 0.58));
   font-family: var(--font-sans);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  padding: 5px 11px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  padding: 7px 15px;
   border-radius: var(--radius-sm);
-  transition: color var(--transition-fast), background var(--transition-fast);
+  transition: all var(--transition-fast);
   flex-shrink: 0;
   white-space: nowrap;
 }
-.status-nav-link:hover { color: var(--text-primary); background: var(--wash-medium); }
+.status-nav-link:hover { color: var(--text-secondary); background: var(--wash-medium); }
 .status-nav-link.active {
-  color: var(--accent);
+  color: var(--accent-hover);
   background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  box-shadow: inset 0 0 0 1px rgba(45,212,191,0.25);
 }
 
 /* Theme toggle — icon button trailing the nav segment. */

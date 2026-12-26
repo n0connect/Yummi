@@ -36,8 +36,9 @@ export function StatusBar(): JSX.Element {
 
   return (
     <div className="status-bar">
-      <div className="left" aria-hidden="true">
+      <div className="left">
         <span className="sr-only">YUMMI</span>
+        <OperatorStatus />
       </div>
       <div className="right">
         <nav className="nav-seg" aria-label={t('statusBar.navAriaLabel')}>
@@ -57,7 +58,6 @@ export function StatusBar(): JSX.Element {
             </Fragment>
           ))}
         </nav>
-        <OperatorStatus />
         <button
           type="button"
           className="theme-toggle-btn"
