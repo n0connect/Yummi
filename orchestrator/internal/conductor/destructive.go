@@ -102,7 +102,7 @@ func collectDestructiveCommands(cmd string, depth int, out *[]string) {
 
 func isWriteRedirect(op syntax.RedirOperator) bool {
 	switch op {
-	case syntax.RdrOut, syntax.AppOut, syntax.RdrInOut, syntax.ClbOut, syntax.RdrAll, syntax.AppAll:
+	case syntax.RdrOut, syntax.AppOut, syntax.RdrInOut, syntax.RdrClob, syntax.RdrAll, syntax.AppAll:
 		return true
 	default:
 		return false

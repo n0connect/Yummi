@@ -216,76 +216,8 @@ func (e *Engine) chatWithNativeTools(
 
 func decodeToolMessage(msg *schema.Message, lastUser string, operatorTurn bool) ChatResponse {
 	prose := strings.TrimSpace(sanitizeVisibleModelText(msg.Content))
-	if len(msg.ToolCalls) > 0 {
-		var proposals []Proposal
-		var toolMsg string
-		for _, tc := range msg.ToolCalls {
-			switch tc.Function.Name {
-			case "suggest_command":
-				var args suggestCommandArgs
-				if err := json.Unmarshal([]byte(tc.Function.Arguments), &args); err == nil {
-					if toolMsg == "" && strings.TrimSpace(args.Message) != "" {
-						toolMsg = strings.TrimSpace(args.Message)
-					}
-					for _, p := range args.Proposals {
-						if strings.TrimSpace(p.Command) == "" {
-							continue
-						}
-						id := strings.TrimSpace(p.ID)
-						if id == "" {
-							id = fmt.Sprintf("p%d", len(proposals)+1)
-						}
-						proposals = append(proposals, Proposal{
-							ID:               id,
-							Command:          p.Command,
-							Rationale:        p.Rationale,
-							RiskLevel:        p.RiskLevel,
-							RequiresApproval: p.RequiresApproval,
-							TargetTool:       p.TargetTool,
-						})
-					}
-				}
-			case "start_task":
-				var args startTaskArgs
-				if err := json.Unmarshal([]byte(tc.Function.Arguments), &args); err == nil && strings.TrimSpace(args.TaskGoal) != "" {
-					message := firstNonEmptyStr(strings.TrimSpace(args.Message), prose)
-					return ChatResponse{
-						Intent:     "start_task",
-						Message:    message,
-						TaskGoal:   strings.TrimSpace(args.TaskGoal),
-						Confidence: 0.9,
-					}
-				}
-			case "ask_clarification":
-				var args askClarificationArgs
-				if err := json.Unmarshal([]byte(tc.Function.Arguments), &args); err == nil {
-					message := firstNonEmptyStr(strings.TrimSpace(args.Message), prose)
-					return ChatResponse{
-						Intent:     "ask_clarification",
-						Message:    message,
-						Confidence: 0.7,
-					}
-				}
-			case "decline":
-				var args declineArgs
-				if err := json.Unmarshal([]byte(tc.Function.Arguments), &args); err == nil {
-					message := firstNonEmptyStr(strings.TrimSpace(args.Message), prose)
-					return ChatResponse{
-						Intent:     "decline",
-						Message:    message,
-						Confidence: 1.0,
-					}
-				}
-			}
-		}
-		if len(proposals) > 0 {
-			return ChatResponse{
-				Intent:     "suggest_command",
-				Message:    firstNonEmptyStr(toolMsg, prose),
-				Proposals:  proposals,
-				Confidence: 0.9,
-			}
-		}
+	if resp, ok := decodeToolCalls(msg.ToolCalls, prose); ok {
+		return resp
 	}
 
 	// If a model still emitted the legacy JSON shape as text, honor it cleanly.
@@ -304,6 +236,96 @@ func decodeToolMessage(msg *schema.Message, lastUser string, operatorTurn bool) 
 		Message:    prose,
 		Confidence: 0.85,
 	}
+}
+
+func decodeToolCalls(calls []schema.ToolCall, prose string) (ChatResponse, bool) {
+	if len(calls) == 0 {
+		return ChatResponse{}, false
+	}
+	var proposals []Proposal
+	var toolMsg string
+	for _, tc := range calls {
+		switch tc.Function.Name {
+		case "suggest_command":
+			msg, added := decodeSuggestCommandCall(tc.Function.Arguments, len(proposals))
+			if toolMsg == "" && msg != "" {
+				toolMsg = msg
+			}
+			proposals = append(proposals, added...)
+		case "start_task":
+			if resp, ok := decodeStartTaskCall(tc.Function.Arguments, prose); ok {
+				return resp, true
+			}
+		case "ask_clarification":
+			if resp, ok := decodeSimpleIntentCall(tc.Function.Arguments, "ask_clarification", 0.7, prose); ok {
+				return resp, true
+			}
+		case "decline":
+			if resp, ok := decodeSimpleIntentCall(tc.Function.Arguments, "decline", 1.0, prose); ok {
+				return resp, true
+			}
+		}
+	}
+	if len(proposals) == 0 {
+		return ChatResponse{}, false
+	}
+	return ChatResponse{
+		Intent:     "suggest_command",
+		Message:    firstNonEmptyStr(toolMsg, prose),
+		Proposals:  proposals,
+		Confidence: 0.9,
+	}, true
+}
+
+func decodeSuggestCommandCall(rawArgs string, existingCount int) (string, []Proposal) {
+	var args suggestCommandArgs
+	if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+		return "", nil
+	}
+	var out []Proposal
+	for _, p := range args.Proposals {
+		if strings.TrimSpace(p.Command) == "" {
+			continue
+		}
+		id := strings.TrimSpace(p.ID)
+		if id == "" {
+			id = fmt.Sprintf("p%d", existingCount+len(out)+1)
+		}
+		out = append(out, Proposal{
+			ID:               id,
+			Command:          p.Command,
+			Rationale:        p.Rationale,
+			RiskLevel:        p.RiskLevel,
+			RequiresApproval: p.RequiresApproval,
+			TargetTool:       p.TargetTool,
+		})
+	}
+	return strings.TrimSpace(args.Message), out
+}
+
+func decodeStartTaskCall(rawArgs, prose string) (ChatResponse, bool) {
+	var args startTaskArgs
+	if err := json.Unmarshal([]byte(rawArgs), &args); err != nil || strings.TrimSpace(args.TaskGoal) == "" {
+		return ChatResponse{}, false
+	}
+	return ChatResponse{
+		Intent:     "start_task",
+		Message:    firstNonEmptyStr(strings.TrimSpace(args.Message), prose),
+		TaskGoal:   strings.TrimSpace(args.TaskGoal),
+		Confidence: 0.9,
+	}, true
+}
+
+func decodeSimpleIntentCall(rawArgs, intent string, confidence float64, prose string) (ChatResponse, bool) {
+	var args declineArgs
+	if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+		return ChatResponse{}, false
+	}
+	return ChatResponse{
+		Intent:     intent,
+		Message:    firstNonEmptyStr(strings.TrimSpace(args.Message), prose),
+		Confidence: confidence,
+	}, true
 }
 
 func firstNonEmptyStr(values ...string) string {
