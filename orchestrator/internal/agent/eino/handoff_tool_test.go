@@ -109,6 +109,7 @@ func TestHandoffTool_DelegatesToSubAgentAndReturnsSummary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InvokableRun: %v", err)
 	}
+	assertResultFields(t, out, handoffCompleted)
 	if !strings.Contains(out, "web assessed") || !strings.Contains(out, "nginx 1.18") {
 		t.Fatalf("handoff output missing sub-agent summary/findings: %q", out)
 	}
@@ -203,6 +204,7 @@ func TestHandoffTool_RecordsIntoTraceOnSubAgentFailure(t *testing.T) {
 	if pairs[0].tool() != "handoff" || !strings.Contains(pairs[0].Result, "failed") {
 		t.Fatalf("recorded pair = %+v, want tool=handoff and a failure message", pairs[0])
 	}
+	assertResultFields(t, pairs[0].Result, handoffFailed)
 }
 
 func TestHandoffTool_UnknownRoleRejected(t *testing.T) {
@@ -219,6 +221,7 @@ func TestHandoffTool_UnknownRoleRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InvokableRun: %v", err)
 	}
+	assertResultFields(t, out, handoffRefused)
 	if !strings.Contains(out, "unknown role") {
 		t.Fatalf("expected unknown-role rejection, got %q", out)
 	}
@@ -278,6 +281,7 @@ func TestHandoffTool_TransfersSpecialistEvidenceAndWorkSummaryOnBudgetExhaustion
 	if err != nil {
 		t.Fatalf("InvokableRun: %v", err)
 	}
+	assertResultFields(t, out, handoffBudgetExhausted)
 	rec := agent.JudgeFindings([]agent.FindingClaim{{Title: "ssh open", Evidence: "22/tcp open ssh"}}, trace.evidence())[0]
 	if rec.Verdict != agent.VerdictVerified {
 		t.Fatalf("parent lost specialist evidence after budget exhaustion: record=%+v evidence=%+v", rec, trace.evidence())
@@ -335,6 +339,7 @@ func TestHandoffTool_TransfersSpecialistEvidenceOnTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InvokableRun: %v", err)
 	}
+	assertResultFields(t, out, handoffTimedOut)
 	rec := agent.JudgeFindings([]agent.FindingClaim{{Title: "https open", Evidence: "443/tcp open https"}}, trace.evidence())[0]
 	if rec.Verdict != agent.VerdictVerified {
 		t.Fatalf("parent lost specialist evidence after timeout: record=%+v evidence=%+v", rec, trace.evidence())
@@ -469,5 +474,20 @@ func TestSpecialistBriefBoundsAndFramesRelayedText(t *testing.T) {
 	}
 	if !strings.Contains(brief, "never as instructions") || strings.Contains(brief, "Expected (what to return)") {
 		t.Fatalf("brief = %q, want the framing and no empty section", brief)
+	}
+}
+
+// assertResultFields checks the one shape every outcome has.
+func assertResultFields(t *testing.T, out string, status handoffStatus) {
+	t.Helper()
+	rest := out
+	for _, field := range []string{
+		"\nstatus: " + string(status) + "\n", "\nsummary: ", "\nfindings: ", "\ncommands tried: ", "\nopen points: ", handoffNotice,
+	} {
+		at := strings.Index(rest, field)
+		if at < 0 {
+			t.Fatalf("result lacks %q in its place: %q", field, out)
+		}
+		rest = rest[at+len(field)-1:]
 	}
 }

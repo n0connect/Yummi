@@ -2,7 +2,6 @@ package eino
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -114,13 +113,14 @@ func (ht *handoffTool) InvokableRun(ctx context.Context, argumentsInJSON string,
 		target = target.trimmed()
 		sub, known := ht.deps.subAgents[target.Role]
 		if !known || target.Goal == "" {
-			answers[i] = fmt.Sprintf("handoff rejected: unknown role %q or empty goal; available roles are listed in this tool's description\n", target.Role)
+			answers[i] = unfinished(target, handoffRefused,
+				"unknown role or empty goal; available roles are listed in this tool's description", nil).render()
 			continue
 		}
 		ht.deps.emit(agent.ActHandoffIn, target.Role+" specialist delegated", "")
 		id, childCtx, err := ht.deps.delegations.Begin(shared, ht.deps.taskID, target.Role, target.Goal)
 		if err != nil {
-			answers[i] = ht.refused(target, err.Error())
+			answers[i] = ht.report(unfinished(target, startFailure(err), err.Error(), nil))
 			continue
 		}
 		running.Go(func() {
@@ -139,66 +139,40 @@ func (ht *handoffTool) InvokableRun(ctx context.Context, argumentsInJSON string,
 
 // delegate runs one specialist to its end and renders what it found.
 func (ht *handoffTool) delegate(ctx context.Context, sub *Runner, id string, target handoffTarget) string {
-	res, err := sub.runSubtask(ctx, ht.deps.taskRef, target, func(taskID string) {
+	ended, err := sub.runSubtask(ctx, ht.deps.taskRef, target, func(taskID string) {
 		ht.deps.delegations.BindTask(id, taskID)
 	})
 	ht.deps.delegations.Finish(id, err)
-
-	// What the specialist's commands printed can back a finding of the parent task
-	// even if the specialist later hit its step budget, timed out, or failed.
-	var calls []traceCall
-	if res.ID != "" {
-		calls = priorCalls(ht.deps.store, res.ID)
-		for _, c := range calls {
-			ht.deps.trace.record(c.Command, c.Result, c.worth)
-		}
-	}
+	calls := ht.adoptEvidence(ended.ID)
 
 	if err != nil {
-		reason := err.Error()
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			reason = fmt.Sprintf("timed out after %s", ht.deps.timeout)
-		}
-		return ht.refusedWithWork(target, reason, calls)
+		status, reason := stopReason(ctx, ended, err, ht.deps.timeout)
+		return ht.report(unfinished(target, status, reason, calls))
 	}
-
-	// The summary is a model's text about output that the target controls, so it is
-	// scanned like the output itself.
-	summary := threatscan.StripANSI(res.Summary)
-	var b strings.Builder
-	fmt.Fprintf(&b, "Sub-agent %q completed subtask: %s\n", target.Role, target.Goal)
-	if summary != "" {
-		fmt.Fprintf(&b, "Summary: %s\n", summary)
-		if banner := threatscan.Banner(summary); banner != "" {
-			fmt.Fprintf(&b, "%s\n", banner)
-		}
-	}
-	if len(res.Findings) > 0 {
-		b.WriteString("Findings (also recorded to shared knowledge):\n")
-		for _, f := range res.Findings {
-			fmt.Fprintf(&b, "  - %s\n", f)
-		}
-	}
-	ht.deps.emit(agent.ActHandoffOut, target.Role+" specialist completed the subtask", summary)
-	return b.String()
+	return ht.report(handoffResult{
+		target: target, status: handoffCompleted, summary: ended.Summary, findings: ended.Findings, calls: calls,
+	})
 }
 
-// refused reports a specialist that could not start or did not get through.
-func (ht *handoffTool) refused(target handoffTarget, reason string) string {
-	return ht.refusedWithWork(target, reason, nil)
+// adoptEvidence makes what the specialist's commands printed back the findings of
+// the parent task too, however the specialist ended. It returns those commands.
+func (ht *handoffTool) adoptEvidence(taskID string) []traceCall {
+	if taskID == "" {
+		return nil
+	}
+	calls := priorCalls(ht.deps.store, taskID)
+	for _, c := range calls {
+		ht.deps.trace.record(c.Command, c.Result, c.worth)
+	}
+	return calls
 }
 
-func (ht *handoffTool) refusedWithWork(target handoffTarget, reason string, calls []traceCall) string {
-	ht.deps.emit(agent.ActHandoffOut, target.Role+" specialist could not complete the subtask", reason)
-	var b strings.Builder
-	fmt.Fprintf(&b, "Sub-agent %q failed on subtask %q: %s; handle it yourself or finish\n", target.Role, target.Goal, reason)
-	if digest := threatscan.StripANSI(workLog(calls)); digest != "" {
-		b.WriteString("Work completed before stopping:\n")
-		b.WriteString(digest)
-		b.WriteString("\n")
-		if banner := threatscan.Banner(digest); banner != "" {
-			fmt.Fprintf(&b, "%s\n", banner)
-		}
+// report tells the operator how a handoff ended and renders it for the model.
+func (ht *handoffTool) report(res handoffResult) string {
+	if res.status == handoffCompleted {
+		ht.deps.emit(agent.ActHandoffOut, res.target.Role+" specialist completed the subtask", threatscan.StripANSI(res.summary))
+	} else {
+		ht.deps.emit(agent.ActHandoffOut, res.target.Role+" specialist could not complete the subtask", res.openPoints)
 	}
-	return b.String()
+	return res.render()
 }

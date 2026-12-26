@@ -164,8 +164,8 @@ func (r *Runner) create(sessionID, goal, parentTaskID string) (agent.Task, error
 
 // runSubtask runs one handed-over subtask of parent to its end. created hears the id of the new
 // task before it starts. Even on error or non-completion (step budget exhaustion,
-// timeout), the persisted specialist task is returned so the caller can transfer
-// any command evidence and summarize completed work for the parent task.
+// timeout), the specialist task is returned as it ended, before it was closed, so the
+// caller can transfer its command evidence and say why it stopped.
 func (r *Runner) runSubtask(ctx context.Context, parent taskRef, target handoffTarget, created func(taskID string)) (agent.Task, error) {
 	task, err := r.create(parent.sessionID, target.Goal, parent.taskID)
 	if err != nil {
@@ -174,7 +174,6 @@ func (r *Runner) runSubtask(ctx context.Context, parent taskRef, target handoffT
 	created(task.ID)
 	runErr := r.runBriefed(ctx, task.ID, specialistBrief(target))
 	task, _ = r.store.Get(task.ID)
-	endedStatus, endedQuestion := task.Status, task.Question
 	// A specialist returning to its parent can never be resumed independently;
 	// close any non-terminal state (such as StatusPaused from step budget or
 	// ask_operator) so it does not leave a lingering question or decision card.
@@ -182,13 +181,12 @@ func (r *Runner) runSubtask(ctx context.Context, parent taskRef, target handoffT
 		r.store.Move(task.ID, agent.StatusStopped, func(t *agent.Task) {
 			t.Question = ""
 		})
-		task, _ = r.store.Get(task.ID)
 	}
 	if runErr != nil {
 		return task, runErr
 	}
-	if endedStatus != agent.StatusCompleted {
-		return task, apperr.New(apperr.TaskStateConflict, "the specialist ended %s: %s", endedStatus, endedQuestion)
+	if task.Status != agent.StatusCompleted {
+		return task, apperr.New(apperr.TaskStateConflict, "the specialist ended %s: %s", task.Status, task.Question)
 	}
 	return task, nil
 }
