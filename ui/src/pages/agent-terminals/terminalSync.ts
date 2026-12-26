@@ -13,17 +13,19 @@ function splitOutputLines(text: string): string[] {
 }
 
 // Finds how many lines dropped off the top when a fixed-size scrollback snapshot
-// rolled forward, by matching the longest suffix of prevLines against the prefix
-// of nextLines. Returns 0 when no top-drop overlap exists.
+// rolled forward, by matching the longest suffix of prevLines (excluding its
+// mutable last line, where shell prompts and progress bars change in place)
+// against the prefix of nextLines. Returns 0 when no top-drop overlap exists.
 function countDroppedTopLines(prevText: string, nextText: string): number {
   const prevLines = splitOutputLines(prevText)
   const nextLines = splitOutputLines(nextText)
-  if (prevLines.length === 0 || nextLines.length === 0) return 0
+  if (prevLines.length < 2 || nextLines.length === 0) return 0
 
+  const stablePrevLen = prevLines.length - 1
   const firstNext = nextLines[0]
-  for (let shift = 1; shift < prevLines.length; shift++) {
+  for (let shift = 1; shift < stablePrevLen; shift++) {
     if (prevLines[shift] !== firstNext) continue
-    const overlap = Math.min(prevLines.length - shift, nextLines.length)
+    const overlap = Math.min(stablePrevLen - shift, nextLines.length)
     let matched = true
     for (let j = 1; j < overlap; j++) {
       if (prevLines[shift + j] !== nextLines[j]) {

@@ -95,4 +95,30 @@ describe('B7 syncTerminalOutput scroll preservation', () => {
       await cleanup()
     }
   })
+
+  it('C3 keeps reading position when window shifts by 10 lines and the last prompt/progress line mutates', async () => {
+    const { term, cleanup } = openTerm()
+    try {
+      const prevLines = Array.from({ length: 399 }, (_, i) => `line-${i}`)
+      prevLines.push('kali@sandbox:~$ scan 10%')
+      const initial = prevLines.join('\n') + '\n'
+
+      const state = await syncAsync(term, null, 't1', initial, true)
+      term.scrollToLine(50)
+      expect(term.buffer.active.viewportY).toBe(50)
+      expect(term.buffer.active.getLine(50)?.translateToString(true)).toBe('line-50')
+
+      // Window rolls forward 10 lines while the old bottom prompt line changes in place.
+      const nextLines = Array.from({ length: 389 }, (_, i) => `line-${i + 10}`)
+      nextLines.push('kali@sandbox:~$ scan 100% done')
+      for (let i = 0; i < 10; i++) nextLines.push(`new-output-${i}`)
+      const shifted = nextLines.join('\n') + '\n'
+
+      await syncAsync(term, state, 't1', shifted, false)
+      expect(term.buffer.active.viewportY).toBe(40)
+      expect(term.buffer.active.getLine(40)?.translateToString(true)).toBe('line-50')
+    } finally {
+      await cleanup()
+    }
+  })
 })
