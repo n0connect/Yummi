@@ -116,6 +116,8 @@ export const SERVER_MESSAGES_TR: Record<string, string> = {
   'OR-CFG-004': 'API sunucusu durdu.',
   'OR-CFG-005': 'Sandbox’ın policy dinleyicisi açılamadı.',
   'OR-CFG-006': 'Sunucu düzgün kapanmadı.',
+  'OR-CFG-007': 'Bir uzman rolünün yönlendirme metni çok uzun.',
+  'OR-CFG-008': 'Bir uzman rolü, var olmayan bir beceriyi gösteriyor.',
   'OR-BRK-001': 'Docker aracısının ayarları geçerli değil.',
   'OR-BRK-002': 'Bu Docker işlemine izin verilmiyor.',
   'OR-BRK-003': 'Docker motoru beklendiği gibi yanıt vermedi.',
