@@ -9,7 +9,6 @@ describe('ContextBar', () => {
       <ContextBar
         charCount={4000}
         contextWindow={32768}
-        messageCount={5}
         approvalMode="ask_permission"
         onApprovalModeChange={(m) => changes.push(m)}
       />
@@ -29,7 +28,6 @@ describe('ContextBar', () => {
       <ContextBar
         charCount={4000}
         contextWindow={null}
-        messageCount={3}
         approvalMode="auto"
         onApprovalModeChange={() => {}}
       />
@@ -46,7 +44,6 @@ describe('ContextBar', () => {
       <ContextBar
         charCount={0}
         contextWindow={32768}
-        messageCount={0}
         approvalMode="auto"
         onApprovalModeChange={() => {}}
       />
@@ -59,7 +56,6 @@ describe('ContextBar', () => {
       <ContextBar
         charCount={4000}
         contextWindow={1_000_000}
-        messageCount={10}
         approvalMode="auto"
         onApprovalModeChange={() => {}}
       />
@@ -70,13 +66,11 @@ describe('ContextBar', () => {
       <ContextBar
         charCount={500_000}
         contextWindow={8192}
-        messageCount={42}
         approvalMode="auto"
         onApprovalModeChange={() => {}}
       />
     )
 
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('100')
-    expect(screen.getByText('42')).toBeTruthy()
   })
 })

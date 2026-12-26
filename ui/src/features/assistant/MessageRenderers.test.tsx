@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { AgentTask, ExecutionRecord } from '../../entities/types'
+import { t } from '../../shared/i18n/strings'
 import { ExecutionMessage, TargetFirstLauncher, TaskSummaryMessage, TextMessage } from './MessageRenderers'
 
 describe('ExecutionMessage', () => {
@@ -22,6 +23,14 @@ describe('ExecutionMessage', () => {
 
     // By default, completed execution output is collapsed
     expect(screen.queryByText(/Starting Nmap 7.94SVN/)).toBeNull()
+  })
+
+  it('does not count the final line break of an output as another line', () => {
+    render(<ExecutionMessage content="" execution={{ ...baseExecution, output: '2\n' }} />)
+
+    fireEvent.click(screen.getByRole('button'))
+
+    expect(screen.getByText(`1 ${t('assistant.lineCountOne')}`)).toBeTruthy()
   })
 
   it('toggles detail visibility on click', () => {

@@ -207,7 +207,8 @@ function formatOutputForDisplay(text: string): {
   truncated: boolean
   lineCount: number
 } {
-  const lineCount = text.length ? text.split('\n').length : 0
+  // A final line break ends the last line; it does not start another one.
+  const lineCount = text.length ? text.replace(/\n$/, '').split('\n').length : 0
   if (text.length <= MAX_DISPLAY_CHARS)
     return { display: text, truncated: false, lineCount }
   const edge = MAX_DISPLAY_CHARS / 2
@@ -401,7 +402,7 @@ export function ExecutionMessage({
           <div className="execution-output-wrap">
             <ResearchSources output={visibleOutput} />
             <div className="execution-output-meta">
-              <span>{outputView.lineCount.toLocaleString(NUMBER_LOCALE)} {t('assistant.lineCountSuffix')}</span>
+              <span>{outputView.lineCount.toLocaleString(NUMBER_LOCALE)} {t(outputView.lineCount === 1 ? 'assistant.lineCountOne' : 'assistant.lineCountSuffix')}</span>
               {outputView.truncated && (
                 <span className="execution-output-truncated">
                   {t('assistant.truncatedBadge')}

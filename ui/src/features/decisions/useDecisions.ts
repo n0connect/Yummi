@@ -74,9 +74,8 @@ export function useDecisions({ sessionID, isCurrent, append, onResolved, notify 
       void queryClient.invalidateQueries({ queryKey: decisionsKey(sid) })
       if (!isCurrent(sid)) return
       setError(null)
-      if (decision.kind === 'command' && choice === 'approve' && !decision.task_id) {
-        append({ role: 'system', content: `${t('assistant.commandExecutedBefore')}${decision.subject}` })
-      } else if (decision.kind === 'egress') {
+      // An approved command needs no note: its execution card shows it.
+      if (decision.kind === 'egress') {
         const prefix = choice === 'approve' ? t('assistant.egressApprovedBefore') : t('assistant.egressDeniedBefore')
         append({ role: 'system', content: `${prefix}${decision.target ?? decision.subject}` })
       } else if (decision.kind === 'output_release' && !decision.task_id) {

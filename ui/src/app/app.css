@@ -1240,13 +1240,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
   }
 }
 
-.ctx-dot {
-  color: var(--text-muted);
-  opacity: 0.35;
-  font-size: 10px;
-  user-select: none;
-}
-
 /* Fill track (token usage bar) */
 .ctx-track {
   width: 72px;

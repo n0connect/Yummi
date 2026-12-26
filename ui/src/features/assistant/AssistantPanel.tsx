@@ -222,7 +222,6 @@ export function AssistantPanel({
         <ContextBar
           charCount={charCount}
           contextWindow={contextWindow}
-          messageCount={thread.messages.length}
           approvalMode={approval.mode}
           onApprovalModeChange={mode => void approval.change(mode)}
           webSearch={<WebSearchToggle webSearch={webSearch} disabled={isLoading} />}

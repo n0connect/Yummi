@@ -26,7 +26,6 @@ type Props = {
   charCount: number
   /** Real resolved context window from the active backend; null when unknown. */
   contextWindow: number | null
-  messageCount: number
   approvalMode: ApprovalMode
   onApprovalModeChange: (mode: ApprovalMode) => void
   /** The web search switch, between permission mode and context. */
@@ -36,7 +35,7 @@ type Props = {
 }
 
 export function ContextBar({
-  charCount, contextWindow, messageCount, approvalMode, onApprovalModeChange,
+  charCount, contextWindow, approvalMode, onApprovalModeChange,
   webSearch, children,
 }: Props): JSX.Element {
   const modeSelectId = useId()
@@ -103,11 +102,6 @@ export function ContextBar({
             />
           </div>
         )}
-        <span className="ctx-dot">·</span>
-        <span className="ctx-chip">
-          <span className="ctx-label">{t('contextBar.messageLabel')}</span>
-          <span className="ctx-value ctx-mono">{messageCount}</span>
-        </span>
         {children}
       </div>
     </div>
