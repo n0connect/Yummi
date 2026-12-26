@@ -354,6 +354,10 @@ func (s *DecisionService) Resolve(ctx context.Context, req ResolveDecisionReques
 	if !decisionIDPattern.MatchString(req.DecisionID) {
 		return ResolveDecisionResult{}, apperr.New(apperr.DecisionIDInvalid, "invalid decision id")
 	}
+	req.SessionID = strings.TrimSpace(req.SessionID)
+	if req.SessionID == "" {
+		return ResolveDecisionResult{}, apperr.New(apperr.FieldRequired, "session_id is required")
+	}
 	if !s.tryClaim(req.DecisionID) {
 		return ResolveDecisionResult{}, apperr.New(apperr.DecisionAlreadyResolved, "decision %s is already being resolved", req.DecisionID)
 	}
@@ -817,7 +821,13 @@ func HandleResolveDecision(svc *DecisionService) http.HandlerFunc {
 			writeError(w, apperr.BodyInvalid, err)
 			return
 		}
-		if !checkOptionalSessionID(w, req.SessionID) {
+		req.SessionID = strings.TrimSpace(req.SessionID)
+		if req.SessionID == "" {
+			reject(w, apperr.FieldRequired, "session_id is required")
+			return
+		}
+		if req.SessionID != "default" && !isValidSessionID(req.SessionID) {
+			writeError(w, apperr.SessionIDInvalid, nil)
 			return
 		}
 		if len(req.Reason) > 10000 {

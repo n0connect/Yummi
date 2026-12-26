@@ -611,3 +611,67 @@ func TestDecisionsOutputReleaseListsAllThreatRules(t *testing.T) {
 		}
 	}
 }
+
+func TestDecisionsResolveRequiresSessionID(t *testing.T) {
+	router, approvals, _, tasks, _, _, _ := newDecisionTestRouter(t, time.Minute)
+
+	approvals.Put("s1", conductor.Proposal{
+		ID: "p-req-sid", Command: "id", RiskLevel: "low", RequiresApproval: true,
+	})
+	tk, err := tasks.Create("s1", "audit target", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = tasks.Transition(tk.ID, agent.StatusPlanned, nil)
+	_ = tasks.Transition(tk.ID, agent.StatusRunning, nil)
+	_ = tasks.Transition(tk.ID, agent.StatusPaused, func(x *agent.Task) {
+		x.PauseKind = agent.PauseQuestion
+		x.Question = "Proceed?"
+	})
+	gotTask, _ := tasks.Get(tk.ID)
+
+	for _, tc := range []struct {
+		name string
+		path string
+		body map[string]any
+	}{
+		{
+			name: "proposal_missing_session_id",
+			path: "/api/v1/decisions/prop_p-req-sid",
+			body: map[string]any{"choice": "approve"},
+		},
+		{
+			name: "pause_missing_session_id",
+			path: "/api/v1/decisions/pause_" + tk.ID + "_" + gotTask.PauseID,
+			body: map[string]any{"choice": "reply", "reason": "yes"},
+		},
+		{
+			name: "pause_whitespace_session_id",
+			path: "/api/v1/decisions/pause_" + tk.ID + "_" + gotTask.PauseID,
+			body: map[string]any{"session_id": "   ", "choice": "reply", "reason": "yes"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := doDecisionReq(t, router, http.MethodPost, tc.path, tc.body)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("got HTTP %d, want 400: %s", w.Code, w.Body.String())
+			}
+			var prob struct {
+				Code string `json:"code"`
+			}
+			_ = json.Unmarshal(w.Body.Bytes(), &prob)
+			if prob.Code != "OR-REQ-011" {
+				t.Fatalf("code = %q, want OR-REQ-011 (body=%s)", prob.Code, w.Body.String())
+			}
+		})
+	}
+
+	// Both decisions must still be pending and untouched.
+	stillTask, _ := tasks.Get(tk.ID)
+	if stillTask.Status != agent.StatusPaused {
+		t.Fatalf("task should remain paused, got %s", stillTask.Status)
+	}
+	if _, ok := approvals.OwnerSession("p-req-sid"); !ok {
+		t.Fatal("proposal should still be pending")
+	}
+}
