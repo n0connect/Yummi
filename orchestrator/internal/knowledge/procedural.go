@@ -101,13 +101,9 @@ const targetPlaceholder = "<TARGET>"
 // instead of inserting a duplicate. A command whose extracted target cannot be
 // removed from the string is skipped (fail-closed for privacy).
 func (s *Store) RecordTactic(ctx context.Context, command, outcome string, tags []string, note string) error {
-	pattern, ok := scrubTarget(command)
+	tool, pattern, ok := tacticKey(command)
 	if !ok {
-		return nil // fail-closed: could not guarantee target removal
-	}
-	tool := CommandTool(pattern) // of the pattern: the name must hold no secret
-	if tool == "" {
-		return nil // nothing to learn from an empty command
+		return nil
 	}
 	// Self-poisoning guard: live-tested 2026-10-08, a model that fumbled a
 	// recalled tactic's <TARGET> placeholder emitted a command containing
@@ -189,6 +185,38 @@ func (s *Store) RecordTactic(ctx context.Context, command, outcome string, tags 
 	s.mu.Unlock()
 	s.embedAndSave(ctx, "procedural_memory", id, pattern)
 	return nil
+}
+
+// tacticKey is the form a command takes in procedural memory. ok is false when
+// nothing may be learned from it: it is empty, or a target or secret in it
+// cannot be removed for certain.
+func tacticKey(command string) (tool, pattern string, ok bool) {
+	pattern, ok = scrubTarget(command)
+	if !ok {
+		return "", "", false
+	}
+	tool = CommandTool(pattern) // of the pattern: the name must hold no secret
+	return tool, pattern, tool != ""
+}
+
+// WorkedTactics returns what procedural memory holds about commands that
+// succeeded: one tactic, with its hit count, for each pattern among them.
+func (s *Store) WorkedTactics(commands []string) []Tactic {
+	var out []Tactic
+	seen := map[string]bool{}
+	for _, command := range commands {
+		tool, pattern, ok := tacticKey(command)
+		if !ok || seen[pattern] {
+			continue
+		}
+		seen[pattern] = true
+		for _, t := range s.ListTactics(tool, procedureCandidateCap) {
+			if t.CommandPattern == pattern && retrievableTactic(t) {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
 }
 
 // ListTactics returns tactics for a tool, ranked by tacticScore (usefulness

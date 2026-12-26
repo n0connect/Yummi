@@ -1,7 +1,6 @@
 package eino
 
 import (
-	"strings"
 	"sync"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
@@ -75,15 +74,6 @@ func (t *runTrace) evidence() []agent.Evidence {
 		}
 	}
 	return out
-}
-
-// tool is the name the knowledge store keeps tactics under, such as "nmap".
-func (c traceCall) tool() string {
-	name, _, _ := strings.Cut(strings.TrimSpace(c.Command), " ")
-	if name == "" {
-		return "command"
-	}
-	return name
 }
 
 // capture holds what a terminal tool was called with: the loop sees only the last

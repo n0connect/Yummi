@@ -17,6 +17,7 @@ import (
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
+	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/llm"
 )
 
@@ -162,7 +163,7 @@ func TestHandoffTool_RecordsIntoTraceOnSuccess(t *testing.T) {
 	if len(pairs) != 1 {
 		t.Fatalf("want exactly 1 recorded pair, got %d", len(pairs))
 	}
-	if pairs[0].tool() != "handoff" || !strings.Contains(pairs[0].Result, "web assessed") {
+	if knowledge.CommandTool(pairs[0].Command) != "handoff" || !strings.Contains(pairs[0].Result, "web assessed") {
 		t.Fatalf("recorded pair = %+v, want tool=handoff and the sub-agent's summary", pairs[0])
 	}
 }
@@ -201,7 +202,7 @@ func TestHandoffTool_RecordsIntoTraceOnSubAgentFailure(t *testing.T) {
 	if len(pairs) != 1 {
 		t.Fatalf("want exactly 1 recorded pair even on sub-agent failure, got %d", len(pairs))
 	}
-	if pairs[0].tool() != "handoff" || !strings.Contains(pairs[0].Result, "failed") {
+	if knowledge.CommandTool(pairs[0].Command) != "handoff" || !strings.Contains(pairs[0].Result, "failed") {
 		t.Fatalf("recorded pair = %+v, want tool=handoff and a failure message", pairs[0])
 	}
 	assertResultFields(t, pairs[0].Result, handoffFailed)

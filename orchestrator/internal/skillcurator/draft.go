@@ -58,7 +58,7 @@ func DraftSkill(ctx context.Context, chat ChatFunc, traj Trajectory) (skill.Skil
 	if len(traj.Tactics) > 0 {
 		b.WriteString("Tactics used:\n")
 		for _, tac := range traj.Tactics {
-			fmt.Fprintf(&b, "- %s (%s, %s)\n", tac.CommandPattern, tac.Tool, tac.Outcome)
+			fmt.Fprintf(&b, "- %s (%s, %s, used %d times)\n", tac.CommandPattern, tac.Tool, tac.Outcome, tac.HitCount)
 		}
 	}
 	if len(traj.Observations) > 0 {

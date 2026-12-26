@@ -25,8 +25,6 @@ const (
 	maxNudges = 3
 	// maxToolCallRetries is how often a garbled tool call restarts the conversation.
 	maxToolCallRetries = 1
-	// curatorTactics is how many proven tactics per tool go to the skill curator.
-	curatorTactics = 3
 )
 
 // claim is a task that was set running, with what the run needs to know of its past.
@@ -436,17 +434,15 @@ func (x *run) curate(ctx context.Context, summary string) {
 		return
 	}
 	traj := skillcurator.Trajectory{TaskID: x.taskID, SessionID: x.sessionID, Goal: x.goal, Summary: summary}
-	seen := map[string]bool{}
+	var proven []string
 	for _, c := range x.trace.all() {
 		traj.Observations = append(traj.Observations, c.Result)
-		if name := c.tool(); x.cfg.Knowledge != nil && !seen[name] {
-			seen[name] = true
-			for _, tactic := range x.cfg.Knowledge.ListTactics(name, curatorTactics) {
-				if tactic.Outcome == "worked" {
-					traj.Tactics = append(traj.Tactics, tactic)
-				}
-			}
+		if c.worth == evidenceProven {
+			proven = append(proven, c.Command)
 		}
+	}
+	if x.cfg.Knowledge != nil {
+		traj.Tactics = x.cfg.Knowledge.WorkedTactics(proven)
 	}
 	x.cfg.SkillCurator(context.WithoutCancel(ctx), traj)
 }

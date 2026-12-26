@@ -1,6 +1,10 @@
 package eino
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
+)
 
 func TestRunTrace_RecordAndSnapshot(t *testing.T) {
 	tr := &runTrace{}
@@ -11,7 +15,7 @@ func TestRunTrace_RecordAndSnapshot(t *testing.T) {
 	tr.record("curl http://x", "TOOL_FAILED", evidenceFailed)
 	tr.record("rm -rf /", "COMMAND_BLOCKED", evidenceNone)
 	calls := tr.all()
-	if len(calls) != 5 || calls[0].tool() != "nmap" || calls[2].tool() != "gobuster" {
+	if len(calls) != 5 || knowledge.CommandTool(calls[0].Command) != "nmap" || knowledge.CommandTool(calls[2].Command) != "gobuster" {
 		t.Fatalf("calls = %+v", calls)
 	}
 	// What never ran is no evidence, and what failed says so.
