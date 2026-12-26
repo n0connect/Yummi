@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useId } from 'react'
 import { t } from '../../shared/i18n/strings'
 
 // Mirrors orchestrator/internal/agent.ApprovalMode — exactly two modes.
 export type ApprovalMode = 'ask_permission' | 'auto'
+
+const APPROVAL_MODES: readonly ApprovalMode[] = ['ask_permission', 'auto']
 
 const MODE_LABEL: Record<ApprovalMode, string> = {
   ask_permission: t('contextBar.mode.ask_permission'),
@@ -30,31 +32,7 @@ type Props = {
 export function ContextBar({
   charCount, contextWindow, messageCount, approvalMode, onApprovalModeChange,
 }: Props): JSX.Element {
-  const [modeOpen, setModeOpen] = useState(false)
-  const modeRef = useRef<HTMLSpanElement>(null)
-
-  useEffect(() => {
-    if (!modeOpen) return
-    const onOutside = (e: MouseEvent) => {
-      if (modeRef.current && !modeRef.current.contains(e.target as Node)) setModeOpen(false)
-    }
-    document.addEventListener('mousedown', onOutside)
-    return () => document.removeEventListener('mousedown', onOutside)
-  }, [modeOpen])
-
-  // Escape closes the dropdown, matching SessionRail's established pattern
-  // for dismissible overlays elsewhere in the app.
-  useEffect(() => {
-    if (!modeOpen) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setModeOpen(false) }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [modeOpen])
-
-  const pickMode = (mode: ApprovalMode) => {
-    onApprovalModeChange(mode)
-    setModeOpen(false)
-  }
+  const modeSelectId = useId()
 
   // ≈4 chars per token (BPE average; good enough for a visual indicator)
   const estimatedTokens = Math.max(0, Math.round(charCount / 4))
@@ -69,34 +47,23 @@ export function ContextBar({
   return (
     <div className="ctx-bar">
       <div className="ctx-bar-left">
-        <span className="ctx-chip ctx-chip-mode" ref={modeRef}>
-          <span className="ctx-label">{t('contextBar.permissionLabel')}</span>
-          <button
-            type="button"
-            className="ctx-mode-trigger"
-            onClick={() => setModeOpen(o => !o)}
-            aria-haspopup="listbox"
-            aria-expanded={modeOpen}
+        <span className="ctx-chip ctx-chip-mode">
+          <label className="ctx-label" htmlFor={modeSelectId}>
+            {t('contextBar.permissionLabel')}
+          </label>
+          <select
+            id={modeSelectId}
+            name="approval_mode"
+            className="ctx-mode-select ctx-value ctx-mono"
+            value={approvalMode}
+            onChange={(e) => onApprovalModeChange(e.target.value as ApprovalMode)}
           >
-            <span className="ctx-value ctx-mono">{MODE_LABEL[approvalMode]}</span>
-            <span className="ctx-mode-caret">▾</span>
-          </button>
-          {modeOpen && (
-            <div className="ctx-mode-menu" role="listbox">
-              {(['ask_permission', 'auto'] as const).map(m => (
-                <button
-                  key={m}
-                  type="button"
-                  role="option"
-                  aria-selected={approvalMode === m}
-                  className={`ctx-mode-option ${approvalMode === m ? 'active' : ''}`}
-                  onClick={() => pickMode(m)}
-                >
-                  {MODE_LABEL[m]}
-                </button>
-              ))}
-            </div>
-          )}
+            {APPROVAL_MODES.map((m) => (
+              <option key={m} value={m}>
+                {MODE_LABEL[m]}
+              </option>
+            ))}
+          </select>
         </span>
         <span className="ctx-dot">·</span>
         <span className="ctx-chip">
