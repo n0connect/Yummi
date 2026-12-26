@@ -174,11 +174,21 @@ func (r *Runner) runSubtask(ctx context.Context, parent taskRef, goal string, cr
 	created(task.ID)
 	runErr := r.Run(ctx, task.ID)
 	task, _ = r.store.Get(task.ID)
+	endedStatus, endedQuestion := task.Status, task.Question
+	// A specialist returning to its parent can never be resumed independently;
+	// close any non-terminal state (such as StatusPaused from step budget or
+	// ask_operator) so it does not leave a lingering question or decision card.
+	if !task.Status.Terminal() {
+		r.store.Move(task.ID, agent.StatusStopped, func(t *agent.Task) {
+			t.Question = ""
+		})
+		task, _ = r.store.Get(task.ID)
+	}
 	if runErr != nil {
 		return task, runErr
 	}
-	if task.Status != agent.StatusCompleted {
-		return task, apperr.New(apperr.TaskStateConflict, "the specialist ended %s: %s", task.Status, task.Question)
+	if endedStatus != agent.StatusCompleted {
+		return task, apperr.New(apperr.TaskStateConflict, "the specialist ended %s: %s", endedStatus, endedQuestion)
 	}
 	return task, nil
 }

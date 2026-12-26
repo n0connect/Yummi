@@ -343,6 +343,60 @@ func TestHandoffTool_TransfersSpecialistEvidenceOnTimeout(t *testing.T) {
 	}
 }
 
+func TestHandoffTool_SpecialistClosesInsteadOfStayingPaused(t *testing.T) {
+	cases := []struct {
+		name  string
+		calls []scriptedCall
+		limit int
+	}{
+		{
+			name: "budget_exhausted",
+			calls: []scriptedCall{
+				{"run_command", `{"command":"echo 22/tcp open ssh","rationale":"check ssh","risk_level":"low"}`},
+				{"run_command", `{"command":"echo extra","rationale":"r","risk_level":"low"}`},
+			},
+			limit: 1,
+		},
+		{
+			name: "ask_operator",
+			calls: []scriptedCall{
+				{"ask_operator", `{"question":"Should I scan port 8080?"}`},
+			},
+			limit: 5,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := openTestStore(t)
+			sub := NewRunner(store, nil, agent.NewStoreExecer(realShellStore(t), 5*time.Second), Config{
+				ModelBaseURL: scriptedToolCalls(t, tc.calls...) + "/v1",
+				ModelName:    "test",
+				StepBudget:   tc.limit,
+				ApprovalMode: agent.ModeAuto,
+			})
+			parent, err := store.CreateSubtask("sess-1", "parent goal", 5, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var subTaskID string
+			_, _ = sub.runSubtask(context.Background(), taskRef{store: store, sessionID: "sess-1", taskID: parent.ID}, "focused subgoal", func(id string) {
+				subTaskID = id
+			})
+			if subTaskID == "" {
+				t.Fatal("expected specialist task ID")
+			}
+			got, ok := store.Get(subTaskID)
+			if !ok {
+				t.Fatalf("specialist task %s missing from store", subTaskID)
+			}
+			if got.Status == agent.StatusPaused || !got.Status.Terminal() {
+				t.Fatalf("specialist returning to parent must be closed (terminal), got status=%s question=%q", got.Status, got.Question)
+			}
+		})
+	}
+}
+
 func TestHandoffInfo_ListsConfiguredRoles(t *testing.T) {
 	ht := newHandoffTool(handoffDeps{subAgents: map[string]*Runner{"web": {}, "recon": {}}})
 	info, err := ht.Info(context.Background())

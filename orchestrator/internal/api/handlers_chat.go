@@ -38,13 +38,18 @@ func steerableTaskStatus(status agent.TaskStatus) bool {
 	}
 }
 
-// findPausedTaskAwaitingAnswer returns the most recent paused task that has
-// an open question for the operator (budget pause or ask_operator).
+// findPausedTaskAwaitingAnswer returns the most recent paused top-level task
+// that has an open question for the operator (budget pause or ask_operator).
+// Specialist sub-tasks (ParentTaskID != "") are excluded so chat messages are
+// never routed to a delegated child task.
 func findPausedTaskAwaitingAnswer(taskStore *agent.Store, sessionID string) (agent.Task, bool) {
 	if taskStore == nil || sessionID == "" {
 		return agent.Task{}, false
 	}
 	for _, t := range taskStore.ListBySession(sessionID, 10) {
+		if t.ParentTaskID != "" {
+			continue
+		}
 		if t.Status == agent.StatusPaused && strings.TrimSpace(t.Question) != "" {
 			return t, true
 		}
