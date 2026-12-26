@@ -101,7 +101,7 @@ const targetPlaceholder = "<TARGET>"
 // instead of inserting a duplicate. A command whose extracted target cannot be
 // removed from the string is skipped (fail-closed for privacy).
 func (s *Store) RecordTactic(ctx context.Context, command, outcome string, tags []string, note string) error {
-	tool := firstToken(command)
+	tool := CommandTool(command)
 	if tool == "" {
 		return nil // nothing to learn from an empty command
 	}
@@ -273,8 +273,9 @@ func scrubTarget(command string) (string, bool) {
 	return command, true
 }
 
-// firstToken returns the first whitespace-delimited token (the tool name).
-func firstToken(command string) string {
+// CommandTool names the tool a command runs: its first word. Tactics are stored
+// and looked up under this name.
+func CommandTool(command string) string {
 	fields := strings.Fields(command)
 	if len(fields) == 0 {
 		return ""

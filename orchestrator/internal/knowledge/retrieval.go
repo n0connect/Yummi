@@ -14,7 +14,7 @@ import (
 type Query struct {
 	SessionID string   // factual scope (current engagement)
 	Goal      string   // current task goal; drives context/finding relevance
-	Tools     []string // tools relevant to the next step (procedural lookup)
+	Tools     []string // tools the current task works with (procedural lookup)
 	Limit     int      // max items per category (default 5)
 	// ExcludeCommands are commands already executed in the CURRENT task. Their
 	// scrubbed patterns are filtered out of the procedural results so memory
@@ -55,50 +55,20 @@ func (r *StructuredRetrieval) Retrieve(_ context.Context, q Query) ([]MemoryItem
 	if r == nil || r.store == nil {
 		return nil, nil
 	}
-	limit := q.Limit
-	if limit <= 0 {
-		limit = 5
-	}
+	limit := q.limit()
 	items := make([]MemoryItem, 0, limit*3)
 
 	// Persistent context is the explicit "remember this" layer. Rank by goal
-	// relevance, falling back to recency, and bound each value before it enters
-	// a prompt. This closes the write-only note gap: RecordContext data is
-	// now actually recalled on later turns and after a process restart.
-	for _, pc := range relevantContexts(r.store.ListContexts(q.SessionID), q.Goal, limit) {
-		items = append(items, MemoryItem{
-			Kind: "context",
-			Text: fmt.Sprintf("[%s] %s", pc.Key, boundedMemoryText(pc.Value, 1200)),
-		})
-	}
-
+	// relevance, falling back to recency. This closes the write-only note gap:
+	// RecordContext data is actually recalled on later turns and after a restart.
+	items = append(items, contextItems(relevantContexts(r.store.ListContexts(q.SessionID), q.Goal, limit))...)
 	// Factual: prior findings for this session.
-	findings := r.store.ListFindings(q.SessionID)
-	for i, f := range findings {
-		if i >= limit {
-			break
-		}
-		items = append(items, MemoryItem{
-			Kind: "finding",
-			Text: fmt.Sprintf("[%s] %s — %s", f.Severity, f.Title, f.Description),
-		})
-	}
-
-	// Build the set of scrubbed patterns the model already ran this task; these
-	// are suppressed so memory never re-surfaces the current working set.
-	excluded := make(map[string]struct{}, len(q.ExcludeCommands))
-	for _, cmd := range q.ExcludeCommands {
-		if pattern, ok := scrubTarget(cmd); ok {
-			excluded[pattern] = struct{}{}
-		}
-	}
+	items = append(items, findingItems(r.store.ListFindings(q.SessionID), limit)...)
 
 	// Procedural: tactics for each named tool, skipping current-task commands.
+	excluded := q.excludedPatterns()
 	for _, tool := range q.Tools {
-		for _, tac := range r.store.ListTactics(tool, limit) {
-			if _, skip := excluded[tac.CommandPattern]; skip || !retrievableTactic(tac) {
-				continue
-			}
+		for _, tac := range recallable(r.store.ListTactics(tool, limit), excluded, limit) {
 			items = append(items, MemoryItem{
 				Kind: "tactic",
 				Text: fmt.Sprintf("%s (%s, used %dx)", tac.CommandPattern, tac.Outcome, tac.HitCount),
@@ -108,13 +78,71 @@ func (r *StructuredRetrieval) Retrieve(_ context.Context, q Query) ([]MemoryItem
 	return items, nil
 }
 
+// limit is how many items of each kind the query asks for.
+func (q Query) limit() int {
+	if q.Limit <= 0 {
+		return defaultSearchLimit
+	}
+	return q.Limit
+}
+
+// excludedPatterns are the stored shapes of the current task's own commands.
+func (q Query) excludedPatterns() map[string]struct{} {
+	excluded := make(map[string]struct{}, len(q.ExcludeCommands))
+	for _, cmd := range q.ExcludeCommands {
+		if pattern, ok := scrubTarget(cmd); ok {
+			excluded[pattern] = struct{}{}
+		}
+	}
+	return excluded
+}
+
+// recallable keeps, in order, up to limit tactics that may be put into a prompt.
+func recallable(tactics []Tactic, excluded map[string]struct{}, limit int) []Tactic {
+	out := make([]Tactic, 0, min(limit, len(tactics)))
+	for _, tac := range tactics {
+		if _, skip := excluded[tac.CommandPattern]; skip || !retrievableTactic(tac) {
+			continue
+		}
+		if len(out) == limit {
+			break
+		}
+		out = append(out, tac)
+	}
+	return out
+}
+
+// contextItems renders notes, each value bounded before it enters a prompt.
+func contextItems(contexts []PersistentContext) []MemoryItem {
+	items := make([]MemoryItem, 0, len(contexts))
+	for _, pc := range contexts {
+		items = append(items, MemoryItem{
+			Kind: "context",
+			Text: fmt.Sprintf("[%s] %s", pc.Key, boundedMemoryText(pc.Value, 1200)),
+		})
+	}
+	return items
+}
+
+// findingItems renders the first limit findings.
+func findingItems(findings []Finding, limit int) []MemoryItem {
+	items := make([]MemoryItem, 0, min(limit, len(findings)))
+	for _, f := range findings[:min(limit, len(findings))] {
+		items = append(items, MemoryItem{
+			Kind: "finding",
+			Text: fmt.Sprintf("[%s] %s — %s", f.Severity, f.Title, f.Description),
+		})
+	}
+	return items
+}
+
 // relevantContexts ranks session-scoped persistent contexts by lexical overlap
 // with the goal. Recent contexts still remain recallable when the goal is too
 // short or uses different terminology, which is important for explicit
 // remembered notes such as code maps and engagement constraints.
 func relevantContexts(contexts []PersistentContext, goal string, limit int) []PersistentContext {
 	if limit <= 0 {
-		limit = 5
+		limit = defaultSearchLimit
 	}
 	goalTerms := memoryTerms(goal)
 	type scored struct {

@@ -3,6 +3,7 @@ package eino
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -46,16 +47,31 @@ var memorySections = []struct{ kind, title, footer string }{
 }
 
 // buildMemoryBlock asks the retrieval strategy for what fits the goal and renders
-// it. It is empty without a strategy or without a result.
-func buildMemoryBlock(ctx context.Context, retrieval knowledge.RetrievalStrategy, sessionID, goal string) string {
+// it. ran are the commands this task already ran: they name the tools it works
+// with, and are not recalled. It is empty without a strategy or without a result.
+func buildMemoryBlock(ctx context.Context, retrieval knowledge.RetrievalStrategy, sessionID, goal string, ran []string) string {
 	if retrieval == nil {
 		return ""
 	}
-	items, err := retrieval.Retrieve(ctx, knowledge.Query{SessionID: sessionID, Goal: goal, Limit: memoryItems})
+	items, err := retrieval.Retrieve(ctx, knowledge.Query{
+		SessionID: sessionID, Goal: goal, Limit: memoryItems,
+		Tools: commandTools(ran), ExcludeCommands: ran,
+	})
 	if err != nil {
 		return "" // memory helps a task, and must not stop one
 	}
 	return formatMemory(items, memoryBlockBudget)
+}
+
+// commandTools names each tool of commands once, in the order first used.
+func commandTools(commands []string) []string {
+	var tools []string
+	for _, command := range commands {
+		if tool := knowledge.CommandTool(command); tool != "" && !slices.Contains(tools, tool) {
+			tools = append(tools, tool)
+		}
+	}
+	return tools
 }
 
 func formatMemory(items []knowledge.MemoryItem, budget int) string {

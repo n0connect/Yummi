@@ -55,10 +55,7 @@ func (r *SemanticRetrieval) Retrieve(ctx context.Context, q Query) ([]MemoryItem
 		return r.retrieveFallback(ctx, q)
 	}
 
-	limit := q.Limit
-	if limit <= 0 {
-		limit = 5
-	}
+	limit := q.limit()
 	items := make([]MemoryItem, 0, limit*3)
 
 	// Prefer semantically-ranked explicit contexts when embeddings exist;
@@ -67,12 +64,7 @@ func (r *SemanticRetrieval) Retrieve(ctx context.Context, q Query) ([]MemoryItem
 	if err != nil || len(contexts) == 0 {
 		contexts = relevantContexts(r.store.ListContexts(q.SessionID), q.Goal, limit)
 	}
-	for _, pc := range contexts {
-		items = append(items, MemoryItem{
-			Kind: "context",
-			Text: fmt.Sprintf("[%s] %s", pc.Key, boundedMemoryText(pc.Value, 1200)),
-		})
-	}
+	items = append(items, contextItems(contexts)...)
 
 	// Findings are embedded on write. Databases created before this feature may
 	// have unembedded rows, so an empty semantic result falls back to recency.
@@ -80,45 +72,23 @@ func (r *SemanticRetrieval) Retrieve(ctx context.Context, q Query) ([]MemoryItem
 	if err != nil || len(findings) == 0 {
 		findings = r.store.ListFindings(q.SessionID)
 	}
-	for i, f := range findings {
-		if i >= limit {
-			break
-		}
-		items = append(items, MemoryItem{
-			Kind: "finding",
-			Text: fmt.Sprintf("[%s] %s — %s", f.Severity, f.Title, f.Description),
-		})
-	}
-
-	excluded := make(map[string]struct{}, len(q.ExcludeCommands))
-	for _, cmd := range q.ExcludeCommands {
-		if pattern, ok := scrubTarget(cmd); ok {
-			excluded[pattern] = struct{}{}
-		}
-	}
+	items = append(items, findingItems(findings, limit)...)
 
 	// tool="" (no filter): the whole point of semantic ranking is cross-tool
 	// recall, so we rank across ALL tools' embedded tactics, not just the
 	// queried one. Pull extra candidates so exclusion filtering doesn't starve
 	// the result below limit.
+	excluded := q.excludedPatterns()
 	tactics, err := r.store.NearestTactics(ctx, r.model, vec, "", limit+len(excluded))
 	if err != nil {
 		slog.Warn("knowledge: semantic tactic lookup failed, degrading to structured", "error", err)
 		return r.retrieveFallback(ctx, q)
 	}
-	count := 0
-	for _, tac := range tactics {
-		if _, skip := excluded[tac.CommandPattern]; skip || !retrievableTactic(tac) {
-			continue
-		}
-		if count >= limit {
-			break
-		}
+	for _, tac := range recallable(tactics, excluded, limit) {
 		items = append(items, MemoryItem{
 			Kind: "tactic",
 			Text: fmt.Sprintf("%s (worked %dx)", tac.CommandPattern, tac.HitCount),
 		})
-		count++
 	}
 	return items, nil
 }

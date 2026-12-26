@@ -94,7 +94,7 @@ func prefixBrief(brief, msg string) string {
 // a playbook (NOT the model's own choice — see ActSkillSuggested's doc
 // comment), and ActPlan when the goal was split into parts.
 func (r *Runner) taskBrief(ctx context.Context, ref taskRef, goal string, parts []string) string {
-	memory := buildMemoryBlock(ctx, r.cfg.Retrieval, ref.sessionID, goal)
+	memory := buildMemoryBlock(ctx, r.cfg.Retrieval, ref.sessionID, goal, ranCommands(ref))
 	skillIndex := buildSkillsBlock(r.cfg.Skills, goal)
 	playbook, playbookNames := buildPlaybookBlock(r.cfg.Skills, goal)
 
@@ -108,4 +108,17 @@ func (r *Runner) taskBrief(ctx context.Context, ref taskRef, goal string, parts 
 		ref.emit(agent.ActPlan, fmt.Sprintf("%d goal parts detected — tracking each in the task brief", len(parts)), "")
 	}
 	return composeTaskBrief(goal, parts, memory, skillIndex, playbook)
+}
+
+// ranCommands are the commands the task has run so far: none on its first run,
+// those from before the pause on a resumed one.
+func ranCommands(ref taskRef) []string {
+	if ref.store == nil {
+		return nil
+	}
+	var commands []string
+	for _, call := range priorCalls(ref.store, ref.taskID) {
+		commands = append(commands, call.Command)
+	}
+	return commands
 }

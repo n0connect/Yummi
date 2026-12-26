@@ -2,11 +2,14 @@ package eino
 
 import (
 	"context"
+	"database/sql"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
 )
 
@@ -174,5 +177,54 @@ func TestBuildPlaybookBlockPushesEveryStrongMatch(t *testing.T) {
 	}
 	if strings.Contains(block, "fingerprint with whatweb") {
 		t.Fatal("an unmatched playbook must not be pushed")
+	}
+}
+
+// fileStores are a task store and a knowledge store on one real database file.
+func fileStores(t *testing.T) (*agent.Store, *knowledge.Store) {
+	t.Helper()
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "brief.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	tasks, err := agent.NewStore(db)
+	if err != nil {
+		t.Fatalf("agent.NewStore: %v", err)
+	}
+	known, err := knowledge.NewStore(db)
+	if err != nil {
+		t.Fatalf("knowledge.NewStore: %v", err)
+	}
+	return tasks, known
+}
+
+// The commands a task already ran name the tools whose proven shapes are
+// recalled, and are not recalled themselves.
+func TestTaskBriefRecallsByRanToolsWithoutRanCommands(t *testing.T) {
+	store, known := fileStores(t)
+	ctx := context.Background()
+	for _, command := range []string{"nmap -sV 10.0.0.5", "nmap -p- 10.0.0.5", "gobuster dir -u 10.0.0.5"} {
+		if err := known.RecordTactic(ctx, command, knowledge.OutcomeWorked, nil, ""); err != nil {
+			t.Fatalf("RecordTactic: %v", err)
+		}
+	}
+	task, err := store.CreateSubtask("sess-ran", "assess the host", 15, "")
+	if err != nil {
+		t.Fatalf("CreateSubtask: %v", err)
+	}
+	r := NewRunner(store, nil, nil, Config{Retrieval: knowledge.NewStructuredRetrieval(known)})
+	ref := taskRef{store: store, sessionID: "sess-ran", taskID: task.ID}
+	if brief := r.taskBrief(ctx, ref, "assess the host", nil); strings.Contains(brief, "<TARGET>") {
+		t.Fatalf("a task that ran nothing names no tool:\n%s", brief)
+	}
+
+	store.RecordActivity(agent.ActivityEvent{SessionID: "sess-ran", TaskID: task.ID, Kind: agent.ActCommand, Detail: "nmap -sV 10.0.0.9"})
+	brief := r.taskBrief(ctx, ref, "assess the host", nil)
+	if !strings.Contains(brief, "nmap -p- <TARGET>") {
+		t.Fatalf("a shape of a used tool must be recalled:\n%s", brief)
+	}
+	if strings.Contains(brief, "nmap -sV <TARGET>") || strings.Contains(brief, "gobuster") {
+		t.Fatalf("a ran command and an unused tool must not be recalled:\n%s", brief)
 	}
 }

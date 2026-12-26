@@ -24,14 +24,14 @@ func (f *fakeRetrieval) Retrieve(_ context.Context, q knowledge.Query) ([]knowle
 }
 
 func TestBuildMemoryBlock_NilRetrieval(t *testing.T) {
-	if got := buildMemoryBlock(context.Background(), nil, "sess", "goal"); got != "" {
+	if got := buildMemoryBlock(context.Background(), nil, "sess", "goal", nil); got != "" {
 		t.Fatalf("nil retrieval should yield empty block, got %q", got)
 	}
 }
 
 func TestBuildMemoryBlock_RendersItems(t *testing.T) {
 	fr := &fakeRetrieval{items: []knowledge.MemoryItem{{Kind: "finding", Text: "port 22 open"}}}
-	got := buildMemoryBlock(context.Background(), fr, "sess-1", "scan the host")
+	got := buildMemoryBlock(context.Background(), fr, "sess-1", "scan the host", nil)
 	if !strings.Contains(got, "MEMORY") || !strings.Contains(got, "port 22 open") {
 		t.Fatalf("block missing rendered item: %q", got)
 	}
@@ -42,7 +42,7 @@ func TestBuildMemoryBlock_RendersItems(t *testing.T) {
 
 func TestBuildMemoryBlock_EmptyOnNoItems(t *testing.T) {
 	fr := &fakeRetrieval{items: nil}
-	if got := buildMemoryBlock(context.Background(), fr, "sess", "goal"); got != "" {
+	if got := buildMemoryBlock(context.Background(), fr, "sess", "goal", nil); got != "" {
 		t.Fatalf("no items should yield empty block, got %q", got)
 	}
 }
