@@ -1,0 +1,17 @@
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 140px;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 6px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+  pointer-events: none;
+}
+/* Empty, it stays in the tree for screen readers but takes no space on screen. */
+.toast:empty { opacity: 0; padding: 0; border: none; }

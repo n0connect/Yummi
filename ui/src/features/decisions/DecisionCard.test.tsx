@@ -121,6 +121,7 @@ describe('DecisionCard and useDecisions (unified model)', () => {
       sessionID: 's1',
       isCurrent: sid => sid === 's1',
       append: () => {},
+      notify: () => {},
     })
     return <OperatorDock decisions={decisions} />
   }

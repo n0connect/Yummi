@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import type { ActivityEvent, AgentTask } from '../../entities/types'
 import { describeError } from '../../shared/errors/errors'
+import type { Notify } from '../../shared/components/Toast'
 import { t } from '../../shared/i18n/strings'
 import { sanitizeOperatorText } from '../../shared/lib/operatorText'
 import { logger } from '../../shared/logging/logger'
@@ -21,10 +22,11 @@ type UseTasksInput = {
   isCurrent: (sid: string) => boolean
   append: AppendMessage
   showSummary: (task: AgentTask) => void
+  notify: Notify
 }
 
 /** The agent tasks of the session: their state, activity and operator commands. */
-export function useTasks({ sessionID, isCurrent, append, showSummary }: UseTasksInput) {
+export function useTasks({ sessionID, isCurrent, append, showSummary, notify }: UseTasksInput) {
   // The task the operator is watching.
   const [activeTask, setActiveTask] = useState<AgentTask | null>(null)
   // Every task seen, specialists included (they carry parent_task_id). A finished
@@ -114,9 +116,9 @@ export function useTasks({ sessionID, isCurrent, append, showSummary }: UseTasks
     const sid = sessionID
     await stop(activeTask.id)
     if (!isCurrent(sid)) return
-    append({ role: 'system', content: t('assistant.taskStopped') })
+    notify(t('assistant.taskStopped'))
     setActiveTask(null)
-  }, [activeTask, sessionID, isCurrent, append, stop])
+  }, [activeTask, sessionID, isCurrent, notify, stop])
 
   const autoApprove = useCallback((taskID: string, enable: boolean) =>
     command(t('assistant.autoApproveToggleFailed'), () => chatApi.autoApproveTask(taskID, enable)), [command])

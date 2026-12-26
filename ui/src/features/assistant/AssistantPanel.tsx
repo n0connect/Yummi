@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ActivityEvent } from '../../entities/types'
+import { Toast, useToast } from '../../shared/components/Toast'
 import { DropOverlay } from '../../shared/components/DropOverlay'
 import { t, type StringKey } from '../../shared/i18n/strings'
 import { useFileDrop } from '../../shared/lib/useFileDrop'
@@ -50,10 +51,11 @@ export function AssistantPanel({
   const focusInput = useCallback(() => inputRef.current?.focus(), [])
   const isCurrent = useCurrentSession(sessionID)
 
+  const { note, notify } = useToast()
   const thread = useThread()
   const { append } = thread
-  const tasks = useTasks({ sessionID, isCurrent, append, showSummary: thread.upsertSummary })
-  const decisions = useDecisions({ sessionID, isCurrent, append, onResolved: focusInput })
+  const tasks = useTasks({ sessionID, isCurrent, append, showSummary: thread.upsertSummary, notify })
+  const decisions = useDecisions({ sessionID, isCurrent, append, onResolved: focusInput, notify })
   const turn = useChatTurn({ sessionID, isCurrent, append })
   const { isLoading } = turn
   const approval = useApprovalMode(append)
@@ -182,6 +184,7 @@ export function AssistantPanel({
       {...drop.handlers}
     >
       <MiniSandboxPreview />
+      <Toast note={note} />
       <div className="chat-area">
         {drop.isDraggingOver && (
           <DropOverlay

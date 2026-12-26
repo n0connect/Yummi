@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Decision } from '../../entities/types'
 import { fetchJSON, sendJSON } from '../../shared/api/http'
 import { describeError } from '../../shared/errors/errors'
+import type { Notify } from '../../shared/components/Toast'
 import { t } from '../../shared/i18n/strings'
 import { logger } from '../../shared/logging/logger'
 import type { AppendMessage } from '../assistant/useThread'
@@ -29,6 +30,8 @@ type UseDecisionsInput = {
   isCurrent: (sid: string) => boolean
   append: AppendMessage
   onResolved?: () => void
+  /** For passing notes, which do not belong in the thread. */
+  notify: Notify
 }
 
 /**
@@ -38,7 +41,7 @@ type UseDecisionsInput = {
  * POST /api/v1/decisions/{id} so reloads and reconnects always restore pending
  * decisions from the server.
  */
-export function useDecisions({ sessionID, isCurrent, append, onResolved }: UseDecisionsInput) {
+export function useDecisions({ sessionID, isCurrent, append, onResolved, notify }: UseDecisionsInput) {
   const queryClient = useQueryClient()
   const [error, setError] = useState<string | null>(null)
   const [selectedID, setSelectedID] = useState<string | null>(null)
@@ -107,12 +110,12 @@ export function useDecisions({ sessionID, isCurrent, append, onResolved }: UseDe
     const text = decision.subject || decision.target || ''
     if (!text) return
     navigator.clipboard.writeText(text)
-      .then(() => append({ role: 'system', content: t('assistant.copiedToClipboard') }))
+      .then(() => notify(t('assistant.copiedToClipboard')))
       .catch(err => {
         logger.failure('copy command', err, 'warn')
         append({ role: 'system', content: t('assistant.copyFailed') })
       })
-  }, [append])
+  }, [append, notify])
 
   const items = query.data ?? EMPTY_DECISIONS
   const foundIdx = selectedID ? items.findIndex(item => item.id === selectedID) : -1
