@@ -84,9 +84,9 @@ dialog.report-modal-dialog::backdrop {
 }
 
 .report-format-btn {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--border-subtle, #333);
-  color: var(--text-secondary, #ccc);
+  background: var(--wash-medium);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
   padding: 5px 12px;
   border-radius: var(--radius-sm, 6px);
   font-size: 11px;
@@ -95,26 +95,26 @@ dialog.report-modal-dialog::backdrop {
 }
 
 .report-format-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--text-primary, #fff);
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .report-format-btn.active {
-  background: var(--accent, #0a84ff);
-  border-color: var(--accent, #0a84ff);
-  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
   font-weight: 600;
 }
 
 .report-preview-box {
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid var(--border-subtle, #2c2c2e);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm, 6px);
   padding: 12px;
   font-family: var(--font-mono, monospace);
   font-size: 11px;
   line-height: 1.5;
-  color: var(--text-secondary, #ddd);
+  color: var(--text-secondary);
   white-space: pre-wrap;
   word-break: break-word;
   max-height: 400px;
@@ -127,8 +127,8 @@ dialog.report-modal-dialog::backdrop {
   justify-content: flex-end;
   gap: 10px;
   padding: 12px 18px;
-  border-top: 1px solid var(--border-subtle, #2c2c2e);
-  background: rgba(0, 0, 0, 0.15);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-tertiary);
 }
 
 .report-btn-action {
@@ -143,19 +143,19 @@ dialog.report-modal-dialog::backdrop {
 
 .report-btn-copy {
   background: transparent;
-  border-color: var(--border, #444);
-  color: var(--text-primary, #fff);
+  border-color: var(--border);
+  color: var(--text-primary);
 }
 
 .report-btn-copy:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--wash-medium);
 }
 
 .report-btn-download {
-  background: var(--accent, #0a84ff);
-  color: #fff;
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
 .report-btn-download:hover {
-  background: #0070df;
+  background: var(--accent-hover);
 }

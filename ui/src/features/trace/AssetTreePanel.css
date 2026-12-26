@@ -8,9 +8,9 @@
 .asm-search {
   width: 100%;
   box-sizing: border-box;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--border-subtle, #333);
-  color: var(--text-primary, #fff);
+  background: var(--wash-medium);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
   padding: 6px 12px;
   border-radius: var(--radius-sm, 6px);
   font-family: var(--font-mono, monospace);
@@ -19,8 +19,8 @@
 
 .asm-search:focus {
   outline: none;
-  border-color: var(--accent, #0a84ff);
-  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--accent);
+  background: var(--bg-elevated);
 }
 
 .asm-tree {
@@ -58,7 +58,7 @@
 }
 
 .asm-node-head:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--wash-soft);
 }
 
 .asm-toggle {
@@ -88,15 +88,15 @@
   white-space: nowrap;
 }
 
-.asm-type-domain       { background: rgba(10, 132, 255, 0.15); color: #0a84ff; }
-.asm-type-subdomain    { background: rgba(100, 210, 255, 0.15); color: #64d2ff; }
-.asm-type-ip           { background: rgba(191, 90, 242, 0.15); color: #bf5af2; }
-.asm-type-port         { background: rgba(255, 159, 10, 0.15); color: #ff9f0a; }
-.asm-type-endpoint     { background: rgba(48, 209, 88, 0.15); color: #30d158; }
-.asm-type-parameter    { background: rgba(255, 214, 10, 0.15); color: #ffd60a; }
-.asm-type-cloud_bucket { background: rgba(255, 69, 58, 0.15); color: #ff453a; }
-.asm-type-secret       { background: rgba(255, 55, 95, 0.15); color: #ff375f; }
-.asm-type-default      { background: rgba(142, 142, 147, 0.15); color: #8e8e93; }
+.asm-type-domain       { background: rgba(10, 132, 255, 0.15); color: var(--cyan); }
+.asm-type-subdomain    { background: rgba(100, 210, 255, 0.15); color: light-dark(#0284c7, #64d2ff); }
+.asm-type-ip           { background: rgba(191, 90, 242, 0.15); color: var(--purple); }
+.asm-type-port         { background: rgba(255, 159, 10, 0.15); color: var(--orange); }
+.asm-type-endpoint     { background: rgba(48, 209, 88, 0.15); color: var(--green); }
+.asm-type-parameter    { background: rgba(255, 214, 10, 0.15); color: var(--yellow); }
+.asm-type-cloud_bucket { background: rgba(255, 69, 58, 0.15); color: var(--red); }
+.asm-type-secret       { background: rgba(255, 55, 95, 0.15); color: light-dark(#be123c, #ff375f); }
+.asm-type-default      { background: rgba(142, 142, 147, 0.15); color: var(--text-tertiary); }
 
 .asm-val {
   color: var(--text-primary, #fff);

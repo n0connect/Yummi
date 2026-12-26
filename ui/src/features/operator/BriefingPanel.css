@@ -72,7 +72,7 @@
 .briefing-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .briefing-btn-primary {
   background: var(--cyan);
-  color: #04121b;
+  color: light-dark(#ffffff, #04121b);
   border-color: var(--cyan);
   font-weight: 600;
 }

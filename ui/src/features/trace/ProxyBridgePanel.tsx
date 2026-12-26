@@ -23,7 +23,7 @@ export function ProxyBridgePanel(): JSX.Element {
   return (
     <div className="trace-proxy-panel" style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '11px', fontFamily: 'var(--font-mono, monospace)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        <span style={{ color: '#30d158', fontWeight: 'bold' }}>[OK] {t('trace.proxy.ready')}</span>
+        <span style={{ color: 'var(--green)', fontWeight: 'bold' }}>[OK] {t('trace.proxy.ready')}</span>
         <span style={{ color: 'var(--text-muted, #888)' }}>({status.mode})</span>
       </div>
       <div style={{ color: 'var(--text-secondary, #ccc)' }}>

@@ -5,61 +5,55 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 :root {
-  /* Hints the browser this page supports both native-widget renderings
-     (scrollbars, form controls) — overridden to `light` inside the light
-     theme below so native chrome follows the active theme, not just our
-     own CSS. */
-  color-scheme: dark;
+  /* Native UI and light-dark() tokens follow the OS scheme by default;
+     an explicit <html data-theme="dark|light"> override pins either mode. */
+  color-scheme: light dark;
 
   /* ── Canvas: cool graphite scale ─────────────────────────────────────── */
-  --bg-base:       #0a0c0e;   /* app backdrop */
-  --bg-primary:    #0e1113;   /* panel canvas */
-  --bg-secondary:  #14181b;   /* panel surface */
-  --bg-tertiary:   #1a1f23;   /* raised surface */
-  --bg-elevated:   #222a2e;   /* chips, code */
-  --bg-hover:      #2a3338;
+  --bg-base:       light-dark(#eef0f2, #0a0c0e);   /* app backdrop */
+  --bg-primary:    light-dark(#f7f8f9, #0e1113);   /* panel canvas */
+  --bg-secondary:  light-dark(#ffffff, #14181b);   /* panel surface */
+  --bg-tertiary:   light-dark(#f3f5f6, #1a1f23);   /* raised surface */
+  --bg-elevated:   light-dark(#e7eaec, #222a2e);   /* chips, code */
+  --bg-hover:      light-dark(#dde1e4, #2a3338);
 
   /* Glass (used sparingly) */
-  --glass-bg:      rgba(16, 20, 23, 0.72);
-  --glass-border:  rgba(255, 255, 255, 0.06);
+  --glass-bg:      light-dark(rgba(255, 255, 255, 0.75), rgba(16, 20, 23, 0.72));
+  --glass-border:  light-dark(rgba(16, 20, 26, 0.08), rgba(255, 255, 255, 0.06));
   --glass-blur:    saturate(160%) blur(24px);
 
   /* ── Hairlines & focus ───────────────────────────────────────────────── */
-  --border:        rgba(255, 255, 255, 0.08);
-  --border-subtle: rgba(255, 255, 255, 0.045);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --border-focus:  rgba(45, 212, 191, 0.55);
+  --border:        light-dark(rgba(16, 20, 26, 0.10), rgba(255, 255, 255, 0.08));
+  --border-subtle: light-dark(rgba(16, 20, 26, 0.06), rgba(255, 255, 255, 0.045));
+  --border-strong: light-dark(rgba(16, 20, 26, 0.16), rgba(255, 255, 255, 0.14));
+  --border-focus:  light-dark(rgba(15, 118, 110, 0.5), rgba(45, 212, 191, 0.55));
 
   /* ── Surface washes ──────────────────────────────────────────────────────
-     A generic "lighten the surface a touch" overlay used for hover states,
-     subtle card fills and header gradients throughout this file. Dark mode
-     lightens (white at low alpha, matching how every one of these call
-     sites was originally hand-tuned); the light theme below darkens instead
-     (same idea, opposite direction — see the LIGHT THEME block for why). */
-  --wash-faint:  rgba(255, 255, 255, 0.02);
-  --wash-soft:   rgba(255, 255, 255, 0.03);
-  --wash-medium: rgba(255, 255, 255, 0.05);
+     Dark mode lightens (white at low alpha); light mode darkens instead. */
+  --wash-faint:  light-dark(rgba(16, 20, 26, 0.035), rgba(255, 255, 255, 0.02));
+  --wash-soft:   light-dark(rgba(16, 20, 26, 0.05), rgba(255, 255, 255, 0.03));
+  --wash-medium: light-dark(rgba(16, 20, 26, 0.075), rgba(255, 255, 255, 0.05));
 
   /* ── Text ────────────────────────────────────────────────────────────── */
-  --text-primary:   #f4f7f6;
-  --text-secondary: rgba(244, 247, 246, 0.68);
-  --text-tertiary:  rgba(244, 247, 246, 0.46);
-  --text-muted:     rgba(244, 247, 246, 0.30);
+  --text-primary:   light-dark(#10141a, #f4f7f6);
+  --text-secondary: light-dark(rgba(16, 20, 26, 0.72), rgba(244, 247, 246, 0.68));
+  --text-tertiary:  light-dark(rgba(16, 20, 26, 0.50), rgba(244, 247, 246, 0.46));
+  --text-muted:     light-dark(rgba(16, 20, 26, 0.34), rgba(244, 247, 246, 0.30));
 
   /* ── Signature: phosphor teal ───────────────────────────────────────── */
-  --accent:        #2dd4bf;
-  --accent-hover:  #5eead4;
-  --accent-ink:    #04201c;   /* text on accent fills */
-  --accent-glow:   rgba(45, 212, 191, 0.28);
-  --accent-soft:   rgba(45, 212, 191, 0.12);
+  --accent:        light-dark(#0f766e, #2dd4bf);
+  --accent-hover:  light-dark(#115e59, #5eead4);
+  --accent-ink:    light-dark(#f4fbf9, #04201c);   /* text on accent fills */
+  --accent-glow:   light-dark(rgba(15, 118, 110, 0.22), rgba(45, 212, 191, 0.28));
+  --accent-soft:   light-dark(rgba(15, 118, 110, 0.10), rgba(45, 212, 191, 0.12));
 
   /* ── Semantic ────────────────────────────────────────────────────────── */
-  --cyan:    #38bdf8;  --cyan-glow:   rgba(56, 189, 248, 0.22);
-  --green:   #30d158;  --green-bg:    rgba(48, 209, 88, 0.12);   --green-glow: rgba(48,209,88,0.3);
-  --yellow:  #ffd60a;  --yellow-bg:   rgba(255, 214, 10, 0.12);
-  --orange:  #ff9f0a;  --orange-bg:   rgba(255, 159, 10, 0.12);
-  --red:     #ff453a;  --red-bg:      rgba(255, 69, 58, 0.12);   --red-glow:   rgba(255,69,58,0.3);
-  --purple:  #bf5af2;
+  --cyan:    light-dark(#0369a1, #38bdf8);  --cyan-glow:   rgba(56, 189, 248, 0.22);
+  --green:   light-dark(#15803d, #30d158);  --green-bg:    rgba(48, 209, 88, 0.12);   --green-glow: rgba(48,209,88,0.3);
+  --yellow:  light-dark(#a16207, #ffd60a);  --yellow-bg:   rgba(255, 214, 10, 0.12);
+  --orange:  light-dark(#c2410c, #ff9f0a);  --orange-bg:   rgba(255, 159, 10, 0.12);
+  --red:     light-dark(#b91c1c, #ff453a);  --red-bg:      rgba(255, 69, 58, 0.12);   --red-glow:   rgba(255,69,58,0.3);
+  --purple:  light-dark(#7e22ce, #bf5af2);
 
   --success: var(--green);
   --warning: var(--orange);
@@ -83,10 +77,10 @@
   --app-chrome-height: 88px;
 
   /* ── Elevation ───────────────────────────────────────────────────────── */
-  --shadow-sm: 0 1px 2px rgba(0,0,0,0.4);
-  --shadow-md: 0 6px 20px rgba(0,0,0,0.45);
-  --shadow-lg: 0 14px 40px rgba(0,0,0,0.55);
-  --shadow-panel: 0 1px 0 rgba(255,255,255,0.03) inset, 0 18px 50px -24px rgba(0,0,0,0.8);
+  --shadow-sm: 0 1px 2px light-dark(rgba(15, 23, 32, 0.08), rgba(0, 0, 0, 0.4));
+  --shadow-md: 0 6px 20px light-dark(rgba(15, 23, 32, 0.10), rgba(0, 0, 0, 0.45));
+  --shadow-lg: 0 14px 40px light-dark(rgba(15, 23, 32, 0.14), rgba(0, 0, 0, 0.55));
+  --shadow-panel: 0 1px 0 light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.03)) inset, 0 18px 50px -24px light-dark(rgba(15, 23, 32, 0.16), rgba(0, 0, 0, 0.8));
   --shadow-glow: 0 0 0 1px var(--accent-soft), 0 8px 30px -8px var(--accent-glow);
 
   /* ── Motion ──────────────────────────────────────────────────────────── */
@@ -96,162 +90,8 @@
   --transition-spring: 0.5s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* ═══════════════════════════════════════════════════════════════════════════
-   LIGHT THEME — "Graphite & Phosphor," re-lit for daylight.
-   Dark stays the unconditional default on :root (identical to every ruleset
-   above — nothing changes for an operator with no OS preference and no saved
-   choice). Light activates two ways, following the standard
-   "media-query-default, attribute-override" pattern:
-     1. Auto — `prefers-color-scheme: light`, unless an explicit override
-        says otherwise (the `:not([data-theme="dark"])` guard below).
-     2. Explicit — `<html data-theme="light">` (or "dark"), set by
-        StatusBar's toggle button and persisted to localStorage
-        (shared/lib/useTheme.ts). An explicit attribute always wins over the
-        OS preference in both directions — that's why `:root[data-theme=
-        "light"]` further down is a plain rule, NOT nested in the media
-        query: it has to apply even when the OS itself prefers dark.
-   Same custom properties throughout, same semantic meaning per token (e.g.
-   --text-primary is still the highest-contrast text color) — only the
-   values change. A handful of literal, non-token colors elsewhere in this
-   file were hand-tuned specifically for the dark canvas and don't survive a
-   naive value swap (a pastel-on-dark-red threat banner reads as pale-on-
-   pale-pink once the canvas flips, etc.) — those get their own narrow
-   overrides right below each theme's token block instead of a new token.
-   ═══════════════════════════════════════════════════════════════════════════ */
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    color-scheme: light;
-
-    --bg-base:       #eef0f2;   /* app backdrop */
-    --bg-primary:    #f7f8f9;   /* panel canvas */
-    --bg-secondary:  #ffffff;   /* panel surface */
-    --bg-tertiary:   #f3f5f6;   /* raised surface */
-    --bg-elevated:   #e7eaec;   /* chips, code */
-    --bg-hover:      #dde1e4;
-
-    --glass-bg:      rgba(255, 255, 255, 0.75);
-    --glass-border:  rgba(16, 20, 26, 0.08);
-
-    --border:        rgba(16, 20, 26, 0.10);
-    --border-subtle: rgba(16, 20, 26, 0.06);
-    --border-strong: rgba(16, 20, 26, 0.16);
-    --border-focus:  rgba(15, 118, 110, 0.5);
-
-    /* Dark mode's washes lighten (white-over-dark); on a light canvas the
-       same "differentiate this surface a touch" job is done by darkening
-       instead (near-black-over-white, same low alphas). */
-    --wash-faint:  rgba(16, 20, 26, 0.035);
-    --wash-soft:   rgba(16, 20, 26, 0.05);
-    --wash-medium: rgba(16, 20, 26, 0.075);
-
-    --text-primary:   #10141a;
-    --text-secondary: rgba(16, 20, 26, 0.72);
-    --text-tertiary:  rgba(16, 20, 26, 0.50);
-    --text-muted:     rgba(16, 20, 26, 0.34);
-
-    /* The phosphor teal itself gets deeper, not brighter: #2dd4bf is ~1.9:1
-       against white (fails AA badly used as text), so light mode's --accent
-       is a darkened teal tuned for ~5.5:1 on white, with --accent-ink
-       flipped to a light ink to match (it's still solid-fill text, the fill
-       just got dark instead of bright). */
-    --accent:        #0f766e;
-    --accent-hover:  #115e59;
-    --accent-ink:    #f4fbf9;   /* text on accent fills */
-    --accent-glow:   rgba(15, 118, 110, 0.22);
-    --accent-soft:   rgba(15, 118, 110, 0.10);
-
-    /* Same treatment for the semantic set: each dark-mode hue kept (roughly)
-       but deepened enough to clear ~4.5:1 on white when used as text. The
-       -bg/-glow variants are intentionally NOT redeclared — they're already
-       low-alpha overlays of the *original* vivid hues, which still read as
-       correct pale tints over a white/near-white surface either way. */
-    --cyan:    #0369a1;
-    --green:   #15803d;
-    --yellow:  #a16207;
-    --orange:  #c2410c;
-    --red:     #b91c1c;
-    --purple:  #7e22ce;
-
-    --shadow-sm:    0 1px 2px rgba(15, 23, 32, 0.08);
-    --shadow-md:    0 6px 20px rgba(15, 23, 32, 0.10);
-    --shadow-lg:    0 14px 36px rgba(15, 23, 32, 0.14);
-    --shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 18px 40px -26px rgba(15, 23, 32, 0.16);
-  }
-
-  /* Non-token literals that don't survive the flip unmodified (see the
-     block comment above). */
-  :root:not([data-theme="dark"]) .status-bar {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(247, 248, 249, 0.75));
-  }
-  :root:not([data-theme="dark"]) ::-webkit-scrollbar-thumb { background: rgba(16, 20, 26, 0.16); }
-  :root:not([data-theme="dark"]) ::-webkit-scrollbar-thumb:hover { background: rgba(16, 20, 26, 0.26); background-clip: content-box; }
-  :root:not([data-theme="dark"]) .threat-title,
-  :root:not([data-theme="dark"]) .threat-hint,
-  :root:not([data-theme="dark"]) .btn-threat-reject { color: var(--red); }
-  :root:not([data-theme="dark"]) .btn-approve { color: #ffffff; }
-  /* Both hardcode a near-white-at-56%-alpha literal (not a token) tuned for
-     a dark canvas; on white it's nearly invisible. */
-  :root:not([data-theme="dark"]) .status-nav-link,
-  :root:not([data-theme="dark"]) .ctx-value { color: var(--text-tertiary); }
-}
-
-:root[data-theme="light"] {
-  color-scheme: light;
-
-  --bg-base:       #eef0f2;
-  --bg-primary:    #f7f8f9;
-  --bg-secondary:  #ffffff;
-  --bg-tertiary:   #f3f5f6;
-  --bg-elevated:   #e7eaec;
-  --bg-hover:      #dde1e4;
-
-  --glass-bg:      rgba(255, 255, 255, 0.75);
-  --glass-border:  rgba(16, 20, 26, 0.08);
-
-  --border:        rgba(16, 20, 26, 0.10);
-  --border-subtle: rgba(16, 20, 26, 0.06);
-  --border-strong: rgba(16, 20, 26, 0.16);
-  --border-focus:  rgba(15, 118, 110, 0.5);
-
-  --wash-faint:  rgba(16, 20, 26, 0.035);
-  --wash-soft:   rgba(16, 20, 26, 0.05);
-  --wash-medium: rgba(16, 20, 26, 0.075);
-
-  --text-primary:   #10141a;
-  --text-secondary: rgba(16, 20, 26, 0.72);
-  --text-tertiary:  rgba(16, 20, 26, 0.50);
-  --text-muted:     rgba(16, 20, 26, 0.34);
-
-  --accent:        #0f766e;
-  --accent-hover:  #115e59;
-  --accent-ink:    #f4fbf9;
-  --accent-glow:   rgba(15, 118, 110, 0.22);
-  --accent-soft:   rgba(15, 118, 110, 0.10);
-
-  --cyan:    #0369a1;
-  --green:   #15803d;
-  --yellow:  #a16207;
-  --orange:  #c2410c;
-  --red:     #b91c1c;
-  --purple:  #7e22ce;
-
-  --shadow-sm:    0 1px 2px rgba(15, 23, 32, 0.08);
-  --shadow-md:    0 6px 20px rgba(15, 23, 32, 0.10);
-  --shadow-lg:    0 14px 36px rgba(15, 23, 32, 0.14);
-  --shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 18px 40px -26px rgba(15, 23, 32, 0.16);
-}
-
-:root[data-theme="light"] .status-bar {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(247, 248, 249, 0.75));
-}
-:root[data-theme="light"] ::-webkit-scrollbar-thumb { background: rgba(16, 20, 26, 0.16); }
-:root[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: rgba(16, 20, 26, 0.26); background-clip: content-box; }
-:root[data-theme="light"] .threat-title,
-:root[data-theme="light"] .threat-hint,
-:root[data-theme="light"] .btn-threat-reject { color: var(--red); }
-:root[data-theme="light"] .btn-approve { color: #ffffff; }
-:root[data-theme="light"] .status-nav-link,
-:root[data-theme="light"] .ctx-value { color: var(--text-tertiary); }
+:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
 
 /* ═══ Reset & base ═══════════════════════════════════════════════════════ */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -316,12 +156,12 @@ body::before {
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255,255,255,0.10);
+  background: light-dark(rgba(16, 20, 26, 0.16), rgba(255, 255, 255, 0.10));
   border-radius: var(--radius-full);
   border: 3px solid transparent;
   background-clip: content-box;
 }
-::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.20); background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: light-dark(rgba(16, 20, 26, 0.26), rgba(255, 255, 255, 0.20)); background-clip: content-box; }
 ::selection { background: var(--accent-soft); color: var(--accent-hover); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -348,7 +188,11 @@ body::before {
   justify-content: space-between;
   padding: 0 var(--space-xl);
   gap: var(--space-lg);
-  background: linear-gradient(180deg, rgba(20,24,27,0.9), rgba(14,17,19,0.7));
+  background: linear-gradient(
+    180deg,
+    light-dark(rgba(255, 255, 255, 0.92), rgba(20, 24, 27, 0.9)),
+    light-dark(rgba(247, 248, 249, 0.75), rgba(14, 17, 19, 0.7))
+  );
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
   border-bottom: 1px solid var(--border-subtle);
@@ -456,7 +300,7 @@ body::before {
 .status-nav-link {
   cursor: pointer;
   text-decoration: none;
-  color: rgba(244, 247, 246, 0.58);
+  color: light-dark(var(--text-tertiary), rgba(244, 247, 246, 0.58));
   font-family: var(--font-sans);
   font-size: var(--text-xs);
   font-weight: 600;
@@ -841,7 +685,7 @@ body::before {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(10, 12, 14, 0.90);
+  background: light-dark(rgba(238, 240, 242, 0.90), rgba(10, 12, 14, 0.90));
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border: 2px dashed var(--accent);
@@ -1328,13 +1172,13 @@ body::before {
 }
 .threat-card { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-lg); padding: var(--space-md) var(--space-lg); }
 .threat-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-xs); }
-.threat-title { font-size: var(--text-xs); font-weight: 700; color: #ff9a93; }
+.threat-title { font-size: var(--text-xs); font-weight: 700; color: light-dark(var(--red), #ff9a93); }
 .threat-command { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-primary); background: var(--bg-base); padding: var(--space-sm) var(--space-md); border-radius: var(--radius-sm); word-break: break-all; display: block; }
-.threat-hint { color: #ffb0aa; font-size: var(--text-xs); line-height: 1.5; }
+.threat-hint { color: light-dark(var(--red), #ffb0aa); font-size: var(--text-xs); line-height: 1.5; }
 .threat-operator-note { color: var(--text-tertiary); font-size: 11px; font-style: italic; }
 .threat-output { margin: var(--space-sm) 0 0; padding: var(--space-md); max-height: 220px; overflow-y: auto; border-radius: var(--radius-sm); background: var(--bg-base); color: var(--text-secondary); font-family: var(--font-mono); font-size: 12px; line-height: 1.6; white-space: pre-wrap; word-break: break-all; }
 .threat-actions { display: flex; align-items: center; gap: var(--space-sm); flex-shrink: 0; }
-.btn-threat-reject { background: transparent; color: #ffb0aa; padding: var(--space-sm) var(--space-lg); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 600; border: 1px solid rgba(255, 69, 58, 0.45); cursor: pointer; transition: all var(--transition-fast); white-space: nowrap; }
+.btn-threat-reject { background: transparent; color: light-dark(var(--red), #ffb0aa); padding: var(--space-sm) var(--space-lg); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 600; border: 1px solid rgba(255, 69, 58, 0.45); cursor: pointer; transition: all var(--transition-fast); white-space: nowrap; }
 .btn-threat-reject:hover { color: var(--red); border-color: var(--red); background: rgba(255,69,58,0.16); box-shadow: none; }
 
 /* A first-run state should feel like a deliberate workspace rather than a
@@ -1471,7 +1315,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
 }
 .small-button:hover { border-color: var(--border-strong); color: var(--text-primary); background: var(--bg-tertiary); box-shadow: none; }
 
-.btn-approve { background: var(--green); color: #04210d; padding: var(--space-sm) var(--space-lg); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 600; border: none; cursor: pointer; transition: all var(--transition-fast); }
+.btn-approve { background: var(--green); color: light-dark(#ffffff, #04210d); padding: var(--space-sm) var(--space-lg); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 600; border: none; cursor: pointer; transition: all var(--transition-fast); }
 .btn-approve:hover { filter: brightness(1.08); box-shadow: none; }
 .btn-reject, .btn-copy {
   background: transparent; color: var(--text-muted); padding: 0; border-radius: var(--radius-sm);
@@ -1581,7 +1425,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
 }
 
 .ctx-value {
-  color: rgba(244, 247, 246, 0.56);
+  color: light-dark(var(--text-tertiary), rgba(244, 247, 246, 0.56));
 }
 
 .ctx-mono { font-family: var(--font-mono); }
@@ -1688,7 +1532,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
 .trace-hits { font-family: var(--font-mono, monospace); font-size: 10px; color: var(--text-muted); flex: none; }
 .trace-context { margin: 4px 0; }
 .trace-context summary { font-family: var(--font-mono, monospace); font-size: 12px; color: var(--accent); cursor: pointer; }
-.trace-context-val { font-family: var(--font-mono, monospace); font-size: 11px; color: var(--text-secondary); white-space: pre-wrap; background: rgba(0,0,0,0.2); padding: 8px; border-radius: 6px; margin-top: 6px; overflow-x: auto; }
+.trace-context-val { font-family: var(--font-mono, monospace); font-size: 11px; color: var(--text-secondary); white-space: pre-wrap; background: light-dark(rgba(16, 20, 26, 0.05), rgba(0, 0, 0, 0.2)); padding: 8px; border-radius: 6px; margin-top: 6px; overflow-x: auto; }
 .trace-skill { padding: 4px 0; font-size: 12px; }
 .trace-skill-name { font-family: var(--font-mono, monospace); color: var(--accent); margin-right: 10px; }
 .trace-skill-desc { color: var(--text-muted); }

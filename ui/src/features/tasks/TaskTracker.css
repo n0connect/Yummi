@@ -525,7 +525,7 @@
 }
 .tt-finding-badge-candidate {
   color: var(--text-muted);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--wash-soft);
 }
 .tt-finding-copy {
   min-width: 0;
@@ -560,7 +560,7 @@
 }
 .tt-btn-budget:hover:not(:disabled) {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-ink);
 }
 .tt-resume {
   display: flex;
@@ -613,10 +613,10 @@
 }
 .tt-btn-approve {
   background: var(--green);
-  color: #fff;
+  color: light-dark(#ffffff, #04210d);
 }
 .tt-btn-approve:hover:not(:disabled) {
-  background: #3bdf64;
+  background: light-dark(#16a34a, #3bdf64);
 }
 .tt-btn-deny {
   background: transparent;
@@ -838,7 +838,7 @@
 }
 
 .task-summary-finding-row.is-flag {
-  border-left-color: #ffd700;
+  border-left-color: var(--yellow);
   background: rgba(255, 215, 0, 0.03);
 }
 
@@ -905,7 +905,7 @@
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
-  color: #fff;
+  color: var(--text-primary);
 }
 
 .task-summary-copy-btn {
@@ -913,7 +913,7 @@
   font-size: 9px;
   font-weight: 700;
   color: var(--green);
-  background: rgba(0, 0, 0, 0.3);
+  background: light-dark(rgba(16, 20, 26, 0.08), rgba(0, 0, 0, 0.3));
   padding: 1px 4px;
   border-radius: 2px;
 }

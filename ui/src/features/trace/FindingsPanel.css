@@ -115,7 +115,7 @@
 .findings-row {
   border-left: 2px solid var(--text-muted);
   border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
-  background: rgba(255,255,255,0.015);
+  background: var(--wash-faint);
   padding: 8px 10px;
 }
 .findings-row-critical { border-left-color: var(--red); }
@@ -197,7 +197,7 @@
   font-size: 11px;
   color: var(--text-secondary);
   white-space: pre-wrap;
-  background: rgba(0,0,0,0.2);
+  background: light-dark(rgba(16, 20, 26, 0.05), rgba(0, 0, 0, 0.2));
   padding: 8px;
   border-radius: 6px;
   margin-top: 6px;
