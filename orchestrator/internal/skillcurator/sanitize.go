@@ -9,11 +9,17 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 )
 
+const redacted = "<REDACTED>"
+
 var (
-	ipv4Pattern   = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
-	urlPattern    = regexp.MustCompile(`(?i)\bhttps?://[^\s"']+`)
-	emailPattern  = regexp.MustCompile(`\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b`)
-	secretPattern = regexp.MustCompile(`(?i)\b(` + threatscan.SecretNames + `)\s*[:=]\s*[^\s,;]+`)
+	ipv4Pattern  = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
+	urlPattern   = regexp.MustCompile(`(?i)\bhttps?://[^\s"']+`)
+	emailPattern = regexp.MustCompile(`\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b`)
+	// secretPattern leaves a placeholder alone, so that the quote behind it
+	// stays.
+	secretPattern    = regexp.MustCompile(`(?i)\b(` + threatscan.SecretNames + `)(\s*[:=]\s*)(?:<REDACTED>|"[^"\n]*"|'[^'\n]*'|[^\s,;"'][^\s,;]*)`)
+	credentialHeader = threatscan.HeaderName(`(?:proxy-)?authorization|(?:set-)?cookie`)
+	secretJSONKey    = threatscan.JSONKey(threatscan.SecretNames)
 )
 
 // SanitizeTrajectory removes engagement identifiers and credentials before a
@@ -51,8 +57,13 @@ func sanitizeTrajectoryText(text string, maxRunes int) string {
 	text = urlPattern.ReplaceAllString(text, "<TARGET_URL>")
 	text = ipv4Pattern.ReplaceAllString(text, "<TARGET_IP>")
 	text = emailPattern.ReplaceAllString(text, "<EMAIL>")
-	text = secretPattern.ReplaceAllString(text, "$1=<REDACTED>")
-	text = threatscan.TokenShapes.ReplaceAllString(text, "<REDACTED>")
+	text = threatscan.RedactHeaders(credentialHeader, text, redacted)
+	text, ok := threatscan.RedactJSON(secretJSONKey, text, redacted)
+	if !ok {
+		return ""
+	}
+	text = secretPattern.ReplaceAllString(text, "${1}${2}"+redacted)
+	text = threatscan.TokenShapes.ReplaceAllString(text, redacted)
 	if threatscan.FirstThreatMessage(text, threatscan.ScopeStrict) != "" {
 		return ""
 	}

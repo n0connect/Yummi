@@ -138,3 +138,86 @@ func TestOpeningTheStoreCleansOldRows(t *testing.T) {
 		t.Fatalf("rows=%d hits=%d vectors=%d pattern=%q", rows, hits, vectors, pattern)
 	}
 }
+
+func TestNoSecretSurvivesInHardForms(t *testing.T) {
+	const (
+		jwt   = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJFeGFtcGxlIn0.ExampleSignature00"
+		crypt = "$6$ExampleSalt$ExampleHashExampleHashExampleHash00"
+		krb   = "$krb5tgs$23$*svc$CORP$http/web*$0011aabb$ccdd2233"
+	)
+	for command, secrets := range map[string][]string{
+		// a command inside a word that is not quoted as a whole
+		`bash -c mysql\ -u\ jsmith\ -pExample-Pass1`:                                  {"jsmith", "Example-Pass1"},
+		`ssh root@10.0.0.5 --command='mysql -pExample-Pass1'`:                         {"Example-Pass1"},
+		`bash -c "curl -H \"Authorization: Bearer Example-Token1\" http://10.0.0.5/"`: {"Example-Token1"},
+		// JSON bodies
+		`curl -d '{"username":"jsmith","password":"Example-Pass1"}' http://10.0.0.5/`: {"jsmith", "Example-Pass1"},
+		`curl -d '{"password": "Example Pass1", "pin_key": 918273}' http://10.0.0.5/`: {"Example", "Pass1", "918273"},
+		`curl -d "{\"password\":\"Example-Pass1\"}" http://10.0.0.5/`:                 {"Example-Pass1"},
+		`curl -d '{\"password\":\"Example-Pass1\"}' http://10.0.0.5/`:                 {"Example-Pass1"},
+		`curl -d '{"password":"Example\"Pass1"}' http://10.0.0.5/`:                    {"Example", "Pass1"},
+		// options of one tool
+		"redis-cli -h 10.0.0.5 -a Example-Pass1 ping": {"Example-Pass1"},
+		"redis-cli -h 10.0.0.5 AUTH Example-Pass1":    {"Example-Pass1"},
+		"snmpwalk -v2c -c Example-Pass1 10.0.0.5":     {"Example-Pass1"},
+		"snmpbulkwalk -v2c -cExample-Pass1 10.0.0.5":  {"Example-Pass1"},
+		"onesixtyone 10.0.0.5 Example-Pass1":          {"Example-Pass1"},
+		// plain arguments and input
+		"echo 'Example-Pass1' | sudo -S id":                         {"Example-Pass1"},
+		"echo Example-Pass1 | su - root -c id":                      {"Example-Pass1"},
+		`printf 'Example-Pass1\nExample-Pass1\n' | sudo passwd bob`: {"Example-Pass1"},
+		"echo 'bob:Example-Pass1' | chpasswd":                       {"Example-Pass1"},
+		"net user bob Example-Pass1 /add":                           {"Example-Pass1"},
+		`cmd /c "net user bob Example-Pass1 /add"`:                  {"Example-Pass1"},
+		"sudo -S id <<< Example-Pass1":                              {"Example-Pass1"},
+		"sudo -S id <<<'Example Pass1'":                             {"Example", "Pass1"},
+		// token shapes
+		"./replay.sh " + jwt:         {jwt},
+		"./crack.sh '" + crypt + "'": {"ExampleHash"},
+		"./crack.sh '" + krb + "'":   {"0011aabb", "ccdd2233"},
+	} {
+		kept := recordedPattern(t, command)
+		for _, secret := range secrets {
+			if strings.Contains(kept, secret) {
+				t.Errorf("%q kept %q: %s", command, secret, kept)
+			}
+		}
+		if !strings.Contains(kept, secretPlaceholder) {
+			t.Errorf("%q has no placeholder: %s", command, kept)
+		}
+		_, pattern, _ := strings.Cut(kept, " | ")
+		if again, ok := scrubTarget(pattern); !ok || again != pattern {
+			t.Errorf("scrubbing %q again gave %q", pattern, again)
+		}
+	}
+}
+
+func TestHardFormsKeepTheTechnique(t *testing.T) {
+	for command, want := range map[string]string{
+		`curl -d '{"username":"jsmith","remember":true}' http://10.0.0.5/`: `curl -d '{"username":"<SECRET>","remember":true}' http://<TARGET>/`,
+		"echo 'Example-Pass1' | sudo -S id":                                "echo <SECRET> | sudo -S id",
+		"echo -n id | base64":                                              "echo -n id | base64",
+		"snmpwalk -v2c -c Example-Pass1 10.0.0.5":                          "snmpwalk -v2c -c <SECRET> <TARGET>",
+		"net user bob /domain":                                             "net user bob /domain",
+		`printf "a\tb" | wc -c`:                                            `printf "a\tb" | wc -c`,
+	} {
+		_, got, _ := strings.Cut(recordedPattern(t, command), " | ")
+		if got != want {
+			t.Errorf("%q = %q, want %q", command, got, want)
+		}
+	}
+}
+
+func TestUnreliableFormsAreDropped(t *testing.T) {
+	for _, command := range []string{
+		`bash -c "mysql -p'Example-Pass1"`,
+		`curl -d '{"credentials":["jsmith","Example-Pass1"]}' http://10.0.0.5/`,
+		`curl -d '{"password":"Example-Pass1' http://10.0.0.5/`,
+		"(echo Example-Pass1; echo Example-Pass1) | passwd bob",
+		"chpasswd <<EOF\nbob:Example-Pass1\nEOF",
+	} {
+		if kept, ok := scrubTarget(command); ok {
+			t.Errorf("%q was kept: %s", command, kept)
+		}
+	}
+}
