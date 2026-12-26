@@ -129,7 +129,7 @@ Runs `scripts/dev.sh`: the installer, followed by `docker compose up -d sandbox`
 
 ## The dev harnesses (`cmd/test_*`) <a id="dev-harnesses"></a>
 
-`orchestrator/cmd/test_engine`, `cmd/test_loop`, `cmd/test_openai_backend`, and `cmd/context_probe` are small, runnable Go programs (not `_test.go` files — genuine `main` packages) for driving specific layers interactively against real dependencies while developing:
+`orchestrator/cmd/test_engine`, `cmd/test_loop` and `cmd/test_openai_backend` are small, runnable Go programs (not `_test.go` files — genuine `main` packages) for driving specific layers interactively against real dependencies while developing:
 
 ```bash
 cd orchestrator
@@ -140,15 +140,7 @@ go run ./cmd/test_openai_backend  # scripted multi-part-goal scenarios against t
 
 `test_openai_backend` takes `EINO_STEP_BUDGET` and `SCENARIO_ID` env filters to reproduce one scenario in isolation, and reuses `eino.NewOpenAIChatClient` — the same client the orchestrator itself uses when `YUMMI_EINO_MODEL_BASE_URL` points the agent at a non-Ollama server.
 
-`context_probe` is a different kind of tool: a transparent reverse proxy in front of an OpenAI-compatible chat-completions server, not a scripted test.
-
-```bash
-go run ./cmd/context_probe -listen :8899 -target http://localhost:1234
-```
-
-Point `YUMMI_EINO_MODEL_BASE_URL` (or the harness's own model-base-URL flag) at the probe's `-listen` address instead of the real server, and it logs every `/chat/completions` turn — message/tool counts, the **server's own** `usage.prompt_tokens`/`completion_tokens`/`total_tokens` (not an estimate), `finish_reason`, and whether `tool_calls` fired for observing reported context growth turn by turn. `-dump-dir` additionally saves each turn's full raw request/response JSON, useful for inspecting a turn whose content came back empty or malformed.
-
-All four compile to `orchestrator/test_engine`, `orchestrator/test_loop`, `orchestrator/test_openai_backend`, `orchestrator/context_probe` if built in place — already covered by `.gitignore`, so building one locally won't accidentally get committed.
+All three compile to `orchestrator/test_engine`, `orchestrator/test_loop`, `orchestrator/test_openai_backend` if built in place — already covered by `.gitignore`, so building one locally won't accidentally get committed.
 
 ## Agent quality gates
 

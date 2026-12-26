@@ -28,7 +28,6 @@ coverage.*
 /test_loop
 orchestrator/test_engine
 orchestrator/test_loop
-orchestrator/context_probe
 orchestrator/test_openai_backend
 
 # sandbox-mcp built in place (plain `go build ./...` from within sandbox-mcp/
