@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/cloudwego/eino/components/tool"
-	"github.com/cloudwego/eino/schema"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -37,61 +36,37 @@ type mcpLister interface {
 // enforced argument shapes those six benefit most from.
 
 type searchPentestToolsArgs struct {
-	Query string `json:"query,omitempty"`
+	Query string `json:"query,omitempty" jsonschema_description:"Optional keyword to filter by (matches tool name or description); omit to list everything"`
 }
 
-var searchPentestToolsInfo = &schema.ToolInfo{
-	Name: "search_pentest_tools",
-	Desc: "List the pentest tools available in the sandbox beyond the ones you already have dedicated functions for " +
-		"(nmap_scan, whatweb_scan, curl_probe, gobuster_dir, ffuf_fuzz, nikto_scan). Returns each tool's name, " +
-		"description, and parameter schema. Call this before run_pentest_tool if you're not sure a tool exists or " +
-		"what arguments it takes. IMPORTANT: a tool listed here (e.g. nuclei_scan, sqlmap_scan) is NOT itself a " +
-		"callable function — you cannot call it by name directly. Dispatch it through run_pentest_tool " +
-		"(tool=\"<name>\", args={...matching its schema...}).",
-	ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
-		"query": {Type: "string", Desc: "Optional keyword to filter by (matches tool name or description); omit to list everything", Required: false},
-	}),
-}
+var searchPentestToolsInfo = toolInfo[searchPentestToolsArgs]("search_pentest_tools",
+	"List the pentest tools available in the sandbox beyond the ones you already have dedicated functions for "+
+		"(nmap_scan, whatweb_scan, curl_probe, gobuster_dir, ffuf_fuzz, nikto_scan). Returns each tool's name, "+
+		"description, and parameter schema. Call this before run_pentest_tool if you're not sure a tool exists or "+
+		"what arguments it takes. IMPORTANT: a tool listed here (e.g. nuclei_scan, sqlmap_scan) is NOT itself a "+
+		"callable function — you cannot call it by name directly. Dispatch it through run_pentest_tool "+
+		"(tool=\"<name>\", args={...matching its schema...}).")
 
-type searchPentestToolsTool struct {
-	lister mcpLister
-}
-
-func newSearchPentestToolsTool(lister mcpLister) *searchPentestToolsTool {
-	return &searchPentestToolsTool{lister: lister}
-}
-
-func (searchPentestToolsTool) Info(context.Context) (*schema.ToolInfo, error) {
-	return searchPentestToolsInfo, nil
-}
-
-func (st *searchPentestToolsTool) InvokableRun(ctx context.Context, argumentsInJSON string, _ ...tool.Option) (string, error) {
-	var args searchPentestToolsArgs
-	if argumentsInJSON != "" {
-		if problem := decodeArgs(argumentsInJSON, &args); problem != "" {
-			return problem, nil
+func newSearchPentestToolsTool(lister mcpLister) tool.InvokableTool {
+	return newTool(searchPentestToolsInfo, func(ctx context.Context, args searchPentestToolsArgs) (string, error) {
+		tools, err := lister.ListTools(ctx)
+		if err != nil {
+			return "", apperr.Wrap(apperr.SandboxToolsOffline, err, "search_pentest_tools: list tools")
 		}
-	}
-	tools, err := st.lister.ListTools(ctx)
-	if err != nil {
-		return "", apperr.Wrap(apperr.SandboxToolsOffline, err, "search_pentest_tools: list tools")
-	}
-
-	query := strings.ToLower(strings.TrimSpace(args.Query))
-	var out strings.Builder
-	matched := 0
-	for _, t := range tools {
-		if query != "" && !strings.Contains(strings.ToLower(t.Name), query) && !strings.Contains(strings.ToLower(t.Description), query) {
-			continue
+		query := strings.ToLower(strings.TrimSpace(args.Query))
+		var out strings.Builder
+		for _, t := range tools {
+			if !strings.Contains(strings.ToLower(t.Name+"\n"+t.Description), query) {
+				continue
+			}
+			schemaJSON, _ := json.Marshal(t.InputSchema)
+			fmt.Fprintf(&out, "%s: %s\n  schema: %s\n", t.Name, t.Description, schemaJSON)
 		}
-		matched++
-		schemaJSON, _ := json.Marshal(t.InputSchema)
-		fmt.Fprintf(&out, "%s: %s\n  schema: %s\n", t.Name, t.Description, string(schemaJSON))
-	}
-	if matched == 0 {
-		return fmt.Sprintf("no sandbox tools matched %q", args.Query), nil
-	}
-	return out.String(), nil
+		if out.Len() == 0 {
+			return fmt.Sprintf("no sandbox tools matched %q", args.Query), nil
+		}
+		return out.String(), nil
+	})
 }
 
 // ── run_pentest_tool ─────────────────────────────────────────────────────
@@ -100,39 +75,22 @@ func (st *searchPentestToolsTool) InvokableRun(ctx context.Context, argumentsInJ
 // risk level stand next to args, so they cannot end up in the tool's own schema.
 
 type runPentestToolArgs struct {
-	Tool      string         `json:"tool"`
-	Args      map[string]any `json:"args"`
-	Rationale string         `json:"rationale"`
-	RiskLevel string         `json:"risk_level"`
+	Tool string         `json:"tool" jsonschema_description:"The tool name, e.g. as returned by search_pentest_tools"`
+	Args map[string]any `json:"args" jsonschema_description:"Arguments matching the tool's own schema (must include its target field)"`
+	callReason
 }
 
-var runPentestToolInfo = &schema.ToolInfo{
-	Name: "run_pentest_tool",
-	Desc: "Run a sandbox pentest tool discovered via search_pentest_tools, using the exact argument names from its schema.",
-	ParamsOneOf: withCallParams(map[string]*schema.ParameterInfo{
-		"tool": {Type: "string", Desc: "The tool name, e.g. as returned by search_pentest_tools", Required: true},
-		"args": {Type: "object", Desc: "Arguments matching the tool's own schema (must include its target field)", Required: true},
-	}),
-}
+var runPentestToolInfo = toolInfo[runPentestToolArgs]("run_pentest_tool",
+	"Run a sandbox pentest tool discovered via search_pentest_tools, using the exact argument names from its schema.")
 
-type runPentestTool struct{ pipe *pipeline }
-
-func newRunPentestTool(pipe *pipeline) *runPentestTool { return &runPentestTool{pipe: pipe} }
-
-func (runPentestTool) Info(context.Context) (*schema.ToolInfo, error) {
-	return runPentestToolInfo, nil
-}
-
-func (rt *runPentestTool) InvokableRun(ctx context.Context, argumentsInJSON string, _ ...tool.Option) (string, error) {
-	var args runPentestToolArgs
-	if problem := decodeArgs(argumentsInJSON, &args); problem != "" {
-		return problem, nil
-	}
-	if strings.TrimSpace(args.Tool) == "" {
-		return "tool is required", nil
-	}
-	if _, ok := sandboxmcp.Target(args.Tool, args.Args); !ok {
-		return fmt.Sprintf("%s needs a non-empty target (call search_pentest_tools to check its schema)", args.Tool), nil
-	}
-	return rt.pipe.run(ctx, catalogCall(args.Tool, args.Args, args.Rationale, args.RiskLevel))
+func newRunPentestTool(pipe *pipeline) tool.InvokableTool {
+	return newTool(runPentestToolInfo, func(ctx context.Context, args runPentestToolArgs) (string, error) {
+		if strings.TrimSpace(args.Tool) == "" {
+			return "tool is required", nil
+		}
+		if _, ok := sandboxmcp.Target(args.Tool, args.Args); !ok {
+			return fmt.Sprintf("%s needs a non-empty target (call search_pentest_tools to check its schema)", args.Tool), nil
+		}
+		return pipe.run(ctx, catalogCall(args.Tool, args.Args, args.Rationale, args.RiskLevel))
+	})
 }

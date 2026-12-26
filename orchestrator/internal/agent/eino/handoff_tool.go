@@ -9,6 +9,7 @@ import (
 
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
+	"github.com/eino-contrib/jsonschema"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
@@ -27,10 +28,10 @@ type handoffDeps struct {
 
 // handoffTarget is one specialist and what it is told about its subtask.
 type handoffTarget struct {
-	Role     string `json:"role"`
-	Goal     string `json:"goal"`
-	Known    string `json:"known"`
-	Expected string `json:"expected"`
+	Role     string `json:"role" jsonschema_description:"The specialist role to delegate to"`
+	Goal     string `json:"goal" jsonschema_description:"One clear sentence: the focused subtask"`
+	Known    string `json:"known,omitempty" jsonschema_description:"What is already established and what was ruled out, so it is not repeated"`
+	Expected string `json:"expected,omitempty" jsonschema_description:"What the specialist has to return"`
 }
 
 func (t handoffTarget) trimmed() handoffTarget {
@@ -43,8 +44,12 @@ func (t handoffTarget) trimmed() handoffTarget {
 // handoffArgs takes one target, or a list of them that run at the same time.
 type handoffArgs struct {
 	handoffTarget
-	Handoffs []handoffTarget `json:"handoffs"`
+	Handoffs []handoffTarget `json:"handoffs,omitempty" jsonschema_description:"Several specialists at once, instead of the fields above"`
 }
+
+// JSONSchemaExtend requires role and goal of a listed object only: at the top level a
+// call gives either them or handoffs.
+func (handoffArgs) JSONSchemaExtend(s *jsonschema.Schema) { s.Required = nil }
 
 func (a handoffArgs) targets() []handoffTarget {
 	if len(a.Handoffs) > 0 {
@@ -54,55 +59,24 @@ func (a handoffArgs) targets() []handoffTarget {
 }
 
 func handoffInfo(subAgents map[string]*Runner, hints map[string]string) *schema.ToolInfo {
-	return &schema.ToolInfo{
-		Name: "handoff",
-		Desc: fmt.Sprintf("Hand a focused subtask to a specialist: give role and goal, and known and expected when you can. "+
+	return toolInfo[handoffArgs]("handoff", fmt.Sprintf(
+		"Hand a focused subtask to a specialist: give role and goal, and known and expected when you can. "+
 			"The specialist sees nothing else of your work. To delegate to several specialists AT ONCE, give handoffs, "+
 			"a list of up to %d such objects: they run concurrently, not one after another. %s",
-			agent.DefaultConcurrentSubAgents, buildRolesBlock(subAgents, hints)),
-		ParamsOneOf: schema.NewParamsOneOfByParams(handoffParams()),
-	}
-}
-
-// handoffParams requires role and goal of a listed object only: at the top level a
-// call gives either them or handoffs.
-func handoffParams() map[string]*schema.ParameterInfo {
-	params := handoffTargetParams(false)
-	params["handoffs"] = &schema.ParameterInfo{
-		Type: "array", Desc: "Several specialists at once, instead of the fields above",
-		ElemInfo: &schema.ParameterInfo{Type: "object", SubParams: handoffTargetParams(true)},
-	}
-	return params
-}
-
-func handoffTargetParams(required bool) map[string]*schema.ParameterInfo {
-	text := func(desc string, required bool) *schema.ParameterInfo {
-		return &schema.ParameterInfo{Type: "string", Desc: desc, Required: required}
-	}
-	return map[string]*schema.ParameterInfo{
-		"role":     text("The specialist role to delegate to", required),
-		"goal":     text("One clear sentence: the focused subtask", required),
-		"known":    text("What is already established and what was ruled out, so it is not repeated", false),
-		"expected": text("What the specialist has to return", false),
-	}
+		agent.DefaultConcurrentSubAgents, buildRolesBlock(subAgents, hints)))
 }
 
 type handoffTool struct{ deps handoffDeps }
 
-func newHandoffTool(deps handoffDeps) *handoffTool { return &handoffTool{deps: deps} }
-
-func (ht *handoffTool) Info(context.Context) (*schema.ToolInfo, error) {
-	return handoffInfo(ht.deps.subAgents, ht.deps.hints), nil
+func newHandoffTool(deps handoffDeps) tool.InvokableTool {
+	ht := &handoffTool{deps: deps}
+	return newTool(handoffInfo(deps.subAgents, deps.hints), ht.run)
 }
 
-// InvokableRun runs every target and returns all their results. They share one
-// deadline, so that several take about as long as the slowest. What goes wrong with
-// one of them is told to the model and does not end the task.
-func (ht *handoffTool) InvokableRun(ctx context.Context, argumentsInJSON string, _ ...tool.Option) (string, error) {
-	var args handoffArgs
-	if problem := decodeArgs(argumentsInJSON, &args); problem != "" {
-		return problem, nil
-	}
+// run runs every target and returns all their results. They share one deadline, so
+// that several take about as long as the slowest. What goes wrong with one of them is
+// told to the model and does not end the task.
+func (ht *handoffTool) run(ctx context.Context, args handoffArgs) (string, error) {
 	shared, cancel := context.WithTimeout(ctx, ht.deps.timeout)
 	defer cancel()
 

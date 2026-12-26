@@ -19,10 +19,10 @@ import (
 
 // FindingClaim is one discovery the way the model reports it.
 type FindingClaim struct {
-	Title       string `json:"title"`
-	Severity    string `json:"severity,omitempty"` // info, low, medium, high, critical
-	Description string `json:"description,omitempty"`
-	Evidence    string `json:"evidence,omitempty"` // quoted from a tool's output
+	Title       string `json:"title" jsonschema_description:"The fact in one line, with its port, version or path"`
+	Severity    string `json:"severity,omitempty" jsonschema_description:"info, low, medium, high, or critical"`
+	Description string `json:"description,omitempty" jsonschema_description:"What it means for the target"`
+	Evidence    string `json:"evidence,omitempty" jsonschema_description:"The line of tool output that proves it, copied word for word"`
 }
 
 // Evidence is one tool output of the run, as the model saw it.
