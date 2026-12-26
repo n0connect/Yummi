@@ -218,6 +218,13 @@ Operator / UI                Orchestrator                    Gateway Daemon     
 
 The executor asks about every address of the target and opens nothing: `allow` means that the packet filter already lets it through. A blocked verdict fails the execution. `needs_approval` holds it for the operator; approval opens a one-hour rule for the held addresses and requeues it. That hour starts with the approval and is not extended by use.
 
+Single-command chat proposals enforce approval policy on the server using the
+same `agent.NeedsApproval` rule as agent tasks: in `auto` mode, ordinary
+proposals without a destructive floor are queued directly by `HandleChat` and
+audited as actor `auto` (never passed through `/chat/approve`), while
+destructive proposals and all `ask_permission` proposals wait for explicit
+operator approval.
+
 ### Autonomous Agent Task Execution <a id="flow-agentic-task"></a>
 
 ```text
@@ -231,8 +238,11 @@ step -> tool -> approval (when required) -> execute/verify -> step
 `verify` is processing performed during tool/result handling, not a graph node.
 In `ask_permission` mode every command gates unless the per-task
 `auto_approve_non_critical` override permits a low/medium-risk command. `auto`
-skips normal command gates; destructive-command floors still require approval.
-Gateway egress approvals are independent. Graph MCP arguments are frozen before
+skips normal command gates; destructive-command floors and threat-output holds
+still require approval. On a threat hold (`pending_approval_kind: "threat"`),
+the task publishes a bounded, ANSI-stripped `pending_output_preview` centered
+around the matched rule (`pending_threat_rule`, `pending_preview_truncated`).
+Gateway egress approvals are independent. MCP arguments are frozen before
 approval; callers must approve the exact proposal and structured arguments.
 
 ### Evidence of Findings <a id="flow-evidence"></a>

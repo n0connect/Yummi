@@ -150,8 +150,8 @@ Program-scope rules are knowledge/report bookkeeping; they do not grant or block
 
 | Method | Endpoint | Request Body | Description |
 |---|---|---|---|
-| `POST` | `/api/v1/chat` | `{"message": "...", "session_id": "...", "turn_id": "optional-client-id"}` | Send natural language input; returns command proposals or initiates agent tasks. |
-| `POST` | `/api/v1/chat/approve` | `{"proposal_id": "...", "session_id": "..."}` | Approve a single-command proposal for immediate execution. |
+| `POST` | `/api/v1/chat` | `{"message": "...", "session_id": "...", "turn_id": "optional-client-id"}` | Send natural language input; returns pending command proposals or initiates agent tasks. In `auto` mode, proposals that pass `agent.NeedsApproval` (no destructive floor) are queued server-side (audited under actor `auto`) and excluded from `proposals`; destructive or `ask_permission` proposals wait for `/api/v1/chat/approve`. |
+| `POST` | `/api/v1/chat/approve` | `{"proposal_id": "...", "session_id": "..."}` | Approve a pending single-command proposal on explicit operator action for immediate execution. |
 
 ---
 
@@ -162,11 +162,11 @@ Program-scope rules are knowledge/report bookkeeping; they do not grant or block
 | `GET` | `/api/v1/agent/mode` | None | Get agent approval mode (`auto` / `ask_permission`). |
 | `POST` | `/api/v1/agent/mode` | `{"mode": "auto"}` | Set runner approval mode for subsequent tasks; active tasks retain their own snapshot. |
 | `POST` | `/api/v1/tasks` | `{"goal": "...", "session_id": "..."}` | Plan a multi-step task (does not start execution). |
-| `GET` | `/api/v1/tasks/{id}` | None | Get task execution state and step list. |
+| `GET` | `/api/v1/tasks/{id}` | None | Get task execution state, step list, and ephemeral pending approval fields (`pending_approval_kind`, `pending_output_preview`, `pending_threat_rule`, `pending_preview_truncated`, `pending_mcp_tool`, `pending_mcp_args`). |
 | `GET` | `/api/v1/sessions/{sessionID}/tasks` | None | List tasks associated with a session. |
 | `POST` | `/api/v1/tasks/{id}/start` | None | Begin execution of a planned task. |
 | `POST` | `/api/v1/tasks/{id}/stop` | None | Stop execution of an active task. |
-| `POST` | `/api/v1/tasks/{id}/approve` | `{"proposal_id": "pending-proposal-id", "approved": true, "reason": "..."}` | Resolve an approval gate on a pending step. |
+| `POST` | `/api/v1/tasks/{id}/approve` | `{"proposal_id": "pending-proposal-id", "approved": true, "reason": "..."}` | Resolve a pending command or threat-output (`pending_approval_kind: "threat"`) approval gate. |
 | `POST` | `/api/v1/tasks/{id}/auto-approve` | `{"enable": true}` | Toggle low/medium-risk auto-approval for one task; high/critical and destructive floors still gate. |
 
 ---

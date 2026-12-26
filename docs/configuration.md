@@ -46,10 +46,10 @@ Those model names are configuration defaults and dated project choices, not comp
 | `YUMMI_EINO_MODEL_NAME` | Empty: inherits configured model name. |
 | `YUMMI_EINO_MODEL_API_KEY` | Empty: no supplied provider key. |
 | `YUMMI_EINO_PROVIDER` | Name shown in logs and `make doctor`. Empty: `ollama`, `openrouter`, `openai` or `openai-compatible`, inferred from endpoint and key. Requests always follow the inferred provider; this setting does not change them. |
-| `YUMMI_EINO_MODEL_NUM_CTX` | `0`: inherit resolved profile. |
+| `YUMMI_EINO_MODEL_NUM_CTX` | `0`: OpenRouter looks up `context_length` from its public `/models` catalog without user/auth headers (continuing with `0` if unavailable); Ollama inherits the resolved local `YUMMI_OLLAMA_NUM_CTX` / tier preset; other providers report `0` (unknown — the UI shows only used tokens instead of fabricating a limit). A positive value overrides all providers without any catalog request. |
 | `YUMMI_EINO_MODEL_MAX_TOKENS` | `0`: use client policy (8192 for recognized OpenRouter/OpenAI cloud URLs, no explicit cap for local URLs). Native loader setting; not forwarded by checked-in Compose. |
 
-Despite the prefix, an explicit `YUMMI_EINO_MODEL_BASE_URL` changes **conductor/chat and graph planning/chat as well as the Eino tool-calling loop**. The Brain has a separate configuration below. Hosted inference sends supplied context to that provider; sandbox egress policy does not govern orchestrator-originated model traffic. Choose the local endpoint when local-only inference is required.
+Despite the prefix, an explicit `YUMMI_EINO_MODEL_BASE_URL` changes **conductor/chat as well as the Eino tool-calling loop**. The Brain has a separate configuration below. Hosted inference sends supplied context to that provider; sandbox egress policy does not govern orchestrator-originated model traffic. Choose the local endpoint when local-only inference is required.
 
 ## Operator, storage and execution settings
 

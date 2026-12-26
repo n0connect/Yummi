@@ -185,7 +185,9 @@ The validator does **no** network-scope decisions anymore — it does risk class
 ```
 UI → POST /api/v1/chat → conductor.Engine.ChatWithHistory()
   → ChatResponse{intent:"suggest_command", proposals:[...]}
-  → UI shows proposal bar → POST /api/v1/chat/approve
+  → server checks agent.NeedsApproval(proposal, mode, false):
+      - auto mode, non-destructive → server queues once & audits as actor "auto"
+      - gated / destructive → stored in ApprovalStore, shown to operator → POST /api/v1/chat/approve
   → execution.Store.Enqueue() → executor.ProcessFunc → gateway.CheckScope → sandbox.Bridge.Exec
   → WS /ws/events fires execution.status events
 ```
@@ -200,22 +202,33 @@ UI → POST /api/v1/chat → conductor detects start_task intent
 ```
 See [the task loop](docs/agent/task-loop.md).
 
-**Approval flow:** single-command proposals gate on risk; agent tasks in
-`ask_permission` gate every command unless the operator's per-task override
-applies. Destructive command floors always gate, including in `auto` mode.
+**Approval flow:** single-command chat proposals and agent tasks share the
+single server-side `agent.NeedsApproval` rule (`internal/agent/gate.go`).
+In `ask_permission`, every command gates unless a task's per-task override
+applies. In `auto`, ordinary commands run without prompting (chat proposals are
+queued directly by `HandleChat` and audited under actor `auto`), while
+destructive command floors and threat-output holds always gate in every mode.
 ```
 agent command requires approval → gate.Request() blocks the loop goroutine
   → task/proposal status → awaiting_approval
-  → WS pushes pending_command + pending_risk
+  → WS pushes pending_command + pending_risk (+ pending_output_preview on threat holds)
   → operator: POST /api/v1/tasks/{id}/approve (agent) or /api/v1/chat/approve (single command)
   → gate.Resolve(verdict) → loop resumes
 ```
 The gate is a plain Go channel, and `Gate.Wait` is the only place that waits on it, until a verdict, a stop or a timeout. Proposals separately expire via a 20-minute TTL purger in `ApprovalStore`.
 Tasks also expose ephemeral `pending_approval_kind` (`command` or `threat`),
+`pending_output_preview` (bounded, ANSI-stripped excerpt centered on the matched
+threat rule), `pending_threat_rule`, `pending_preview_truncated`,
 `pending_mcp_tool` and JSON-encoded `pending_mcp_args`. Automated operator clients
 must validate exact structured arguments and proposal identity; display labels
 are not executable authority. The arguments that were approved are the ones that
 run, and their output passes the same threat hold.
+
+**Context window resolution:** `YUMMI_EINO_MODEL_NUM_CTX` (> 0) wins for all
+providers without network lookups; otherwise OpenRouter resolves `context_length`
+from its anonymous public `/models` endpoint (non-fatal on error, falling back to
+`0`), Ollama inherits the resolved local `num_ctx`, and other providers report `0`
+(unknown — the UI displays only used tokens and never fabricates a limit).
 
 **Gateway management API/UI:** the React UI has a GATEWAY tab (between LOGS and HEALTH) showing gateway status, active rules, and the audit log, and letting operators add/remove temporary rules. Backed by orchestrator REST endpoints: `GET /api/v1/gateway/rules`, `POST /api/v1/gateway/rules` (body `{network, ttl_secs, reason}`), `DELETE /api/v1/gateway/rules/{id}`, `GET /api/v1/gateway/audit?limit=N`, `GET /api/v1/gateway/fingerprint`. A `gateway.status` event type is broadcast over the existing `/ws/events` WebSocket. Gateway's `PolicyRule` carries a `source: config|agent|manual` tag, and rule add/remove events are recorded in gateway's tamper-evident SHA-256 audit chain (previously it logged only network connection decisions).
 
