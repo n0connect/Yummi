@@ -37,7 +37,7 @@ export function useApprovalMode(append: AppendMessage) {
   return { mode, change }
 }
 
-/** The context window the backend resolved; null leaves ContextBar on its default. */
+/** The context window the backend resolved; null when unknown. */
 export function useContextWindow(): number | null {
   const [size, setSize] = useState<number | null>(null)
   useEffect(() => {

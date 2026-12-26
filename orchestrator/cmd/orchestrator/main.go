@@ -36,7 +36,7 @@ func run(logs *logging.Buffer) error {
 	}
 	defer svc.close()
 
-	models := resolveModels(cfg)
+	models := resolveModels(ctx, cfg)
 	connectModels(cfg, models, svc)
 
 	loop := buildAgent(ctx, cfg, models, svc)

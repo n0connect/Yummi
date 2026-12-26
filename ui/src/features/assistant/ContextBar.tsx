@@ -11,18 +11,20 @@ const MODE_LABEL: Record<ApprovalMode, string> = {
   auto: t('contextBar.mode.auto'),
 }
 
-// Fallback only — used before /api/v1/agent/capabilities' real
-// context_window has loaded (or if it's ever unreachable). The real value
-// comes from the backend's actually-resolved num_ctx (see
-// BackendCapabilities.ContextWindow), which varies per model/tier/override —
-// a custom local import or an OpenRouter model can be far from this number
-// in either direction, so this constant must never be the steady-state value.
-const DEFAULT_CTX = 32768
+function formatContextWindow(tokens: number): string {
+  if (tokens >= 1_000_000) {
+    const millions = tokens / 1_000_000
+    return Number.isInteger(millions) ? `${millions}M` : `${millions.toFixed(1)}M`
+  }
+  if (tokens % 1024 === 0) return `${tokens / 1024}k`
+  if (tokens >= 1000) return `${Math.round(tokens / 1000)}k`
+  return String(tokens)
+}
 
 type Props = {
   /** All message text concatenated (for rough token estimation). */
   charCount: number
-  /** Real resolved num_ctx from the active backend; null until loaded. */
+  /** Real resolved context window from the active backend; null when unknown. */
   contextWindow: number | null
   messageCount: number
   approvalMode: ApprovalMode
@@ -36,12 +38,15 @@ export function ContextBar({
 
   // ≈4 chars per token (BPE average; good enough for a visual indicator)
   const estimatedTokens = Math.max(0, Math.round(charCount / 4))
-  const ctxWindow       = contextWindow ?? DEFAULT_CTX
-  const fillPct         = Math.min(100, (estimatedTokens / ctxWindow) * 100)
+  const usedLabel = estimatedTokens >= 1000
+    ? `${(estimatedTokens / 1000).toFixed(1)}k`
+    : String(estimatedTokens)
+  const knownWindow = contextWindow != null && contextWindow > 0 ? contextWindow : null
+  const fillPct = knownWindow !== null ? Math.min(100, (estimatedTokens / knownWindow) * 100) : null
 
   const fillColor =
-    fillPct > 85 ? 'var(--red)' :
-    fillPct > 65 ? 'var(--orange)' :
+    fillPct !== null && fillPct > 85 ? 'var(--red)' :
+    fillPct !== null && fillPct > 65 ? 'var(--orange)' :
     'var(--accent)'
 
   return (
@@ -76,26 +81,27 @@ export function ContextBar({
         <span className="ctx-chip">
           <span className="ctx-label">{t('contextBar.contextLabel')}</span>
           <span className="ctx-value ctx-mono">
-            ~{estimatedTokens >= 1000
-              ? `${(estimatedTokens / 1000).toFixed(1)}k`
-              : estimatedTokens
-            } / {(ctxWindow / 1024).toFixed(0)}k
+            {knownWindow !== null
+              ? `~${usedLabel} / ${formatContextWindow(knownWindow)}`
+              : `~${usedLabel}`}
           </span>
         </span>
-        <div
-          className="ctx-track"
-          title={`${t('contextBar.usageTitleBefore')}${fillPct.toFixed(0)}${t('contextBar.usageTitleAfter')}`}
-          role="progressbar"
-          aria-label={t('contextBar.usageBarAriaLabel')}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(fillPct)}
-        >
+        {fillPct !== null && (
           <div
-            className="ctx-fill"
-            style={{ width: `${fillPct}%`, background: fillColor }}
-          />
-        </div>
+            className="ctx-track"
+            title={`${t('contextBar.usageTitleBefore')}${fillPct.toFixed(0)}${t('contextBar.usageTitleAfter')}`}
+            role="progressbar"
+            aria-label={t('contextBar.usageBarAriaLabel')}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(fillPct)}
+          >
+            <div
+              className="ctx-fill"
+              style={{ width: `${fillPct}%`, background: fillColor }}
+            />
+          </div>
+        )}
       </div>
     </div>
   )

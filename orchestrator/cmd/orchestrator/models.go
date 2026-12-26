@@ -46,7 +46,7 @@ type einoModel struct {
 	planTimeout time.Duration
 }
 
-func resolveModels(cfg *config.Config) models {
+func resolveModels(ctx context.Context, cfg *config.Config) models {
 	tier := conductor.DefaultTierRegistry().Resolve(cfg.OllamaModel)
 	m := models{numCtx: tier.NumCtx, thinking: tier.Thinking}
 	if cfg.OllamaNumCtx > 0 {
@@ -64,12 +64,33 @@ func resolveModels(cfg *config.Config) models {
 		numCtx:    cfg.EinoModelNumCtx,
 		maxTokens: cfg.EinoModelMaxTokens,
 	}
+
+	provider := firstNonEmpty(cfg.EinoProvider, string(llm.DetectProvider(m.eino.baseURL, m.eino.apiKey)))
+	isSameOllama := cfg.EinoModelBaseURL == "" || m.eino.baseURL == ollamaCompatURL
+	isOllama := isSameOllama || cfg.EinoProvider == string(llm.ProviderOllama)
+
+	// Context window precedence:
+	//  1. Explicit YUMMI_EINO_MODEL_NUM_CTX (> 0) always wins.
+	//  2. OpenRouter: model's reported context_length from the public /models catalog.
+	//  3. Ollama: the resolved local tier / YUMMI_OLLAMA_NUM_CTX window.
+	//  4. Other providers: 0 (unknown; the UI shows only used tokens).
 	if m.eino.numCtx <= 0 {
-		m.eino.numCtx = m.numCtx
+		switch {
+		case provider == string(llm.ProviderOpenRouter):
+			ctxLen, err := llm.FetchOpenRouterContextLength(ctx, m.eino.baseURL, m.eino.name)
+			if err != nil {
+				slog.Warn("openrouter model catalog unavailable; continuing with unknown context window",
+					"model", m.eino.name, "error", err)
+			} else if ctxLen > 0 {
+				m.eino.numCtx = ctxLen
+			}
+		case isOllama:
+			m.eino.numCtx = m.numCtx
+		}
 	}
 
 	m.preloadNumCtx = m.numCtx
-	if m.eino.baseURL == ollamaCompatURL {
+	if isSameOllama {
 		// Eino's calls go to the same Ollama instance.
 		m.eino.planTimeout = localPlanTimeout
 		m.preloadNumCtx = max(m.preloadNumCtx, cfg.EinoModelNumCtx)

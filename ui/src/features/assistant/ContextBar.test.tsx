@@ -24,11 +24,28 @@ describe('ContextBar', () => {
     expect(changes).toEqual(['auto'])
   })
 
-  it('caps context progress bar at 100 and handles zero charCount', () => {
-    const { rerender } = render(
+  it('omits denominator and progress bar when contextWindow is unknown (never fabricates 32k)', () => {
+    const { container } = render(
+      <ContextBar
+        charCount={4000}
+        contextWindow={null}
+        messageCount={3}
+        approvalMode="auto"
+        onApprovalModeChange={() => {}}
+      />
+    )
+
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    expect(container.textContent).toContain('~1.0k')
+    expect(container.textContent).not.toContain('32k')
+    expect(container.textContent).not.toContain('/')
+  })
+
+  it('caps context progress bar at 100, handles zero charCount, and formats 1M windows', () => {
+    const { rerender, container } = render(
       <ContextBar
         charCount={0}
-        contextWindow={null}
+        contextWindow={32768}
         messageCount={0}
         approvalMode="auto"
         onApprovalModeChange={() => {}}
@@ -36,6 +53,18 @@ describe('ContextBar', () => {
     )
 
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('0')
+    expect(container.textContent).toContain('~0 / 32k')
+
+    rerender(
+      <ContextBar
+        charCount={4000}
+        contextWindow={1_000_000}
+        messageCount={10}
+        approvalMode="auto"
+        onApprovalModeChange={() => {}}
+      />
+    )
+    expect(container.textContent).toContain('~1.0k / 1M')
 
     rerender(
       <ContextBar
