@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -212,5 +213,161 @@ func TestDecisionsResolveAndEventHubAndLegacyRoutes(t *testing.T) {
 	})
 	if wLeg.Code != http.StatusOK {
 		t.Fatalf("legacy /chat/approve = %d: %s", wLeg.Code, wLeg.Body.String())
+	}
+}
+
+func TestDecisionsSingleShotConcurrencyExpiryAndSessionOwnership(t *testing.T) {
+	// 1. Concurrent answers: exactly one wins (200), the other receives a coded OR-* error.
+	router, approvals, _, tasks, _, _, _ := newDecisionTestRouter(t, time.Minute)
+	approvals.Put("s1", conductor.Proposal{
+		ID: "p-race-1", Command: "ls -la", RiskLevel: "low", RequiresApproval: true,
+	})
+
+	start := make(chan struct{})
+	results := make([]*httptest.ResponseRecorder, 2)
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			choice := "approve"
+			if idx == 1 {
+				choice = "deny"
+			}
+			results[idx] = doDecisionReq(t, router, http.MethodPost, "/api/v1/decisions/prop_p-race-1", map[string]any{
+				"session_id": "s1",
+				"choice":     choice,
+			})
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	okCount, codedErrCount := 0, 0
+	for _, w := range results {
+		if w.Code == http.StatusOK {
+			okCount++
+			continue
+		}
+		var prob struct {
+			Code string `json:"code"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &prob); err != nil || prob.Code == "" {
+			t.Fatalf("losing concurrent response missing coded error: status=%d body=%s", w.Code, w.Body.String())
+		}
+		codedErrCount++
+	}
+	if okCount != 1 || codedErrCount != 1 {
+		t.Fatalf("concurrent resolution: ok=%d codedErr=%d, want 1 and 1", okCount, codedErrCount)
+	}
+
+	// 2. Concurrent answers to a paused step_budget task: exactly one wins, second gets coded error.
+	tkB, err := tasks.Create("s1", "Budget race", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = tasks.Transition(tkB.ID, agent.StatusPlanned, nil)
+	_ = tasks.Transition(tkB.ID, agent.StatusRunning, nil)
+	_ = tasks.Transition(tkB.ID, agent.StatusPaused, func(tk *agent.Task) {
+		tk.PauseKind = agent.PauseStepBudget
+		tk.Question = "Adım bütçesi doldu."
+	})
+
+	startB := make(chan struct{})
+	resB := make([]*httptest.ResponseRecorder, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-startB
+			resB[idx] = doDecisionReq(t, router, http.MethodPost, "/api/v1/decisions/budget_"+tkB.ID, map[string]any{
+				"session_id": "s1",
+				"choice":     "stop",
+			})
+		}(i)
+	}
+	close(startB)
+	wg.Wait()
+	okB, errB := 0, 0
+	for _, w := range resB {
+		if w.Code == http.StatusOK {
+			okB++
+			continue
+		}
+		var prob struct {
+			Code string `json:"code"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &prob); err != nil || prob.Code == "" {
+			t.Fatalf("budget race loser missing code: status=%d body=%s", w.Code, w.Body.String())
+		}
+		errB++
+	}
+	if okB != 1 || errB != 1 {
+		t.Fatalf("budget race: ok=%d err=%d, want 1 and 1", okB, errB)
+	}
+
+	// 3. Cross-session decision resolution is refused with OR-DEC-004 (403) and leaves s1's decision intact.
+	approvals.Put("s1", conductor.Proposal{
+		ID: "p-cross-1", Command: "id", RiskLevel: "low", RequiresApproval: true,
+	})
+	wCross := doDecisionReq(t, router, http.MethodPost, "/api/v1/decisions/prop_p-cross-1", map[string]any{
+		"session_id": "s2",
+		"choice":     "approve",
+	})
+	if wCross.Code != http.StatusForbidden {
+		t.Fatalf("cross-session proposal got %d, want 403: %s", wCross.Code, wCross.Body.String())
+	}
+	var crossProb struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(wCross.Body.Bytes(), &crossProb)
+	if crossProb.Code != "OR-DEC-004" {
+		t.Fatalf("cross-session code = %q, want OR-DEC-004", crossProb.Code)
+	}
+	// s1 can still resolve its own untouched proposal.
+	wOwn := doDecisionReq(t, router, http.MethodPost, "/api/v1/decisions/prop_p-cross-1", map[string]any{
+		"session_id": "s1",
+		"choice":     "approve",
+	})
+	if wOwn.Code != http.StatusOK {
+		t.Fatalf("owner session resolution after cross-session attempt got %d: %s", wOwn.Code, wOwn.Body.String())
+	}
+
+	// 4. Cross-session paused task is also refused with OR-DEC-004.
+	tkQ, _ := tasks.Create("s1", "Private task", 10)
+	_ = tasks.Transition(tkQ.ID, agent.StatusPlanned, nil)
+	_ = tasks.Transition(tkQ.ID, agent.StatusRunning, nil)
+	_ = tasks.Transition(tkQ.ID, agent.StatusPaused, func(tk *agent.Task) {
+		tk.PauseKind = agent.PauseQuestion
+		tk.Question = "Proceed?"
+	})
+	wTaskCross := doDecisionReq(t, router, http.MethodPost, "/api/v1/decisions/pause_"+tkQ.ID, map[string]any{
+		"session_id": "s2",
+		"choice":     "stop",
+	})
+	if wTaskCross.Code != http.StatusForbidden {
+		t.Fatalf("cross-session task pause got %d, want 403: %s", wTaskCross.Code, wTaskCross.Body.String())
+	}
+
+	// 5. Expired proposal is rejected with coded error (OR-PRP-002, 404).
+	expRouter, expApprovals, _, _, _, _, _ := newDecisionTestRouter(t, 20*time.Millisecond)
+	expApprovals.Put("s1", conductor.Proposal{
+		ID: "p-exp-1", Command: "whoami", RiskLevel: "low", RequiresApproval: true,
+	})
+	time.Sleep(40 * time.Millisecond)
+	wExp := doDecisionReq(t, expRouter, http.MethodPost, "/api/v1/decisions/prop_p-exp-1", map[string]any{
+		"session_id": "s1",
+		"choice":     "approve",
+	})
+	if wExp.Code != http.StatusNotFound {
+		t.Fatalf("expired proposal got %d, want 404: %s", wExp.Code, wExp.Body.String())
+	}
+	var expProb struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(wExp.Body.Bytes(), &expProb)
+	if expProb.Code != "OR-PRP-002" {
+		t.Fatalf("expired proposal code = %q, want OR-PRP-002", expProb.Code)
 	}
 }
