@@ -1,3 +1,4 @@
+import { FileText, X } from 'lucide-react'
 import { t } from '../../shared/i18n/strings'
 import { formatBytes, type AttachedFile } from './attachments'
 
@@ -10,10 +11,7 @@ export function AttachmentRow({ files, onRemove }: AttachmentRowProps): JSX.Elem
       {files.map((file) => (
         <div key={file.id} className="attachment-chip">
           <span className="attachment-icon" aria-hidden="true">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-            </svg>
+            <FileText size={13} strokeWidth={2} aria-hidden="true" />
           </span>
           <span className="attachment-name" title={file.name}>{file.name}</span>
           <span className="attachment-size">{formatBytes(file.size)}</span>
@@ -24,10 +22,7 @@ export function AttachmentRow({ files, onRemove }: AttachmentRowProps): JSX.Elem
             title={t('assistant.removeAttachment')}
             aria-label={`${t('assistant.removeAttachment')} ${file.name}`}
           >
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
+            <X size={11} strokeWidth={2.5} aria-hidden="true" />
           </button>
         </div>
       ))}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { X } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchJSON } from '../../shared/api/http'
 import { t } from '../../shared/i18n/strings'
@@ -138,9 +139,7 @@ export function AgentTerminalsPage() {
                 title={confirmCloseId === term.id ? t('agentTerm.confirmClose') : t('agentTerm.close')}
                 aria-label={confirmCloseId === term.id ? t('agentTerm.confirmClose') : t('agentTerm.close')}
               >
-                <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
-                  <path d="M3 3 L13 13 M13 3 L3 13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-                </svg>
+                <X size={11} strokeWidth={1.8} aria-hidden="true" />
               </button>
             </li>
           ))}

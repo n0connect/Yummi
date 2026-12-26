@@ -1,4 +1,15 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
+import {
+  Archive,
+  ArchiveRestore,
+  Check,
+  ChevronLeft,
+  Download,
+  MessageSquareText,
+  Pin,
+  Search,
+  Trash2,
+} from 'lucide-react'
 import type { SessionSummary, ServerChatMessage, AgentTask, ExecutionRecord, Finding } from '../../entities/types'
 import { fetchJSON } from '../../shared/api/http'
 import { describeError, isAbort } from '../../shared/errors/errors'
@@ -10,73 +21,35 @@ import './SessionRail.css'
 const PINNED_KEY = 'yummi_pinned_sessions'
 
 function ConversationIcon({ open }: { open: boolean }): JSX.Element {
-  return (
-    <svg
-      className="rail-toggle-icon"
-      viewBox="0 0 20 20"
-      fill="none"
-      aria-hidden="true"
-    >
-      {open ? (
-        <path d="m12 5-5 5 5 5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-      ) : (
-        <>
-          <rect x="2.75" y="3.25" width="14.5" height="13.5" rx="3" stroke="currentColor" strokeWidth="1.5" />
-          <path d="M7 7.25h6M7 10.25h4M6.25 16.75l-2.5 1v-3.1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        </>
-      )}
-    </svg>
+  return open ? (
+    <ChevronLeft className="rail-toggle-icon" size={20} strokeWidth={1.7} aria-hidden="true" />
+  ) : (
+    <MessageSquareText className="rail-toggle-icon" size={20} strokeWidth={1.5} aria-hidden="true" />
   )
 }
 
 function PinIcon({ pinned }: { pinned: boolean }): JSX.Element {
-  return (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill={pinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M3.5 11.5h9M8 11.5v3.5M5 11.5V7.5L4 6V4h8v2l-1 1.5v4" />
-    </svg>
-  )
+  return <Pin size={12} strokeWidth={1.5} fill={pinned ? 'currentColor' : 'none'} aria-hidden="true" />
 }
 
 function ExportIcon(): JSX.Element {
-  return (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2.5 10.5v2.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2.5M5 6.5l3 3 3-3M8 2v7.5" />
-    </svg>
-  )
+  return <Download size={12} strokeWidth={1.5} aria-hidden="true" />
 }
 
 function ArchiveIcon(): JSX.Element {
-  return (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="2" y="2.5" width="12" height="3" rx="0.5" />
-      <path d="M3.5 5.5v7.5a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V5.5M6.5 8.5h3" />
-    </svg>
-  )
+  return <Archive size={12} strokeWidth={1.5} aria-hidden="true" />
 }
 
 function UnarchiveIcon(): JSX.Element {
-  return (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="2" y="2.5" width="12" height="3" rx="0.5" />
-      <path d="M3.5 5.5v7.5a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V5.5M8 11.5V7M5.5 9l2.5-2.5 2.5 2.5" />
-    </svg>
-  )
+  return <ArchiveRestore size={12} strokeWidth={1.5} aria-hidden="true" />
 }
 
 function TrashIcon(): JSX.Element {
-  return (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2.5 4h11M5.5 4V2.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V4M12.5 4v9a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1V4M6.5 7v4M9.5 7v4" />
-    </svg>
-  )
+  return <Trash2 size={12} strokeWidth={1.5} aria-hidden="true" />
 }
 
 function ConfirmCheckIcon(): JSX.Element {
-  return (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M3.5 8.5l3 3 6-6" />
-    </svg>
-  )
+  return <Check size={12} strokeWidth={2} aria-hidden="true" />
 }
 
 type Props = {
@@ -419,10 +392,7 @@ export function SessionRail({ open, onToggle, activeSessionID, refreshKey, onSel
             </span>
           </button>
           <div className="rail-search-wrap">
-            <svg className="rail-search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <circle cx="6.5" cy="6.5" r="4.75" stroke="currentColor" strokeWidth="1.5" />
-              <path d="M10 10l4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
+            <Search className="rail-search-icon" size={14} strokeWidth={1.6} aria-hidden="true" />
             <input
               type="text"
               className="rail-search"
@@ -484,9 +454,7 @@ export function SessionRail({ open, onToggle, activeSessionID, refreshKey, onSel
                 <div className="rail-item-side">
                   <div className="rail-item-info">
                     {isPinned && (
-                      <svg className="rail-pin-badge" viewBox="0 0 16 16" aria-hidden="true">
-                        <path d="M3.5 11.5h9M8 11.5v3.5M5 11.5V7.5L4 6V4h8v2l-1 1.5v4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-                      </svg>
+                      <Pin className="rail-pin-badge" size={12} strokeWidth={1.5} aria-hidden="true" />
                     )}
                     <span className="rail-item-when">{shortWhen(s.updated_at)}</span>
                   </div>
