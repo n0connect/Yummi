@@ -17,7 +17,7 @@ var (
 	emailPattern = regexp.MustCompile(`\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b`)
 	// secretPattern leaves a placeholder alone, so that the quote behind it
 	// stays. A quote that is left open takes the rest of the line.
-	secretPattern    = regexp.MustCompile(`(?i)\b(` + threatscan.SecretNames + `)(\s*[:=]\s*)(?:<REDACTED>|"(?:\\.|[^"\\\n])*\\?"?|'(?:\\.|[^'\\\n])*\\?'?|[^\s,;"'][^\s,;]*)`)
+	secretPattern    = regexp.MustCompile(`(?i)\b(` + threatscan.SecretNames + `)(\s*[:=]\s*)(?:<REDACTED>|"(?:\\.|[^"\\\n])*\\?"?|'[^'\n]*'?|[^\s,;"'][^\s,;]*)`)
 	credentialHeader = threatscan.HeaderName(`(?:proxy-)?authorization|(?:set-)?cookie`)
 	secretJSONKey    = threatscan.JSONKey(threatscan.SecretNames)
 )
