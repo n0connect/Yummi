@@ -154,9 +154,14 @@ func (r *Runner) prepare(ctx context.Context, c claim) (*run, string, error) {
 		x.trace.seed(calls)
 		x.brief += "\n" + resumeBrief(task.Question, answer, calls)
 		opening = resumeMessage(x.goal, task.Question, answer)
-		if c.answer != "" && c.granted == 0 && x.remaining() <= 0 {
-			// The run pauses for its budget first; the answer waits for the next one.
-			if err := r.store.AppendGuidance(task.ID, fmt.Sprintf("Answer to %q: %s", task.Question, c.answer)); err != nil {
+		if c.answer != "" && c.granted == 0 && !task.Checkpoint.ResumeAfterRestart {
+			note := fmt.Sprintf("Answer to %q: %s", task.Question, c.answer)
+			keep := func(t *agent.Task) { t.Checkpoint.Guidance = append(t.Checkpoint.Guidance, note) }
+			if x.remaining() <= 0 {
+				// The run pauses for its budget first; the answer waits for the next one.
+				keep = func(t *agent.Task) { t.PendingGuidance = append(t.PendingGuidance, note) }
+			}
+			if err := r.store.Update(task.ID, keep); err != nil {
 				return nil, "", err
 			}
 		}

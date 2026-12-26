@@ -118,6 +118,14 @@ func (s *Store) CreateSubtask(sessionID, goal string, stepBudget int, parentTask
 	return s.create(sessionID, goal, stepBudget, parentTaskID)
 }
 
+// guidanceOf is everything the operator has told a task, delivered or not.
+func (s *Store) guidanceOf(id string) []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	task := s.items[id]
+	return append(append([]string(nil), task.Checkpoint.Guidance...), task.PendingGuidance...)
+}
+
 func (s *Store) create(sessionID, goal string, stepBudget int, parentTaskID string) (Task, error) {
 	if goal == "" {
 		return Task{}, apperr.New(apperr.GoalMissing, "goal is required")
@@ -138,6 +146,8 @@ func (s *Store) create(sessionID, goal string, stepBudget int, parentTaskID stri
 		StepBudget:   stepBudget,
 		CreatedAt:    now,
 		UpdatedAt:    now,
+		// What the operator told the parent holds for its specialist too.
+		Checkpoint: Checkpoint{Guidance: s.guidanceOf(parentTaskID)},
 	}
 	if err := s.persist(task); err != nil {
 		return Task{}, err
