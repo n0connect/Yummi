@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
 
 // toolCallResponse writes one OpenAI-compatible chat-completion response
@@ -34,7 +35,7 @@ func toolCallResponse(w http.ResponseWriter, callID, name, argsJSON string) {
 // The specialist's own words can only stand in its task when its own loop ran
 // against its own model server.
 func TestHandoffRunsTheSpecialistsOwnLoop(t *testing.T) {
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -106,7 +107,7 @@ func TestHandoffRunsTheSpecialistsOwnLoop(t *testing.T) {
 // Handoff is one level deep: a specialist has no specialists, so it gets no handoff
 // tool.
 func TestSpecialistCannotDelegate(t *testing.T) {
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}

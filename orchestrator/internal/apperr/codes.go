@@ -34,6 +34,8 @@ var (
 	StoreSchema = define("OR-DB-002", http.StatusInternalServerError, Failed, "The database could not be prepared.")
 	StoreRead   = define("OR-DB-003", http.StatusInternalServerError, Failed, "Stored data could not be read.")
 	StoreWrite  = define("OR-DB-004", http.StatusInternalServerError, Failed, "The change could not be saved.")
+	StoreBackup = define("OR-DB-006", http.StatusInternalServerError, Failed, "The database could not be backed up before its update. Check the free disk space.")
+	StoreTooNew = define("OR-DB-007", http.StatusInternalServerError, Failed, "The database was written by a newer release. Update Yummi to open it.")
 	RowCorrupt  = define("OR-DB-005", http.StatusInternalServerError, Degraded, "A damaged database entry was skipped.")
 
 	// Sessions.

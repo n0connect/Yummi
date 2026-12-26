@@ -1,6 +1,10 @@
 package agent
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
+)
 
 // TestAppendDrainGuidance exercises the mid-task operator-steering queue
 // (Task.PendingGuidance): a chat message sent while a task is already
@@ -8,7 +12,7 @@ import "testing"
 // duplicated. See handlers_chat.go's findActiveTask/steerableTaskStatus for
 // the routing side and eino/pipeline.go for the delivery.
 func TestAppendDrainGuidance(t *testing.T) {
-	db := openTestDB(t)
+	db := databasetest.New(t)
 	store, err := NewStore(db)
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
@@ -56,7 +60,7 @@ func TestAppendDrainGuidance(t *testing.T) {
 }
 
 func TestAppendGuidanceUnknownTask(t *testing.T) {
-	db := openTestDB(t)
+	db := databasetest.New(t)
 	store, err := NewStore(db)
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)

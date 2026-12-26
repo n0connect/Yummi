@@ -60,8 +60,6 @@ type vectorSearch[T any] struct {
 	where     string // narrows the records; empty for all
 	whereArgs []any
 	read      RowReader[T]
-	records   map[string]T    // the records of a store without a database
-	matches   func(T) bool    // what where says, for such a store
 	weight    func(T) float64 // scales the similarity; nil leaves it as it is
 	recency   func(T) int64   // higher goes first among equal scores; nil keeps the order read
 	floor     float64         // a lower score is left out
@@ -87,14 +85,9 @@ func nearest[T any](ctx context.Context, s *Store, model string, queryVec []floa
 	if limit <= 0 {
 		limit = defaultSearchLimit
 	}
-	var candidates []scoredRecord[T]
-	if s.db != nil {
-		var err error
-		if candidates, err = search.fromDatabase(ctx, s.db, model, queryVec); err != nil {
-			return nil, err
-		}
-	} else {
-		candidates = search.fromMemory(s, model, queryVec)
+	candidates, err := search.fromDatabase(ctx, s.db, model, queryVec)
+	if err != nil {
+		return nil, err
 	}
 	return search.best(candidates, limit), nil
 }
@@ -118,21 +111,6 @@ func (v vectorSearch[T]) fromDatabase(ctx context.Context, db *sql.DB, model str
 		}
 		return v.scored(record, queryVec, decodeVector(blob)), nil
 	})
-}
-
-func (v vectorSearch[T]) fromMemory(s *Store, model string, queryVec []float32) []scoredRecord[T] {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	var candidates []scoredRecord[T]
-	for _, row := range s.embeddings {
-		if row.SourceTable != v.table || row.Model != model {
-			continue
-		}
-		if record, ok := v.records[row.SourceID]; ok && v.matches(record) {
-			candidates = append(candidates, v.scored(record, queryVec, row.Vector))
-		}
-	}
-	return candidates
 }
 
 func (v vectorSearch[T]) best(candidates []scoredRecord[T], limit int) []T {
@@ -161,37 +139,10 @@ func (s *Store) NearestContexts(ctx context.Context, model string, queryVec []fl
 	return nearest(ctx, s, model, queryVec, limit, vectorSearch[PersistentContext]{
 		operation: "nearest contexts", table: "persistent_context", columns: contextColumns,
 		where: "p.session_id=?", whereArgs: []any{sessionID},
-		read: scanContext, records: s.contexts,
-		matches: func(pc PersistentContext) bool { return pc.SessionID == sessionID },
+		read:    scanContext,
 		recency: func(pc PersistentContext) int64 { return pc.UpdatedAt },
 		floor:   minSimilarity,
 	})
-}
-
-const embeddingsSchema = `
-CREATE TABLE IF NOT EXISTS embeddings (
-    id TEXT PRIMARY KEY,
-    source_table TEXT NOT NULL,
-    source_id TEXT NOT NULL,
-    model TEXT NOT NULL,
-    dim INTEGER NOT NULL,
-    vector BLOB NOT NULL,
-    created_at INTEGER NOT NULL
-);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_embeddings_source ON embeddings(source_table, source_id, model);
-`
-
-// embeddingRow mirrors one embeddings table row (in-memory path).
-type embeddingRow struct {
-	SourceTable string
-	SourceID    string
-	Model       string
-	Vector      []float32
-}
-
-// embeddingKey is the in-memory map key, matching the DB's unique index.
-func embeddingKey(sourceTable, sourceID, model string) string {
-	return sourceTable + ":" + sourceID + ":" + model
 }
 
 // SaveEmbedding stores (or replaces, on a repeat save for the same
@@ -200,39 +151,17 @@ func embeddingKey(sourceTable, sourceID, model string) string {
 // SemanticRetrieval strategy degrades to StructuredRetrieval on any embedding
 // gap, never fails the agent loop).
 func (s *Store) SaveEmbedding(ctx context.Context, sourceTable, sourceID, model string, vec []float32) error {
-	if s.db != nil {
-		blob := encodeVector(vec)
-		_, err := s.db.ExecContext(ctx,
-			`INSERT INTO embeddings(id,source_table,source_id,model,dim,vector,created_at)
-			 VALUES(?,?,?,?,?,?,strftime('%s','now'))
-			 ON CONFLICT(source_table,source_id,model) DO UPDATE SET
-			   dim=excluded.dim, vector=excluded.vector, created_at=excluded.created_at`,
-			uuid.NewString(), sourceTable, sourceID, model, len(vec), blob)
-		if err != nil {
-			return apperr.Wrap(apperr.StoreWrite, err, "save embedding")
-		}
+	blob := encodeVector(vec)
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO embeddings(id,source_table,source_id,model,dim,vector,created_at)
+		 VALUES(?,?,?,?,?,?,strftime('%s','now'))
+		 ON CONFLICT(source_table,source_id,model) DO UPDATE SET
+		   dim=excluded.dim, vector=excluded.vector, created_at=excluded.created_at`,
+		uuid.NewString(), sourceTable, sourceID, model, len(vec), blob)
+	if err != nil {
+		return apperr.Wrap(apperr.StoreWrite, err, "save embedding")
 	}
-	s.mu.Lock()
-	if s.embeddings == nil {
-		s.embeddings = make(map[string]embeddingRow)
-	}
-	s.embeddings[embeddingKey(sourceTable, sourceID, model)] = embeddingRow{
-		SourceTable: sourceTable, SourceID: sourceID, Model: model, Vector: vec,
-	}
-	s.mu.Unlock()
 	return nil
-}
-
-// getEmbedding fetches a single stored vector, used by tests and callers that
-// already know the exact source row.
-func (s *Store) getEmbedding(sourceTable, sourceID, model string) ([]float32, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	row, ok := s.embeddings[embeddingKey(sourceTable, sourceID, model)]
-	if !ok {
-		return nil, false
-	}
-	return row.Vector, true
 }
 
 // minTacticSimilarity is the floor a candidate's outcome-weighted cosine score
@@ -263,10 +192,9 @@ const minTacticSimilarity = 0.5
 func (s *Store) NearestTactics(ctx context.Context, model string, queryVec []float32, tool string, limit int) ([]Tactic, error) {
 	search := vectorSearch[Tactic]{
 		operation: "nearest tactics", table: "procedural_memory", columns: tacticColumns,
-		read: scanTactic, records: s.tactics,
-		matches: func(t Tactic) bool { return tool == "" || t.Tool == tool },
-		weight:  func(t Tactic) float64 { return outcomeWeight(t.Outcome) },
-		floor:   minTacticSimilarity,
+		read:   scanTactic,
+		weight: func(t Tactic) float64 { return outcomeWeight(t.Outcome) },
+		floor:  minTacticSimilarity,
 	}
 	// An empty tool is no filter: the gain over StructuredRetrieval is that an
 	// nmap tactic can surface for a masscan query.
@@ -282,9 +210,8 @@ func (s *Store) NearestFindings(ctx context.Context, model string, queryVec []fl
 	return nearest(ctx, s, model, queryVec, limit, vectorSearch[Finding]{
 		operation: "nearest findings", table: "findings", columns: findingColumns,
 		where: "p.session_id=?", whereArgs: []any{sessionID},
-		read: scanFinding, records: s.findings,
-		matches: func(f Finding) bool { return f.SessionID == sessionID },
-		floor:   minSimilarity,
+		read:  scanFinding,
+		floor: minSimilarity,
 	})
 }
 

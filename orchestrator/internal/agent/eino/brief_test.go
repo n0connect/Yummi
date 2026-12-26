@@ -2,7 +2,6 @@ package eino
 
 import (
 	"context"
-	"database/sql"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/database"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
 )
@@ -78,7 +78,7 @@ func TestBuildPlaybookBlockPushesOnlyMatchingPlaybook(t *testing.T) {
 // made it impossible to tell from TRACE whether a connected model ever
 // actually calls skill_view.
 func TestTaskBriefRecordsPushAsSuggestedNotApplied(t *testing.T) {
-	store := activityTestStore(t)
+	store := openTestStore(t)
 	task, err := store.CreateSubtask("sess-brief", "assess the web server", 15, "")
 	if err != nil {
 		t.Fatalf("CreateSubtask: %v", err)
@@ -114,7 +114,7 @@ func TestTaskBriefRecordsPushAsSuggestedNotApplied(t *testing.T) {
 // By contrast, the model's own skill_view tool call must emit ActSkill, so the
 // two signals stay cleanly distinguishable in the same activity feed.
 func TestSkillViewToolRecordsApplied(t *testing.T) {
-	store := activityTestStore(t)
+	store := openTestStore(t)
 	reg := skill.New([]skill.Skill{
 		{Name: "web", Description: "d", Triggers: []string{"web"}, Knowledge: "k"},
 	})
@@ -184,7 +184,7 @@ func TestBuildPlaybookBlockPushesEveryStrongMatch(t *testing.T) {
 // fileStores are a task store and a knowledge store on one real database file.
 func fileStores(t *testing.T) (*agent.Store, *knowledge.Store) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "brief.db"))
+	db, err := database.Open(filepath.Join(t.TempDir(), "brief.db"))
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

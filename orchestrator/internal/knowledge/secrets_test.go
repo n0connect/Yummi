@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/n0connect/yummi/orchestrator/internal/database"
 )
 
 // recordedPattern records command in a real database and returns what was kept.
@@ -99,7 +101,7 @@ func TestScrubbedSecretsStillExclude(t *testing.T) {
 // openStoreFile opens the database in file as the service does at its start.
 func openStoreFile(t *testing.T, file string) (*Store, *sql.DB) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", file)
+	db, err := database.Open(file)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

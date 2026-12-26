@@ -8,6 +8,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
 
 // fakeMCPLister is a plain recording double for mcpLister — not a mock of
@@ -73,7 +74,7 @@ func TestSearchPentestTools_NoMatches(t *testing.T) {
 }
 
 func TestRunPentestTool_HappyPath(t *testing.T) {
-	store, err := agent.NewStore(nil)
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -109,7 +110,7 @@ func TestRunPentestTool_HappyPath(t *testing.T) {
 }
 
 func TestRunPentestTool_MissingToolName_Rejected(t *testing.T) {
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	task, _ := store.CreateSubtask("sess-1", "x", 5, "")
 	mcpExec := &fakeMCPExecer{}
 	rt := newRunPentestTool(&pipeline{
@@ -132,7 +133,7 @@ func TestRunPentestTool_MissingToolName_Rejected(t *testing.T) {
 }
 
 func TestRunPentestTool_EmptyTarget_Rejected(t *testing.T) {
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	task, _ := store.CreateSubtask("sess-1", "x", 5, "")
 	mcpExec := &fakeMCPExecer{}
 	rt := newRunPentestTool(&pipeline{

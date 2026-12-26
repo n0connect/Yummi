@@ -3,7 +3,6 @@ package knowledge
 import (
 	"context"
 	"net"
-	"sort"
 	"strings"
 	"time"
 
@@ -49,18 +48,6 @@ type ScopeVerdict struct {
 	MatchedRule string `json:"matched_rule,omitempty"`
 }
 
-const scopeRulesSchema = `
-CREATE TABLE IF NOT EXISTS program_scope_rules (
-    id TEXT PRIMARY KEY,
-    session_id TEXT NOT NULL,
-    pattern TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    note TEXT,
-    created_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_k_scope_rules_session ON program_scope_rules(session_id);
-`
-
 // SaveScopeRule stores one program-scope rule. ID and CreatedAt are filled
 // when empty. A malformed pattern (empty, or bare "*.") is rejected.
 func (s *Store) SaveScopeRule(ctx context.Context, r ScopeRule) (ScopeRule, error) {
@@ -73,9 +60,6 @@ func (s *Store) SaveScopeRule(ctx context.Context, r ScopeRule) (ScopeRule, erro
 		return ScopeRule{}, apperr.New(apperr.ScopeRuleInvalid, "invalid scope rule kind %q (want %q or %q)", r.Kind, ScopeInclude, ScopeExclude)
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	if r.ID == "" {
 		r.ID = uuid.NewString()
 	}
@@ -83,51 +67,22 @@ func (s *Store) SaveScopeRule(ctx context.Context, r ScopeRule) (ScopeRule, erro
 		r.CreatedAt = time.Now().Unix()
 	}
 
-	if s.db != nil {
-		_, err := s.db.ExecContext(ctx,
-			`INSERT INTO program_scope_rules(id,session_id,pattern,kind,note,created_at)
-			 VALUES(?,?,?,?,?,?)`,
-			r.ID, r.SessionID, r.Pattern, string(r.Kind), r.Note, r.CreatedAt)
-		if err != nil {
-			return ScopeRule{}, apperr.Wrap(apperr.StoreWrite, err, "save scope rule")
-		}
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO program_scope_rules(id,session_id,pattern,kind,note,created_at)
+		 VALUES(?,?,?,?,?,?)`,
+		r.ID, r.SessionID, r.Pattern, string(r.Kind), r.Note, r.CreatedAt)
+	if err != nil {
+		return ScopeRule{}, apperr.Wrap(apperr.StoreWrite, err, "save scope rule")
 	}
 
-	if s.scopeRules == nil {
-		s.scopeRules = make(map[string]ScopeRule)
-	}
-	s.scopeRules[r.ID] = r
 	return r, nil
 }
 
 // ListScopeRules returns a session's scope rules, oldest first.
 func (s *Store) ListScopeRules(ctx context.Context, sessionID string) ([]ScopeRule, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	if s.db == nil {
-		out := make([]ScopeRule, 0)
-		for _, r := range s.scopeRules {
-			if r.SessionID == sessionID {
-				out = append(out, r)
-			}
-		}
-		// CreatedAt has one-second resolution (time.Now().Unix()), so two
-		// rules saved in the same wall-clock second — routine for a bulk
-		// import — tie on it; break the tie on ID so ordering is a pure
-		// function of the data, not of the map's randomized iteration order.
-		sort.Slice(out, func(i, j int) bool {
-			if out[i].CreatedAt != out[j].CreatedAt {
-				return out[i].CreatedAt < out[j].CreatedAt
-			}
-			return out[i].ID < out[j].ID
-		})
-		return out, nil
-	}
-
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id,session_id,pattern,kind,COALESCE(note,''),created_at
-		 FROM program_scope_rules WHERE session_id=? ORDER BY created_at ASC`, sessionID)
+		 FROM program_scope_rules WHERE session_id=? ORDER BY created_at, id`, sessionID)
 	if err != nil {
 		return nil, apperr.Wrap(apperr.StoreRead, err, "list scope rules")
 	}
@@ -151,27 +106,13 @@ func (s *Store) ListScopeRules(ctx context.Context, sessionID string) ([]ScopeRu
 
 // DeleteScopeRule removes one scope rule. Returns false if it didn't exist.
 func (s *Store) DeleteScopeRule(ctx context.Context, sessionID, ruleID string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	existing, ok := s.scopeRules[ruleID]
-	if !ok || existing.SessionID != sessionID {
-		return false, nil
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM program_scope_rules WHERE id=? AND session_id=?`, ruleID, sessionID)
+	if err != nil {
+		return false, apperr.Wrap(apperr.StoreWrite, err, "delete scope rule")
 	}
-
-	if s.db != nil {
-		res, err := s.db.ExecContext(ctx,
-			`DELETE FROM program_scope_rules WHERE id=? AND session_id=?`, ruleID, sessionID)
-		if err != nil {
-			return false, apperr.Wrap(apperr.StoreWrite, err, "delete scope rule")
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return false, nil
-		}
-	}
-
-	delete(s.scopeRules, ruleID)
-	return true, nil
+	removed, err := res.RowsAffected()
+	return removed > 0, err
 }
 
 // ClassifyScope decides whether hostname is in or out of a program's scope

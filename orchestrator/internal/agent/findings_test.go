@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 )
 
@@ -49,7 +50,7 @@ func TestCleanClaimsDropsEmptyOnesAndPrivateText(t *testing.T) {
 }
 
 func TestRecordFindings(t *testing.T) {
-	ks, err := knowledge.NewStore(nil)
+	ks, err := knowledge.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatal(err)
 	}

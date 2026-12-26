@@ -6,11 +6,13 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/n0connect/yummi/orchestrator/internal/database"
 )
 
 func fileStore(t *testing.T) (*Store, *sql.DB) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "knowledge.db"))
+	db, err := database.Open(filepath.Join(t.TempDir(), "knowledge.db"))
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

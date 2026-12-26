@@ -77,34 +77,12 @@ func (s *Store) publish(ps PendingSkill) {
 	s.subs.Publish(evt)
 }
 
-const schema = `
-CREATE TABLE IF NOT EXISTS pending_skills (
-    id TEXT PRIMARY KEY,
-    status TEXT NOT NULL DEFAULT 'pending',
-    origin TEXT NOT NULL DEFAULT 'auto',
-    task_id TEXT NOT NULL,
-    session_id TEXT NOT NULL,
-    name TEXT NOT NULL,
-    draft_yaml TEXT NOT NULL,
-    trajectory TEXT NOT NULL,
-    threat_scan_result TEXT,
-    reject_reason TEXT,
-    created_at INTEGER NOT NULL,
-    resolved_at INTEGER
-);
-CREATE INDEX IF NOT EXISTS idx_pending_skills_status ON pending_skills(status);
-CREATE INDEX IF NOT EXISTS idx_pending_skills_task ON pending_skills(task_id);
-`
-
 // The columns of a draft, in the order scanPending reads them.
 const columns = `id,status,origin,task_id,session_id,name,draft_yaml,trajectory,
 	COALESCE(threat_scan_result,''),COALESCE(reject_reason,''),created_at,COALESCE(resolved_at,0)`
 
-// NewStore creates the table and returns interrupted activations to review.
+// NewStore returns interrupted activations to review.
 func NewStore(db *sql.DB) (*Store, error) {
-	if _, err := db.Exec(schema); err != nil {
-		return nil, apperr.Wrap(apperr.StoreSchema, err, "skillcurator schema")
-	}
 	// A process crash during activation never leaves a false approval.
 	// Return the draft to pending so the operator may retry safely.
 	if _, err := db.Exec(`UPDATE pending_skills SET status='pending',reject_reason=?,resolved_at=NULL WHERE status='activating'`,

@@ -210,31 +210,21 @@ func rationaleFromContext(ctx context.Context) string {
 	return r
 }
 
-// Store keeps execution records with optional SQLite persistence.
+// Store keeps execution records in memory and in SQLite.
 type Store struct {
 	mu                sync.RWMutex
 	items             map[string]Record
 	active            map[string]context.CancelFunc
-	db                *sql.DB // nil = in-memory only
+	db                *sql.DB
 	processDelay      time.Duration
 	heartbeatInterval time.Duration
 	subs              pubsub.Broker[Event]
 	processFn         ProcessFunc
 }
 
-// NewStore creates an in-memory-only execution store (suitable for tests).
-func NewStore() *Store {
-	return &Store{
-		items:             make(map[string]Record),
-		active:            make(map[string]context.CancelFunc),
-		processDelay:      defaultProcessDelay,
-		heartbeatInterval: defaultHeartbeatInterval,
-	}
-}
-
-// NewStoreWithDB creates a persistent store backed by the provided SQLite database.
-// Active (non-terminal) records from previous runs are reloaded into memory on startup.
-func NewStoreWithDB(db *sql.DB) *Store {
+// NewStore creates a store on a database that database.Open has prepared. The
+// records of earlier runs are loaded; without them the program still works.
+func NewStore(db *sql.DB) *Store {
 	s := &Store{
 		items:             make(map[string]Record),
 		active:            make(map[string]context.CancelFunc),
@@ -242,8 +232,7 @@ func NewStoreWithDB(db *sql.DB) *Store {
 		processDelay:      defaultProcessDelay,
 		heartbeatInterval: defaultHeartbeatInterval,
 	}
-	// Best-effort reload — ignore errors (table may not exist yet on first run)
-	_ = s.loadFromDB()
+	logging.Failure("earlier executions not loaded", s.loadFromDB())
 	return s
 }
 
@@ -488,10 +477,6 @@ func (s *Store) Get(id string) (Record, bool) {
 	s.mu.RUnlock()
 	if ok {
 		return rec, true
-	}
-	// DB fallback
-	if s.db == nil {
-		return Record{}, false
 	}
 	var r Record
 	var proposalID, output, errText, pinnedIPs sql.NullString
@@ -925,11 +910,8 @@ func (s *Store) publish(evt Event) {
 
 // ─── SQLite persistence helpers ───────────────────────────────────────────────
 
-// dbPersist upserts a record into the executions table. No-op when db is nil.
+// dbPersist upserts a record into the executions table.
 func (s *Store) dbPersist(rec Record) {
-	if s.db == nil {
-		return
-	}
 	_, err := s.db.Exec(`
 		INSERT INTO executions(id,session_id,proposal_id,command,mode,status,output,error,pinned_ips,mcp_tool,mcp_args,created_at,updated_at)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
@@ -951,11 +933,8 @@ func (s *Store) dbPersist(rec Record) {
 }
 
 // loadFromDB restores all records from the database into the in-memory map.
-// Called once at startup via NewStoreWithDB.
+// Called once at startup via NewStore.
 func (s *Store) loadFromDB() error {
-	if s.db == nil {
-		return nil
-	}
 	rows, err := s.db.Query(`
 		SELECT id,session_id,proposal_id,command,mode,status,output,error,pinned_ips,mcp_tool,mcp_args,created_at,updated_at
 		FROM executions ORDER BY created_at ASC`)

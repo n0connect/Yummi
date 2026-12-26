@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/llm"
 )
@@ -23,7 +24,7 @@ func TestRunner_SatisfiesTaskRunner(t *testing.T) {
 }
 
 func TestRunner_StopClearsPendingApprovalFields(t *testing.T) {
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	task, _ := store.Create("session-1", "stop pending task", 5)
 	_ = store.Transition(task.ID, agent.StatusPlanned, nil)
 	_ = store.Transition(task.ID, agent.StatusRunning, nil)
@@ -47,7 +48,7 @@ func TestRunner_StopClearsPendingApprovalFields(t *testing.T) {
 }
 
 func TestRunner_CreateAndPlanPersistsRecoveryAnchor(t *testing.T) {
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	r := NewRunner(store, nil, nil, Config{})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "recoverable goal")
 	if err != nil {
@@ -59,7 +60,7 @@ func TestRunner_CreateAndPlanPersistsRecoveryAnchor(t *testing.T) {
 }
 
 func TestRunner_SetApprovalModePropagatesAndReportsCapabilities(t *testing.T) {
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	sub := NewRunner(store, nil, nil, Config{})
 	r := NewRunner(store, nil, nil, Config{SubAgents: map[string]*Runner{"web": sub}})
 	if err := r.SetApprovalMode(agent.ModeAuto); err != nil {
@@ -77,7 +78,7 @@ func TestRunner_SetApprovalModePropagatesAndReportsCapabilities(t *testing.T) {
 func TestRunner_ResumeRecoveredReconstructsNativeRun(t *testing.T) {
 	srv := toolCallServer("finish", `{"summary":"recovered safely","findings":[]}`)
 	defer srv.Close()
-	db := openTestDB(t)
+	db := databasetest.New(t)
 	before, _ := agent.NewStore(db)
 	r1 := NewRunner(before, nil, nil, Config{ModelBaseURL: srv.URL + "/v1", ModelName: "test"})
 	task, err := r1.CreateAndPlan(context.Background(), "recover-session", "finish after restart")
@@ -145,7 +146,7 @@ func TestRunner_Run_CallsFinishAndCompletesTask(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	store, err := agent.NewStore(nil) // in-memory, matches project's ":memory:" convention
+	store, err := agent.NewStore(databasetest.New(t)) // in-memory, matches project's ":memory:" convention
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -204,7 +205,7 @@ func TestRunner_Run_FindingsFromFinishArePersisted(t *testing.T) {
 	srv := toolCallServer("finish", `{"summary":"done","findings":["port 22 open","nginx 1.18"]}`)
 	defer srv.Close()
 
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
@@ -234,7 +235,7 @@ func TestRunner_Run_AskOperatorPausesTask(t *testing.T) {
 	srv := toolCallServer("ask_operator", `{"question":"which credential set should I try?"}`)
 	defer srv.Close()
 
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
@@ -300,7 +301,7 @@ func TestRunner_Start_ResumeCarriesOperatorAnswerIntoNextRun(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
@@ -356,7 +357,7 @@ func TestRunner_Run_ExceedsMaxIterations_PausesForOperator(t *testing.T) {
 	srv := toolCallServer("remember", `{"key":"k","value":"v"}`)
 	defer srv.Close()
 
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	r := NewRunner(store, nil, nil, Config{
 		StepBudget: 2, ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
@@ -438,7 +439,7 @@ func TestRunner_Run_EmptyFinishSummaryFallsBackToTraceEvidence(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	exec := &fakeExecer{ran: make(chan string, 1), content: "2"}
 	r := NewRunner(store, nil, exec, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
@@ -507,7 +508,7 @@ func TestRunner_Run_InstructionCarriesConfiguredPersona(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 		Persona: agent.AgentPersona{
@@ -580,7 +581,7 @@ func TestRunner_Run_SequentialToolDispatchAvoidsApprovalRace(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	store, err := agent.NewStore(nil)
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -669,7 +670,7 @@ func TestRunner_Run_StalledModelCallFailsRatherThanHangingForever(t *testing.T) 
 	defer srv.Close()
 	defer close(block)
 
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 		ModelTimeout: 500 * time.Millisecond,
@@ -706,7 +707,7 @@ func TestRunner_Run_StalledModelCallFailsRatherThanHangingForever(t *testing.T) 
 // sub-agent RUN_COMMAND has something real to execute and observe.
 func realShellStore(t *testing.T) *execution.Store {
 	t.Helper()
-	es := execution.NewStore()
+	es := execution.NewStore(databasetest.New(t))
 	es.SetProcessor(func(ctx context.Context, rec execution.Record) (string, error) {
 		out, err := osexec.CommandContext(ctx, "sh", "-c", rec.Command).CombinedOutput()
 		return string(out), err
@@ -718,7 +719,7 @@ func realShellStore(t *testing.T) *execution.Store {
 // the API holds. It once had a gate of its own that no answer could reach, and every
 // delegated command timed out.
 func TestRunner_Approve_ResolvesSubAgentGate(t *testing.T) {
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -938,7 +939,7 @@ func TestRunner_Run_GuidanceQueuedBeforeFinish_ForcesAnotherTurn(t *testing.T) {
 	}))
 	defer reactSrv.Close()
 
-	store, err := agent.NewStore(nil)
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -992,7 +993,7 @@ func TestRunner_Run_NaturalLanguageMultiPartGoal_AuditedAndNudged(t *testing.T) 
 	reactSrv := toolCallServer("finish", `{"summary":"the OS is Linux","findings":["Linux kernel 5.x"]}`)
 	defer reactSrv.Close()
 
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -1060,7 +1061,7 @@ func TestRunner_Run_SanitizesRawSpecialTokensInFallbackSummary(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
@@ -1108,7 +1109,7 @@ func TestRunner_Run_RecoversEmbeddedFinishJSONWithoutPipeTokens(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	r := NewRunner(store, nil, nil, Config{
 		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})
@@ -1194,7 +1195,7 @@ func TestRunner_Run_NudgesWhenModelStopsWithoutCallingFinish(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -1288,7 +1289,7 @@ func TestRunner_Run_ReauditsCoverageEveryFinishAttempt(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -1360,7 +1361,7 @@ func TestRunner_Run_RetriesTransientToolCallError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -1399,7 +1400,7 @@ func TestRunner_Run_GivesUpAfterRepeatedTransientToolCallErrors(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -1466,7 +1467,7 @@ func TestRunner_Run_StepsUsedMatchesRealChatModelTurns(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -1529,7 +1530,7 @@ func TestRunner_Run_ScalesStepBudgetForMultiPartGoals(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -1564,7 +1565,7 @@ func TestRunner_Run_DoesNotScaleSingleIntentGoals(t *testing.T) {
 	srv := toolCallServer("remember", `{"key":"k","value":"v"}`)
 	defer srv.Close()
 
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	r := NewRunner(store, nil, nil, Config{
 		StepBudget: 2, ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
 	})

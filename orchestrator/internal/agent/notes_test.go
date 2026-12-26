@@ -6,12 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 )
 
 func newNoteStore(t *testing.T) *knowledge.Store {
 	t.Helper()
-	ks, err := knowledge.NewStore(nil)
+	ks, err := knowledge.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("knowledge store: %v", err)
 	}
@@ -146,7 +147,7 @@ func TestApplyNoteBlockedFlagOnlyOnThreatScanRejection(t *testing.T) {
 // conflating "suggested" and "applied" is exactly the bug this was built to
 // avoid repeating elsewhere).
 func TestSkillUsageStatsAggregatesSuggestedAndAppliedSeparately(t *testing.T) {
-	store, err := NewStore(openTestDB(t))
+	store, err := NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -174,12 +175,12 @@ func TestSkillUsageStatsAggregatesSuggestedAndAppliedSeparately(t *testing.T) {
 	}
 }
 
-func TestSkillUsageStatsNilDBDegradesToEmpty(t *testing.T) {
-	store, err := NewStore(nil)
+func TestSkillUsageStatsOfAnEmptyStoreIsEmpty(t *testing.T) {
+	store, err := NewStore(databasetest.New(t))
 	if err != nil {
-		t.Fatalf("NewStore(nil): %v", err)
+		t.Fatalf("NewStore: %v", err)
 	}
 	if got := store.SkillUsageStats(); len(got) != 0 {
-		t.Fatalf("nil-db store must return an empty slice, got %v", got)
+		t.Fatalf("empty store must return an empty slice, got %v", got)
 	}
 }

@@ -2,15 +2,14 @@ package knowledge
 
 import (
 	"context"
-	"database/sql"
 	"testing"
 
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
 
 func TestStore_Assets_MapBacked(t *testing.T) {
 	ctx := context.Background()
-	s, err := NewStore(nil)
+	s, err := NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -75,11 +74,7 @@ func TestStore_Assets_MapBacked(t *testing.T) {
 
 func TestStore_Assets_SQLite(t *testing.T) {
 	ctx := context.Background()
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatalf("sql.Open: %v", err)
-	}
-	defer db.Close()
+	db := databasetest.New(t)
 
 	s, err := NewStore(db)
 	if err != nil {

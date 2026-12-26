@@ -8,10 +8,11 @@ import (
 	"testing"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
 
 func TestUpdatePlanCannotInventExecutedSteps(t *testing.T) {
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatal(err)
 	}

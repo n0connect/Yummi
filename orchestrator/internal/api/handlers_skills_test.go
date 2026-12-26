@@ -14,7 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/n0connect/yummi/orchestrator/internal/session"
+	"github.com/n0connect/yummi/orchestrator/internal/database"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
 	"github.com/n0connect/yummi/orchestrator/internal/skillcurator"
 )
@@ -40,7 +40,7 @@ const cleanDraftYAML = "name: recon-sweep\ndescription: fast port sweep\ntrigger
 
 func newSkillStore(t *testing.T) *skillcurator.Store {
 	t.Helper()
-	db, err := session.OpenDB(filepath.Join(t.TempDir(), "curator.db"))
+	db, err := database.Open(filepath.Join(t.TempDir(), "curator.db"))
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

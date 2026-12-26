@@ -8,12 +8,14 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/n0connect/yummi/orchestrator/internal/database"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/session"
 )
 
 func TestHandleCreateSessionValidation(t *testing.T) {
-	db, err := session.OpenDB(":memory:")
+	db, err := database.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +60,7 @@ func TestHandleCreateSessionValidation(t *testing.T) {
 }
 
 func TestHandleGetSessionValidation(t *testing.T) {
-	db, err := session.OpenDB(":memory:")
+	db, err := database.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +80,7 @@ func TestHandleGetSessionValidation(t *testing.T) {
 }
 
 func TestHandleCreateTargetValidation(t *testing.T) {
-	ks, err := knowledge.NewStore(nil) // map-backed
+	ks, err := knowledge.NewStore(databasetest.New(t)) // map-backed
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +130,7 @@ func TestHandleCreateTargetValidation(t *testing.T) {
 }
 
 func TestHandleCreateFindingValidation(t *testing.T) {
-	ks, err := knowledge.NewStore(nil)
+	ks, err := knowledge.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,31 +2,19 @@ package skillcurator
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/n0connect/yummi/orchestrator/internal/session"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
-
-func openTestDB(t *testing.T) *sql.DB {
-	t.Helper()
-	db, err := session.OpenDB(filepath.Join(t.TempDir(), "curator.db"))
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	return db
-}
 
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
-	store, err := NewStore(openTestDB(t))
+	store, err := NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -178,7 +166,7 @@ func TestRejectConcurrentCallsOnlyOneSucceeds(t *testing.T) {
 }
 
 func TestActivationClaimSurvivesRestartAsRetryablePending(t *testing.T) {
-	db := openTestDB(t)
+	db := databasetest.New(t)
 	store, err := NewStore(db)
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)

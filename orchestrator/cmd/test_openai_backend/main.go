@@ -19,16 +19,14 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"os"
 	"strings"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
-
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
 	"github.com/n0connect/yummi/orchestrator/internal/agent/eino"
+	"github.com/n0connect/yummi/orchestrator/internal/database"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/executor"
 	"github.com/n0connect/yummi/orchestrator/internal/sandbox"
@@ -89,12 +87,11 @@ func main() {
 		os.Exit(1)
 	}
 
-	db, err := sql.Open("sqlite3", ":memory:")
+	db, err := database.Open(database.InMemory)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "open db:", err)
 		os.Exit(1)
 	}
-	db.SetMaxOpenConns(1)
 	taskStore, err := agent.NewStore(db)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "task store:", err)
@@ -102,7 +99,7 @@ func main() {
 	}
 
 	bridge := sandbox.NewBridge(envOr("YUMMI_SANDBOX_CONTAINER", "yummi-sandbox"))
-	execStore := execution.NewStore()
+	execStore := execution.NewStore(db)
 	// No gateway client: every scenario below targets the sandbox itself (no
 	// host/IP token in any command), so RunScopedCommand never reaches the
 	// gateway check at all — see internal/executor.RunScopedCommand's

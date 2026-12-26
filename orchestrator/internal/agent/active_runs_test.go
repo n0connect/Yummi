@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"testing"
+
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
 
 func runningTask(t *testing.T, store *Store) Task {
@@ -23,7 +25,7 @@ func runningTask(t *testing.T, store *Store) Task {
 // A stop reaches the loop whether it comes before, after or while the loop is
 // being registered.
 func TestActiveRunsStopReachesEveryLoop(t *testing.T) {
-	store, err := NewStore(nil)
+	store, err := NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +50,7 @@ func TestActiveRunsStopReachesEveryLoop(t *testing.T) {
 }
 
 func TestActiveRunsStopIsIdempotentAndRefusesUnknownTasks(t *testing.T) {
-	store, err := NewStore(nil)
+	store, err := NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatal(err)
 	}

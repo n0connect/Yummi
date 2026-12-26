@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 )
 
@@ -23,7 +24,7 @@ func knowledgeRouter(ks *knowledge.Store) http.Handler {
 }
 
 func TestHandleCreateFindingPersistsToKnowledge(t *testing.T) {
-	ks, _ := knowledge.NewStore(nil)
+	ks, _ := knowledge.NewStore(databasetest.New(t))
 	srv := knowledgeRouter(ks)
 
 	body, _ := json.Marshal(map[string]string{"severity": "high", "title": "open redis"})
@@ -41,7 +42,7 @@ func TestHandleCreateFindingPersistsToKnowledge(t *testing.T) {
 }
 
 func TestHandleCreateTargetPersistsToKnowledge(t *testing.T) {
-	ks, _ := knowledge.NewStore(nil)
+	ks, _ := knowledge.NewStore(databasetest.New(t))
 	srv := knowledgeRouter(ks)
 
 	body, _ := json.Marshal(map[string]any{"value": "10.0.0.5", "in_scope": true})

@@ -11,12 +11,13 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/agent/eino"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/config"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
 
 // An operator reply must reach a task that is waiting for one, and must not
 // be mistaken for an answer when no question is open.
 func TestFindPausedTaskAwaitingAnswer(t *testing.T) {
-	store, err := agent.NewStore(nil)
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -46,7 +47,7 @@ func TestFindPausedTaskAwaitingAnswer(t *testing.T) {
 }
 
 func TestChatNeverRoutesToPausedSpecialistWhileParentRunsOrAfterFinish(t *testing.T) {
-	store, err := agent.NewStore(nil)
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatal(err)
 	}

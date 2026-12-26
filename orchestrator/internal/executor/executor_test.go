@@ -14,6 +14,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/gateway"
 	"github.com/n0connect/yummi/orchestrator/internal/gateway/gatewaytest"
@@ -25,7 +26,7 @@ import (
 // tactic path any more, so a dead-end command can never be written, and the
 // target is scrubbed on the way in.
 func TestRecordWorkedTacticLearnsOnlyFromSuccess(t *testing.T) {
-	ks, _ := knowledge.NewStore(nil)
+	ks, _ := knowledge.NewStore(databasetest.New(t))
 	recordWorkedTactic(context.Background(), ks, "nmap -sV 10.0.0.5")
 	recordWorkedTactic(context.Background(), ks, "") // empty: no-op, must not panic
 
@@ -581,7 +582,7 @@ func TestProcessFuncThreadsOutputSinkIntoBridge(t *testing.T) {
 	bridge := sandbox.NewBridge(container)
 	e := New(bridge, pc, nil, nil)
 
-	store := execution.NewStore()
+	store := execution.NewStore(databasetest.New(t))
 	store.SetProcessor(e.ProcessFunc())
 
 	subID, events, err := store.Subscribe(32)

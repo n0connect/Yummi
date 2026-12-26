@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
 
 func TestRecordAndListActivity(t *testing.T) {
-	s, _ := NewStore(openTestDB(t))
+	s, _ := NewStore(databasetest.New(t))
 	s.RecordActivity(ActivityEvent{SessionID: "s1", TaskID: "t1", Kind: ActSkill, Summary: "web"})
 	s.RecordActivity(ActivityEvent{SessionID: "s1", TaskID: "t1", Kind: ActMemory, Summary: "nmap recalled"})
 	got := s.ListActivity("s1", 10)
@@ -20,7 +22,7 @@ func TestRecordAndListActivity(t *testing.T) {
 }
 
 func TestActivityPubSub(t *testing.T) {
-	s, _ := NewStore(nil)
+	s, _ := NewStore(databasetest.New(t))
 	id, ch, err := s.SubscribeActivity(8)
 	if err != nil {
 		t.Fatalf("subscribe: %v", err)

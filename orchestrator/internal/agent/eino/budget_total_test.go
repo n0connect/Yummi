@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
 
 // The step budget belongs to the task and not to one conversation with the model.
@@ -30,7 +31,7 @@ func newBudgetRun(t *testing.T, budget int, goal string, calls ...scriptedCall) 
 		toolCallResponse(w, "call", call.name, call.args)
 	}))
 	t.Cleanup(srv.Close)
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}

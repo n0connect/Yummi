@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -51,26 +50,8 @@ type AssetDelta struct {
 	NewAssets   []AssetNode `json:"new_assets,omitempty"`
 }
 
-const assetsSchema = `
-CREATE TABLE IF NOT EXISTS assets (
-    id TEXT PRIMARY KEY,
-    session_id TEXT NOT NULL,
-    parent_id TEXT,
-    type TEXT NOT NULL,
-    value TEXT NOT NULL,
-    metadata TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_k_assets_session ON assets(session_id);
-CREATE INDEX IF NOT EXISTS idx_k_assets_parent ON assets(parent_id);
-`
-
 // SaveAsset upserts an asset record for a session.
 func (s *Store) SaveAsset(ctx context.Context, a AssetNode) (AssetNode, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	now := time.Now().Unix()
 	if a.ID == "" {
 		a.ID = uuid.New().String()
@@ -81,49 +62,29 @@ func (s *Store) SaveAsset(ctx context.Context, a AssetNode) (AssetNode, error) {
 		a.Metadata = make(map[string]any)
 	}
 
-	if s.db != nil {
-		metaBytes, err := json.Marshal(a.Metadata)
-		if err != nil {
-			return AssetNode{}, apperr.Wrap(apperr.EncodeFailed, err, "marshal asset metadata")
-		}
-		_, err = s.db.ExecContext(ctx, `
-			INSERT INTO assets (id, session_id, parent_id, type, value, metadata, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(id) DO UPDATE SET
-				parent_id=excluded.parent_id,
-				type=excluded.type,
-				value=excluded.value,
-				metadata=excluded.metadata,
-				updated_at=excluded.updated_at
-		`, a.ID, a.SessionID, a.ParentID, string(a.Type), a.Value, string(metaBytes), a.CreatedAt, a.UpdatedAt)
-		if err != nil {
-			return AssetNode{}, apperr.Wrap(apperr.StoreWrite, err, "insert/update asset")
-		}
+	metaBytes, err := json.Marshal(a.Metadata)
+	if err != nil {
+		return AssetNode{}, apperr.Wrap(apperr.EncodeFailed, err, "marshal asset metadata")
+	}
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO assets (id, session_id, parent_id, type, value, metadata, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			parent_id=excluded.parent_id,
+			type=excluded.type,
+			value=excluded.value,
+			metadata=excluded.metadata,
+			updated_at=excluded.updated_at
+	`, a.ID, a.SessionID, a.ParentID, string(a.Type), a.Value, string(metaBytes), a.CreatedAt, a.UpdatedAt)
+	if err != nil {
+		return AssetNode{}, apperr.Wrap(apperr.StoreWrite, err, "insert/update asset")
 	}
 
-	if s.assets == nil {
-		s.assets = make(map[string]AssetNode)
-	}
-	s.assets[a.ID] = a
 	return a, nil
 }
 
 // ListAssets returns all assets for a given session.
 func (s *Store) ListAssets(ctx context.Context, sessionID string) ([]AssetNode, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	if s.db == nil {
-		var out []AssetNode
-		for _, a := range s.assets {
-			if a.SessionID == sessionID {
-				out = append(out, a)
-			}
-		}
-		sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt < out[j].CreatedAt })
-		return out, nil
-	}
-
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, session_id, parent_id, type, value, metadata, created_at, updated_at
 		FROM assets

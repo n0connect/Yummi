@@ -14,7 +14,6 @@ import (
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/logging"
-	"github.com/n0connect/yummi/orchestrator/internal/migrate"
 	"github.com/n0connect/yummi/orchestrator/internal/pubsub"
 )
 
@@ -42,36 +41,7 @@ type Store struct {
 	activitySubs pubsub.Broker[ActivityEnvelope]
 }
 
-const schema = `
-CREATE TABLE IF NOT EXISTS agent_tasks (
-	id TEXT PRIMARY KEY,
-	session_id TEXT NOT NULL,
-	goal TEXT NOT NULL,
-	status TEXT NOT NULL,
-	plan TEXT,
-	steps_used INTEGER NOT NULL DEFAULT 0,
-	step_budget INTEGER NOT NULL DEFAULT 15,
-	summary TEXT,
-	findings TEXT,
-	question TEXT,
-	last_error TEXT,
-	checkpoint TEXT,
-	tokens_used INTEGER NOT NULL DEFAULT 0,
-	parent_task_id TEXT,
-	finding_records TEXT,
-	created_at INTEGER NOT NULL,
-	updated_at INTEGER NOT NULL
-);`
-
-const activitySchema = `
-CREATE INDEX IF NOT EXISTS idx_tasks_session ON agent_tasks(session_id);
-CREATE TABLE IF NOT EXISTS agent_activity (
-	id TEXT PRIMARY KEY, session_id TEXT NOT NULL, task_id TEXT NOT NULL,
-	parent_task_id TEXT, kind TEXT NOT NULL, summary TEXT NOT NULL,
-	detail TEXT, timestamp INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS idx_activity_session ON agent_activity(session_id);`
-
-// NewStore creates a task store. db may be nil (in-memory only, for tests).
+// NewStore creates a task store on a database that database.Open has prepared.
 // On startup, active top-level tasks are converted to safe, resumable step
 // checkpoints. Active child tasks are stopped so their parent can reconcile
 // the interrupted handoff without double-running side effects.
@@ -80,27 +50,11 @@ func NewStore(db *sql.DB) (*Store, error) {
 		items: make(map[string]Task),
 		db:    db,
 	}
-	if db != nil {
-		if _, err := db.Exec(schema); err != nil {
-			return nil, apperr.Wrap(apperr.StoreSchema, err, "agent schema")
-		}
-		// Migrate existing databases that pre-date the checkpoint/tokens_used columns.
-		for _, column := range []string{
-			"checkpoint TEXT", "tokens_used INTEGER NOT NULL DEFAULT 0", "parent_task_id TEXT", "finding_records TEXT",
-		} {
-			if err := migrate.AddColumn(db, "agent_tasks", column); err != nil {
-				return nil, err
-			}
-		}
-		if _, err := db.Exec(activitySchema); err != nil {
-			return nil, apperr.Wrap(apperr.StoreSchema, err, "agent activity schema")
-		}
-		if err := s.loadFromDB(); err != nil {
-			return nil, apperr.Wrap(apperr.StoreRead, err, "agent load")
-		}
-		if err := s.recoverInterrupted(); err != nil {
-			return nil, apperr.Wrap(apperr.StoreWrite, err, "agent recover interrupted tasks")
-		}
+	if err := s.loadFromDB(); err != nil {
+		return nil, apperr.Wrap(apperr.StoreRead, err, "agent load")
+	}
+	if err := s.recoverInterrupted(); err != nil {
+		return nil, apperr.Wrap(apperr.StoreWrite, err, "agent recover interrupted tasks")
 	}
 	return s, nil
 }
@@ -432,9 +386,6 @@ func (s *Store) Recoverable() []Task {
 }
 
 func (s *Store) persist(t Task) error {
-	if s.db == nil {
-		return nil
-	}
 	plan, _ := json.Marshal(t.Plan)
 	findings, _ := json.Marshal(t.Findings)
 	findingRecords, _ := json.Marshal(t.FindingRecords)
@@ -467,13 +418,11 @@ func (s *Store) RecordActivity(ev ActivityEvent) {
 	if ev.Timestamp == 0 {
 		ev.Timestamp = time.Now().UnixMilli()
 	}
-	if s.db != nil {
-		if _, err := s.db.Exec(
-			`INSERT INTO agent_activity(id,session_id,task_id,parent_task_id,kind,summary,detail,timestamp)
-			 VALUES(?,?,?,?,?,?,?,?)`,
-			ev.ID, ev.SessionID, ev.TaskID, nullActStr(ev.ParentTaskID), string(ev.Kind), ev.Summary, ev.Detail, ev.Timestamp); err != nil {
-			slog.Warn("agent: activity persist failed", "error", err)
-		}
+	if _, err := s.db.Exec(
+		`INSERT INTO agent_activity(id,session_id,task_id,parent_task_id,kind,summary,detail,timestamp)
+		 VALUES(?,?,?,?,?,?,?,?)`,
+		ev.ID, ev.SessionID, ev.TaskID, nullActStr(ev.ParentTaskID), string(ev.Kind), ev.Summary, ev.Detail, ev.Timestamp); err != nil {
+		slog.Warn("agent: activity persist failed", "error", err)
 	}
 	env := ActivityEnvelope{Type: "agent.activity", Event: ev}
 	s.activitySubs.Publish(env)
@@ -483,9 +432,6 @@ func (s *Store) RecordActivity(ev ActivityEvent) {
 func (s *Store) ListActivity(sessionID string, limit int) []ActivityEvent {
 	if limit <= 0 {
 		limit = 200
-	}
-	if s.db == nil {
-		return []ActivityEvent{}
 	}
 	rows, err := s.db.Query(
 		`SELECT id,session_id,task_id,COALESCE(parent_task_id,''),kind,summary,COALESCE(detail,''),timestamp
@@ -519,9 +465,6 @@ func (s *Store) ListActivity(sessionID string, limit int) []ActivityEvent {
 func (s *Store) ListTaskCommandEvidence(taskID string, limit int) []ActivityEvent {
 	if limit <= 0 {
 		limit = 2000
-	}
-	if s.db == nil {
-		return []ActivityEvent{}
 	}
 	rows, err := s.db.Query(
 		`SELECT id,session_id,task_id,COALESCE(parent_task_id,''),kind,summary,COALESCE(detail,''),timestamp
@@ -568,13 +511,9 @@ type SkillUsage struct {
 
 // SkillUsageStats aggregates every ActSkill/ActSkillSuggested activity ever
 // recorded, grouped by skill name (the Summary field both kinds share — see
-// ActSkill's doc comment), ranked by total usage descending. Returns an empty
-// slice (never an error) for a nil-db store, matching ListActivity's own
-// degrade-gracefully convention.
+// ActSkill's doc comment), ranked by total usage descending. A
+// failed read is logged and leaves out what could not be read.
 func (s *Store) SkillUsageStats() []SkillUsage {
-	if s.db == nil {
-		return []SkillUsage{}
-	}
 	rows, err := s.db.Query(
 		`SELECT summary,
 		        SUM(CASE WHEN kind = ? THEN 1 ELSE 0 END),

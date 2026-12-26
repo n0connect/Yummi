@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
 
 // Terminal tools reuse the pentestTool machinery but must NOT be rejected for
@@ -15,7 +16,7 @@ import (
 // Yummi's own logic (real Store/Gate).
 
 func TestTerminalTool_TermRun_DispatchesWithoutTargetGuard(t *testing.T) {
-	store, err := agent.NewStore(nil)
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -53,7 +54,7 @@ func TestTerminalTool_TermRun_DispatchesWithoutTargetGuard(t *testing.T) {
 }
 
 func TestTerminalTool_TermList_NoParamsDispatches(t *testing.T) {
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	task, _ := store.CreateSubtask("sess-1", "list terminals", 5, "")
 
 	mcpExec := &fakeMCPExecer{result: agent.ToolResult{Content: "no open sessions"}}

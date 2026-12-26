@@ -12,13 +12,14 @@ import (
 	"time"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
 
 // The visible step counter must never report more steps than the budget. The
 // ADK's own iteration limit is what stops an exhausted run; the counter is a
 // display ceiling, so an extra final assistant event cannot show e.g. 3/2.
 func TestEinoStepCounterNeverExceedsBudget(t *testing.T) {
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}

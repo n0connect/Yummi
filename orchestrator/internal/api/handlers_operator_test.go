@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
 )
@@ -24,7 +25,7 @@ func TestHandleOperatorBriefingSurfacesAccumulatedKnowledge(t *testing.T) {
 		{Name: "recon", Description: "port scanning", Triggers: []string{"nmap", "scan", "recon"}, Knowledge: "scan first"},
 		{Name: "web", Description: "web assessment", Triggers: []string{"whatweb", "http"}, Knowledge: "fingerprint"},
 	})
-	ks, _ := knowledge.NewStore(nil)
+	ks, _ := knowledge.NewStore(databasetest.New(t))
 	_ = ks.RecordTactic(context.Background(), "nmap -sV 10.0.0.5", "worked", nil, "top ports first")
 	_ = ks.RecordFinding(context.Background(), knowledge.Finding{
 		SessionID: "s1", Severity: "info", Title: "ssh open", Description: "port 22", Source: "operator",
@@ -68,7 +69,7 @@ func TestHandleOperatorBriefingSurfacesAccumulatedKnowledge(t *testing.T) {
 
 func TestHandleOperatorBriefingNoSessionOmitsFindings(t *testing.T) {
 	reg := skill.New(nil)
-	ks, _ := knowledge.NewStore(nil)
+	ks, _ := knowledge.NewStore(databasetest.New(t))
 	r := chi.NewRouter()
 	r.Get("/operator/briefing", HandleOperatorBriefing(reg, ks))
 
@@ -93,7 +94,7 @@ func TestHandleOperatorBriefingNoSessionOmitsFindings(t *testing.T) {
 
 func TestHandleOperatorBriefingRejectsBadSession(t *testing.T) {
 	reg := skill.New(nil)
-	ks, _ := knowledge.NewStore(nil)
+	ks, _ := knowledge.NewStore(databasetest.New(t))
 	r := chi.NewRouter()
 	r.Get("/operator/briefing", HandleOperatorBriefing(reg, ks))
 

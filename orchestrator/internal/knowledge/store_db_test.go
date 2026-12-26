@@ -2,24 +2,15 @@ package knowledge
 
 import (
 	"context"
-	"database/sql"
 	"strings"
 	"testing"
 
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
 
-// dbStore exercises the REAL SQLite path (db != nil), which is what production
-// uses — the map-backed path in the other tests does not cover the SQL queries.
 func dbStore(t *testing.T) *Store {
 	t.Helper()
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	// :memory: gives each connection its own DB unless we pin to one connection.
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = db.Close() })
+	db := databasetest.New(t)
 	s, err := NewStore(db)
 	if err != nil {
 		t.Fatalf("NewStore(db): %v", err)
@@ -166,27 +157,26 @@ func TestDBContextProvenanceRoundTrip(t *testing.T) {
 }
 
 func TestContextUpsertBySessionKeyAndExplicitForget(t *testing.T) {
-	for _, db := range []*sql.DB{nil, openTestDB(t)} {
-		s, err := NewStore(db)
-		if err != nil {
-			t.Fatalf("NewStore: %v", err)
-		}
-		ctx := context.Background()
-		if err := s.RecordContext(ctx, PersistentContext{SessionID: "s1", Key: "map", Value: "v1"}); err != nil {
-			t.Fatalf("record v1: %v", err)
-		}
-		if err := s.RecordContext(ctx, PersistentContext{SessionID: "s1", Key: "map", Value: "v2"}); err != nil {
-			t.Fatalf("record v2: %v", err)
-		}
-		got := s.ListContexts("s1")
-		if len(got) != 1 || got[0].Value != "v2" {
-			t.Fatalf("session/key upsert produced duplicates: %+v", got)
-		}
-		if err := s.DeleteContext(ctx, "s1", "map"); err != nil {
-			t.Fatalf("DeleteContext: %v", err)
-		}
-		if got := s.ListContexts("s1"); len(got) != 0 {
-			t.Fatalf("forgotten context still present: %+v", got)
-		}
+	db := databasetest.New(t)
+	s, err := NewStore(db)
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	ctx := context.Background()
+	if err := s.RecordContext(ctx, PersistentContext{SessionID: "s1", Key: "map", Value: "v1"}); err != nil {
+		t.Fatalf("record v1: %v", err)
+	}
+	if err := s.RecordContext(ctx, PersistentContext{SessionID: "s1", Key: "map", Value: "v2"}); err != nil {
+		t.Fatalf("record v2: %v", err)
+	}
+	got := s.ListContexts("s1")
+	if len(got) != 1 || got[0].Value != "v2" {
+		t.Fatalf("session/key upsert produced duplicates: %+v", got)
+	}
+	if err := s.DeleteContext(ctx, "s1", "map"); err != nil {
+		t.Fatalf("DeleteContext: %v", err)
+	}
+	if got := s.ListContexts("s1"); len(got) != 0 {
+		t.Fatalf("forgotten context still present: %+v", got)
 	}
 }

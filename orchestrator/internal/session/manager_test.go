@@ -5,12 +5,14 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/n0connect/yummi/orchestrator/internal/database"
 )
 
 func testDB(t *testing.T) *Manager {
 	t.Helper()
 	dir := t.TempDir()
-	db, err := OpenDB(filepath.Join(dir, "test.db"))
+	db, err := database.Open(filepath.Join(dir, "test.db"))
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
@@ -80,7 +82,7 @@ func TestOpenDBCreatesDir(t *testing.T) {
 	dbPath := filepath.Join(dir, "sub", "deep", "sessions.db")
 	os.MkdirAll(filepath.Dir(dbPath), 0o755)
 
-	db, err := OpenDB(dbPath)
+	db, err := database.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open db in nested dir: %v", err)
 	}

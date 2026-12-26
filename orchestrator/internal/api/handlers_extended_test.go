@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/session"
 )
@@ -28,7 +29,7 @@ func setupTestRouter(ks *knowledge.Store, sm *session.Manager) *chi.Mux {
 }
 
 func TestAssetsHandlers(t *testing.T) {
-	ks, err := knowledge.NewStore(nil)
+	ks, err := knowledge.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -70,7 +71,7 @@ func TestAssetsHandlers(t *testing.T) {
 }
 
 func TestReportHandler(t *testing.T) {
-	ks, err := knowledge.NewStore(nil)
+	ks, err := knowledge.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -116,7 +117,7 @@ func TestReportHandler(t *testing.T) {
 }
 
 func TestProxyHandlers(t *testing.T) {
-	ks, err := knowledge.NewStore(nil)
+	ks, err := knowledge.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -166,7 +167,7 @@ func TestProxyHandlers(t *testing.T) {
 }
 
 func TestScopeRuleHandlers(t *testing.T) {
-	ks, err := knowledge.NewStore(nil)
+	ks, err := knowledge.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}

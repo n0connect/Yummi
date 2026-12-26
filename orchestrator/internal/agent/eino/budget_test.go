@@ -9,6 +9,7 @@ import (
 	"github.com/cloudwego/eino/adk"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
 
 func TestParseBudgetAnswer(t *testing.T) {
@@ -83,7 +84,7 @@ func TestBudgetPauseQuestionOffersGrantOrStop(t *testing.T) {
 }
 
 func TestClaimRecognizesStepBudgetByPauseKindNotPrefix(t *testing.T) {
-	store, err := agent.NewStore(nil)
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatal(err)
 	}

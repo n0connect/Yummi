@@ -6,59 +6,8 @@ import (
 	"encoding/json"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
-
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
-	"github.com/n0connect/yummi/orchestrator/internal/migrate"
 )
-
-const schema = `
-CREATE TABLE IF NOT EXISTS sessions (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    status TEXT NOT NULL DEFAULT 'active',
-    gateway_level INTEGER NOT NULL DEFAULT 0
-);
-
-CREATE TABLE IF NOT EXISTS audit_log (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    session_id TEXT,
-    timestamp INTEGER NOT NULL,
-    event_type TEXT NOT NULL,
-    actor TEXT NOT NULL,
-    payload TEXT
-);
-
-CREATE TABLE IF NOT EXISTS executions (
-    id TEXT PRIMARY KEY,
-    session_id TEXT NOT NULL,
-    proposal_id TEXT,
-    command TEXT NOT NULL,
-    mode TEXT NOT NULL DEFAULT 'manual_terminal',
-    status TEXT NOT NULL,
-    output TEXT,
-    error TEXT,
-    pinned_ips TEXT,
-    mcp_tool TEXT,
-    mcp_args TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS chat_messages (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    session_id TEXT NOT NULL,
-    role TEXT NOT NULL,
-    content TEXT NOT NULL,
-    payload TEXT,
-    created_at INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_audit_session ON audit_log(session_id);
-CREATE INDEX IF NOT EXISTS idx_executions_session ON executions(session_id);
-CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, id);
-`
 
 // Session represents a pentest engagement.
 type Session struct {
@@ -91,32 +40,6 @@ type ChatMessage struct {
 	Content   string `json:"content"`
 	Payload   string `json:"payload,omitempty"`
 	CreatedAt int64  `json:"created_at"`
-}
-
-// OpenDB opens (or creates) the SQLite database and applies schema.
-func OpenDB(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite3", path+"?_journal_mode=WAL&_busy_timeout=5000")
-	if err != nil {
-		return nil, apperr.Wrap(apperr.StoreOpen, err, "open db")
-	}
-
-	if _, err := db.Exec(schema); err != nil {
-		_ = db.Close()
-		return nil, apperr.Wrap(apperr.StoreSchema, err, "apply schema")
-	}
-
-	// Databases from before pinned addresses and MCP tool calls.
-	for _, column := range []string{"pinned_ips TEXT", "mcp_tool TEXT", "mcp_args TEXT"} {
-		if err := migrate.AddColumn(db, "executions", column); err != nil {
-			_ = db.Close() // the migration error is the one to report
-			return nil, err
-		}
-	}
-
-	// Limit connections for SQLite
-	db.SetMaxOpenConns(1)
-
-	return db, nil
 }
 
 // Manager handles session CRUD operations.

@@ -9,11 +9,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 )
 
 func TestHandleListTacticsAll(t *testing.T) {
-	ks, _ := knowledge.NewStore(nil)
+	ks, _ := knowledge.NewStore(databasetest.New(t))
 	_ = ks.RecordTactic(context.Background(), "nmap -sV 10.0.0.5", "worked", nil, "")
 	r := chi.NewRouter()
 	r.Get("/tactics", HandleListTactics(ks))
@@ -26,7 +27,7 @@ func TestHandleListTacticsAll(t *testing.T) {
 }
 
 func TestHandleListContextAndActivityEmpty(t *testing.T) {
-	ks, _ := knowledge.NewStore(nil)
+	ks, _ := knowledge.NewStore(databasetest.New(t))
 	r := chi.NewRouter()
 	r.Get("/sessions/{sessionID}/context", HandleListContext(ks))
 	req := httptest.NewRequest(http.MethodGet, "/sessions/s1/context", nil)
@@ -38,7 +39,7 @@ func TestHandleListContextAndActivityEmpty(t *testing.T) {
 }
 
 func TestHandleDeleteContext(t *testing.T) {
-	ks, _ := knowledge.NewStore(nil)
+	ks, _ := knowledge.NewStore(databasetest.New(t))
 	_ = ks.RecordContext(context.Background(), knowledge.PersistentContext{SessionID: "s1", Key: "auth-map", Value: "data"})
 	r := chi.NewRouter()
 	r.Delete("/sessions/{sessionID}/context/{key}", HandleDeleteContext(ks))

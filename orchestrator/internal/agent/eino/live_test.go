@@ -12,6 +12,7 @@ import (
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/llm"
 	"github.com/n0connect/yummi/orchestrator/internal/skill"
@@ -50,12 +51,12 @@ func newLiveAgent(t *testing.T, stepBudget int) *liveAgent {
 	if err != nil {
 		t.Fatalf("skills: %v", err)
 	}
-	es := execution.NewStore()
+	es := execution.NewStore(databasetest.New(t))
 	es.SetProcessor(func(ctx context.Context, rec execution.Record) (string, error) {
 		out, err := osexec.CommandContext(ctx, "docker", "exec", "--user", "1000:1000", container, "/bin/bash", "-lc", rec.Command).CombinedOutput()
 		return string(out), err
 	})
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatal(err)
 	}

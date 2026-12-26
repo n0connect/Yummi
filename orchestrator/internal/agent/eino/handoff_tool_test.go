@@ -2,7 +2,6 @@ package eino
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,29 +12,12 @@ import (
 	"testing"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
-
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/llm"
 )
-
-// openTestDB mirrors package agent's own test helper of the same name (that
-// one is unexported and lives in a different package): a real SQLite
-// connection is required here because Store.ListActivity/RecordActivity are
-// no-ops against the nil-db, in-memory-only mode agent.NewStore(nil) gives
-// the rest of this package's tests.
-func openTestDB(t *testing.T) *sql.DB {
-	t.Helper()
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = db.Close() })
-	return db
-}
 
 // scriptedOllama answers the planning questions (llm.Client, Ollama's native chat)
 // with a fixed sequence of replies.
@@ -86,11 +68,11 @@ func newSpecialist(t *testing.T, store *agent.Store, execer agent.Execer, calls 
 }
 
 func TestHandoffTool_DelegatesToSubAgentAndReturnsSummary(t *testing.T) {
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
-	execer := agent.NewStoreExecer(execution.NewStore(), 5*time.Second)
+	execer := agent.NewStoreExecer(execution.NewStore(databasetest.New(t)), 5*time.Second)
 
 	sub := newSpecialist(t, store, execer, scriptedCall{"finish", `{"summary":"web assessed, nothing critical","findings":["server: nginx 1.18"]}`})
 
@@ -136,11 +118,11 @@ func TestHandoffTool_DelegatesToSubAgentAndReturnsSummary(t *testing.T) {
 // happened (live-observed 2026-10-09: one real handoff re-run three extra
 // times for exactly this reason).
 func TestHandoffTool_RecordsIntoTraceOnSuccess(t *testing.T) {
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
-	execer := agent.NewStoreExecer(execution.NewStore(), 5*time.Second)
+	execer := agent.NewStoreExecer(execution.NewStore(databasetest.New(t)), 5*time.Second)
 	sub := newSpecialist(t, store, execer, scriptedCall{"finish", `{"summary":"web assessed"}`})
 	task, err := store.CreateSubtask("sess-1", "top-level goal", 5, "")
 	if err != nil {
@@ -172,7 +154,7 @@ func TestHandoffTool_RecordsIntoTraceOnSuccess(t *testing.T) {
 // attempt happened and produced a real (if unhappy) result, like every
 // other call.
 func TestHandoffTool_RecordsIntoTraceOnSubAgentFailure(t *testing.T) {
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -209,7 +191,7 @@ func TestHandoffTool_RecordsIntoTraceOnSubAgentFailure(t *testing.T) {
 }
 
 func TestHandoffTool_UnknownRoleRejected(t *testing.T) {
-	store, _ := agent.NewStore(nil)
+	store, _ := agent.NewStore(databasetest.New(t))
 	task, _ := store.CreateSubtask("sess-1", "goal", 5, "")
 	ht := newHandoffTool(handoffDeps{
 		taskRef:     taskRef{store: store, sessionID: "sess-1", taskID: task.ID},

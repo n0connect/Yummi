@@ -10,6 +10,7 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/config"
 	"github.com/n0connect/yummi/orchestrator/internal/controlaccess"
+	"github.com/n0connect/yummi/orchestrator/internal/database"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/executor"
 	"github.com/n0connect/yummi/orchestrator/internal/gateway"
@@ -57,7 +58,7 @@ func openServices(ctx context.Context, cfg *config.Config) (*services, error) {
 	if _, err := controlaccess.ParsePeers(cfg.OperatorAllowedPeers); err != nil {
 		return nil, err
 	}
-	db, err := session.OpenDB(cfg.DatabasePath)
+	db, err := database.Open(cfg.DatabasePath)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +66,7 @@ func openServices(ctx context.Context, cfg *config.Config) (*services, error) {
 		db:         db,
 		sessions:   session.NewManager(db),
 		approvals:  conductor.NewApprovalStore(conductor.DefaultApprovalTTL),
-		executions: execution.NewStoreWithDB(db),
+		executions: execution.NewStore(db),
 		bridge:     sandbox.NewBridge(cfg.SandboxContainer),
 		gateway:    newGatewayClient(cfg),
 		// One persistent MCP session into the sandbox container, reached like
@@ -75,8 +76,8 @@ func openServices(ctx context.Context, cfg *config.Config) (*services, error) {
 	}
 	svc.bridge.SetTimeout(cfg.SandboxExecTimeout) // no-op when unset — Bridge keeps its own generous default
 
-	// knowledge owns the world model (targets, findings, procedural memory). It
-	// creates and migrates its tables here so every writer shares one store.
+	// knowledge owns the world model (targets, findings, procedural memory); every
+	// writer shares this one store.
 	if svc.knowledge, err = knowledge.NewStore(db); err != nil {
 		svc.close()
 		return nil, err

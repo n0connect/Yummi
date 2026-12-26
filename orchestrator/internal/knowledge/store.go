@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -12,7 +11,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
-	"github.com/n0connect/yummi/orchestrator/internal/migrate"
 )
 
 // MaxSessionContexts caps the persistent notes one engagement may hold. The cap
@@ -25,108 +23,19 @@ const MaxSessionContexts = 200
 // stale key, then retry.
 var ErrMemoryFull = apperr.New(apperr.MemoryFull, "session memory is full")
 
-// Store owns the world-model tables. db may be nil (in-memory map, for tests).
+// Store owns the world-model tables.
 type Store struct {
-	mu         sync.RWMutex
-	findings   map[string]Finding // id -> finding (mirror of DB for nil-db path)
-	targets    map[string]Target
-	tactics    map[string]Tactic
-	contexts   map[string]PersistentContext
-	assets     map[string]AssetNode
-	scopeRules map[string]ScopeRule
-	embeddings map[string]embeddingRow // key: embeddingKey(sourceTable, sourceID, model)
-	embedder   Embedder                // optional; set via SetEmbedder, used by RecordTactic's embed-on-write hook
+	mu         sync.RWMutex // guards the embedder and its model
+	embedder   Embedder     // optional; set via SetEmbedder, used by RecordTactic's embed-on-write hook
 	embedModel string
 	db         *sql.DB
 }
 
-const schema = `
-CREATE TABLE IF NOT EXISTS targets (
-    id TEXT PRIMARY KEY,
-    session_id TEXT NOT NULL,
-    value TEXT NOT NULL,
-    in_scope INTEGER NOT NULL DEFAULT 1,
-    notes TEXT,
-    created_at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS findings (
-    id TEXT PRIMARY KEY,
-    session_id TEXT NOT NULL,
-    target_id TEXT,
-    severity TEXT NOT NULL,
-    title TEXT NOT NULL,
-    description TEXT,
-    evidence TEXT,
-    source TEXT NOT NULL DEFAULT 'manual',
-    task_id TEXT,
-    created_at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS procedural_memory (
-    id TEXT PRIMARY KEY,
-    tool TEXT NOT NULL,
-    command_pattern TEXT NOT NULL,
-    outcome TEXT NOT NULL,
-    context_tags TEXT,
-    note TEXT,
-    hit_count INTEGER NOT NULL DEFAULT 1,
-    last_used_at INTEGER NOT NULL,
-    created_at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS persistent_context (
-    id TEXT PRIMARY KEY,
-    session_id TEXT NOT NULL,
-    key TEXT NOT NULL,
-    value TEXT NOT NULL,
-    origin TEXT NOT NULL DEFAULT 'agent',
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_k_targets_session ON targets(session_id);
-CREATE INDEX IF NOT EXISTS idx_k_findings_session ON findings(session_id);
-CREATE INDEX IF NOT EXISTS idx_k_procedural_tool ON procedural_memory(tool);
-CREATE INDEX IF NOT EXISTS idx_k_context_session ON persistent_context(session_id);
-`
-
-// NewStore creates a knowledge store. db may be nil (map-backed, tests).
-// On a real db it creates its tables and migrates pre-existing findings
-// rows that lack the provenance columns.
+// NewStore creates a knowledge store on a database that database.Open has prepared.
 func NewStore(db *sql.DB) (*Store, error) {
-	s := &Store{
-		findings:   make(map[string]Finding),
-		targets:    make(map[string]Target),
-		tactics:    make(map[string]Tactic),
-		contexts:   make(map[string]PersistentContext),
-		assets:     make(map[string]AssetNode),
-		scopeRules: make(map[string]ScopeRule),
-		embeddings: make(map[string]embeddingRow),
-		db:         db,
-	}
-	if db != nil {
-		if _, err := db.Exec(schema); err != nil {
-			return nil, apperr.Wrap(apperr.StoreSchema, err, "knowledge schema")
-		}
-		if _, err := db.Exec(embeddingsSchema); err != nil {
-			return nil, apperr.Wrap(apperr.StoreSchema, err, "knowledge embeddings schema")
-		}
-		if _, err := db.Exec(assetsSchema); err != nil {
-			return nil, apperr.Wrap(apperr.StoreSchema, err, "knowledge assets schema")
-		}
-		if _, err := db.Exec(scopeRulesSchema); err != nil {
-			return nil, apperr.Wrap(apperr.StoreSchema, err, "knowledge scope rules schema")
-		}
-		// Databases from before the provenance columns.
-		for _, column := range [][2]string{
-			{"findings", "source TEXT NOT NULL DEFAULT 'manual'"},
-			{"findings", "task_id TEXT"},
-			{"persistent_context", "origin TEXT NOT NULL DEFAULT 'agent'"},
-		} {
-			if err := migrate.AddColumn(db, column[0], column[1]); err != nil {
-				return nil, err
-			}
-		}
-		if err := s.scrubStoredTactics(context.Background()); err != nil {
-			return nil, err
-		}
+	s := &Store{db: db}
+	if err := s.scrubStoredTactics(context.Background()); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
@@ -143,39 +52,22 @@ func (s *Store) RecordFinding(ctx context.Context, f Finding) error {
 	if f.Source == "" {
 		f.Source = "manual"
 	}
-	if s.db != nil {
-		_, err := s.db.ExecContext(ctx,
-			`INSERT INTO findings(id,session_id,target_id,severity,title,description,evidence,source,task_id,created_at)
-			 VALUES(?,?,?,?,?,?,?,?,?,?)`,
-			f.ID, f.SessionID, nullStr(f.TargetID), f.Severity, f.Title, f.Description, f.Evidence, f.Source, nullStr(f.TaskID), f.CreatedAt)
-		if err != nil {
-			return apperr.Wrap(apperr.StoreWrite, err, "record finding")
-		}
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO findings(id,session_id,target_id,severity,title,description,evidence,source,task_id,created_at)
+		 VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		f.ID, f.SessionID, nullStr(f.TargetID), f.Severity, f.Title, f.Description, f.Evidence, f.Source, nullStr(f.TaskID), f.CreatedAt)
+	if err != nil {
+		return apperr.Wrap(apperr.StoreWrite, err, "record finding")
 	}
-	s.mu.Lock()
-	s.findings[f.ID] = f
-	s.mu.Unlock()
 	s.embedAndSave(ctx, "findings", f.ID, strings.TrimSpace(f.Title+" "+f.Description+" "+f.Evidence))
 	return nil
 }
 
 // ListFindings returns a session's findings, newest first.
 func (s *Store) ListFindings(sessionID string) []Finding {
-	if s.db != nil {
-		rows, err := s.db.Query(
-			"SELECT "+findingColumns+" FROM findings p WHERE session_id=? ORDER BY created_at DESC", sessionID)
-		return listRows(rows, err, "list findings", scanFinding)
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]Finding, 0)
-	for _, f := range s.findings {
-		if f.SessionID == sessionID {
-			out = append(out, f)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt > out[j].CreatedAt })
-	return out
+	rows, err := s.db.Query(
+		"SELECT "+findingColumns+" FROM findings p WHERE session_id=? ORDER BY created_at DESC", sessionID)
+	return listRows(rows, err, "list findings", scanFinding)
 }
 
 // CreateTarget stores an in-scope target.
@@ -186,42 +78,25 @@ func (s *Store) CreateTarget(ctx context.Context, t Target) error {
 	if t.CreatedAt == 0 {
 		t.CreatedAt = time.Now().Unix()
 	}
-	if s.db != nil {
-		inScope := 0
-		if t.InScope {
-			inScope = 1
-		}
-		_, err := s.db.ExecContext(ctx,
-			`INSERT INTO targets(id,session_id,value,in_scope,notes,created_at) VALUES(?,?,?,?,?,?)`,
-			t.ID, t.SessionID, t.Value, inScope, t.Notes, t.CreatedAt)
-		if err != nil {
-			return apperr.Wrap(apperr.StoreWrite, err, "create target")
-		}
+	inScope := 0
+	if t.InScope {
+		inScope = 1
 	}
-	s.mu.Lock()
-	s.targets[t.ID] = t
-	s.mu.Unlock()
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO targets(id,session_id,value,in_scope,notes,created_at) VALUES(?,?,?,?,?,?)`,
+		t.ID, t.SessionID, t.Value, inScope, t.Notes, t.CreatedAt)
+	if err != nil {
+		return apperr.Wrap(apperr.StoreWrite, err, "create target")
+	}
 	return nil
 }
 
 // ListTargets returns a session's targets, oldest first.
 func (s *Store) ListTargets(sessionID string) []Target {
-	if s.db != nil {
-		rows, err := s.db.Query(
-			`SELECT id,session_id,value,in_scope,COALESCE(notes,''),created_at
-			 FROM targets WHERE session_id=? ORDER BY created_at`, sessionID)
-		return listRows(rows, err, "list targets", scanTarget)
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]Target, 0)
-	for _, t := range s.targets {
-		if t.SessionID == sessionID {
-			out = append(out, t)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt < out[j].CreatedAt })
-	return out
+	rows, err := s.db.Query(
+		`SELECT id,session_id,value,in_scope,COALESCE(notes,''),created_at
+		 FROM targets WHERE session_id=? ORDER BY created_at`, sessionID)
+	return listRows(rows, err, "list targets", scanTarget)
 }
 
 func nullStr(s string) any {
@@ -262,22 +137,17 @@ func (s *Store) RecordContext(ctx context.Context, pc PersistentContext) error {
 		pc.Origin = "agent"
 	}
 
-	if s.db != nil {
-		_, err := s.db.ExecContext(ctx,
-			`INSERT INTO persistent_context(id,session_id,key,value,origin,created_at,updated_at)
-			 VALUES(?,?,?,?,?,?,?)
-			 ON CONFLICT(id) DO UPDATE SET
-			   value=excluded.value,
-			   origin=excluded.origin,
-			   updated_at=excluded.updated_at`,
-			pc.ID, pc.SessionID, pc.Key, pc.Value, pc.Origin, pc.CreatedAt, pc.UpdatedAt)
-		if err != nil {
-			return apperr.Wrap(apperr.StoreWrite, err, "record context")
-		}
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO persistent_context(id,session_id,key,value,origin,created_at,updated_at)
+		 VALUES(?,?,?,?,?,?,?)
+		 ON CONFLICT(id) DO UPDATE SET
+		   value=excluded.value,
+		   origin=excluded.origin,
+		   updated_at=excluded.updated_at`,
+		pc.ID, pc.SessionID, pc.Key, pc.Value, pc.Origin, pc.CreatedAt, pc.UpdatedAt)
+	if err != nil {
+		return apperr.Wrap(apperr.StoreWrite, err, "record context")
 	}
-	s.mu.Lock()
-	s.contexts[pc.ID] = pc
-	s.mu.Unlock()
 	s.embedAndSave(ctx, "persistent_context", pc.ID, strings.TrimSpace(pc.Key+" "+pc.Value))
 	return nil
 }
@@ -290,51 +160,29 @@ func (s *Store) DeleteContext(ctx context.Context, sessionID, key string) error 
 	if !ok {
 		return apperr.New(apperr.NoteNotFound, "context %q not found in session %s", key, sessionID)
 	}
-	if s.db != nil {
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM embeddings WHERE source_table='persistent_context' AND source_id=?`, pc.ID); err != nil {
-			_ = tx.Rollback()
-			return apperr.Wrap(apperr.StoreWrite, err, "delete context embedding")
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM persistent_context WHERE id=? AND session_id=?`, pc.ID, sessionID); err != nil {
-			_ = tx.Rollback()
-			return apperr.Wrap(apperr.StoreWrite, err, "delete context")
-		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
 	}
-	s.mu.Lock()
-	delete(s.contexts, pc.ID)
-	for embeddingKey, row := range s.embeddings {
-		if row.SourceTable == "persistent_context" && row.SourceID == pc.ID {
-			delete(s.embeddings, embeddingKey)
-		}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM embeddings WHERE source_table='persistent_context' AND source_id=?`, pc.ID); err != nil {
+		_ = tx.Rollback()
+		return apperr.Wrap(apperr.StoreWrite, err, "delete context embedding")
 	}
-	s.mu.Unlock()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM persistent_context WHERE id=? AND session_id=?`, pc.ID, sessionID); err != nil {
+		_ = tx.Rollback()
+		return apperr.Wrap(apperr.StoreWrite, err, "delete context")
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
 	return nil
 }
 
 // ListContexts returns all persistent contexts for a session.
 func (s *Store) ListContexts(sessionID string) []PersistentContext {
-	if s.db != nil {
-		rows, err := s.db.Query(
-			"SELECT "+contextColumns+" FROM persistent_context p WHERE session_id=? ORDER BY updated_at DESC", sessionID)
-		return listRows(rows, err, "list contexts", scanContext)
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]PersistentContext, 0)
-	for _, pc := range s.contexts {
-		if pc.SessionID == sessionID {
-			out = append(out, pc)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
-	return out
+	rows, err := s.db.Query(
+		"SELECT "+contextColumns+" FROM persistent_context p WHERE session_id=? ORDER BY updated_at DESC", sessionID)
+	return listRows(rows, err, "list contexts", scanContext)
 }
 
 // FindContext returns the persistent context for (sessionID, key), if any —
@@ -352,19 +200,6 @@ func (s *Store) FindContext(sessionID, key string) (PersistentContext, bool) {
 func (s *Store) ListAllTactics(limit int) []Tactic {
 	if limit <= 0 {
 		limit = 50
-	}
-	if s.db == nil {
-		s.mu.RLock()
-		out := make([]Tactic, 0, len(s.tactics))
-		for _, t := range s.tactics {
-			out = append(out, t)
-		}
-		s.mu.RUnlock()
-		sort.Slice(out, func(i, j int) bool { return out[i].HitCount > out[j].HitCount })
-		if len(out) > limit {
-			out = out[:limit]
-		}
-		return out
 	}
 	rows, err := s.db.Query(
 		"SELECT "+tacticColumns+" FROM procedural_memory p ORDER BY hit_count DESC, last_used_at DESC LIMIT ?", limit)

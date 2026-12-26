@@ -4,12 +4,12 @@ import (
 	"context"
 	"testing"
 
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
 
 func memStore(t *testing.T) *Store {
 	t.Helper()
-	s, err := NewStore(nil) // in-memory map path
+	s, err := NewStore(databasetest.New(t)) // in-memory map path
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}

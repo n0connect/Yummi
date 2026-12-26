@@ -1,28 +1,16 @@
 package eino
 
 import (
-	"database/sql"
 	"strings"
 	"testing"
 
-	_ "github.com/mattn/go-sqlite3" // driver used across orchestrator (session/execution)
-
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
 
-// priorCalls reads from the durable agent_activity table
-// (Store.ListActivity returns nothing without a real DB behind it), so these
-// tests need an actual in-memory sqlite connection — not agent.NewStore(nil),
-// which is for tests that only touch the in-process task map.
 func openTestStore(t *testing.T) *agent.Store {
 	t.Helper()
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	db.SetMaxOpenConns(1) // see agent.openTestDB's own doc comment for why
-	t.Cleanup(func() { db.Close() })
-	store, err := agent.NewStore(db)
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}

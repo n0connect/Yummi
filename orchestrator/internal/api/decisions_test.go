@@ -3,7 +3,6 @@ package api
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -17,6 +16,7 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/agent/eino"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/config"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/session"
 )
@@ -32,11 +32,11 @@ func newDecisionTestRouter(t *testing.T, ttl time.Duration) (http.Handler, *cond
 	}
 
 	approvals := conductor.NewApprovalStore(ttl)
-	execs := execution.NewStore()
+	execs := execution.NewStore(databasetest.New(t))
 	execs.SetProcessor(func(_ context.Context, _ execution.Record) (string, error) {
 		return "ok", nil
 	})
-	tasks, err := agent.NewStore(nil)
+	tasks, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("task store: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestDecisionsListProjectsAllFiveKinds(t *testing.T) {
 	})
 
 	// 3. egress (execution held on egress)
-	egExecs := execution.NewStore()
+	egExecs := execution.NewStore(databasetest.New(t))
 	egExecs.SetProcessor(func(_ context.Context, _ execution.Record) (string, error) {
 		return "", execution.EgressApprovalRequiredError{Target: "10.0.0.5", IPs: []string{"10.0.0.5"}}
 	})
@@ -547,7 +547,7 @@ func TestDecisionsOutputReleaseListsAllThreatRules(t *testing.T) {
 	})
 
 	// 2. Execution held on multi-rule threat output (real threatscan path in execution.Store).
-	threatExecs := execution.NewStore()
+	threatExecs := execution.NewStore(databasetest.New(t))
 	threatExecs.SetProcessor(func(_ context.Context, _ execution.Record) (string, error) {
 		return multiThreat, nil
 	})
@@ -681,11 +681,7 @@ func TestLegacyDecisionRoutesRemoved(t *testing.T) {
 }
 
 func TestDecisionsAutoApprovePropagatesSetTaskAutoApproveError(t *testing.T) {
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.SetMaxOpenConns(1)
+	db := databasetest.New(t)
 	tasks, err := agent.NewStore(db)
 	if err != nil {
 		t.Fatal(err)

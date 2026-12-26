@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 )
 
@@ -24,7 +25,7 @@ import (
 func approveProposal(t *testing.T, command string) execution.Record {
 	t.Helper()
 	approvals := conductor.NewApprovalStore(0)
-	es := execution.NewStore()
+	es := execution.NewStore(databasetest.New(t))
 	es.SetProcessor(func(context.Context, execution.Record) (string, error) { return "ok", nil })
 
 	proposal := conductor.Proposal{ID: "p1", Command: command, RiskLevel: "low"}

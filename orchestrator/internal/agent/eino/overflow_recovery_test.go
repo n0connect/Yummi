@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
 
 // overflowThenFinish drives a real run through the real HTTP client:
@@ -58,7 +59,7 @@ func (m *overflowThenFinish) handler(w http.ResponseWriter, r *http.Request) {
 }
 
 func TestContextOverflowRecoversIntoCompactedSegment(t *testing.T) {
-	store, err := agent.NewStore(openTestDB(t))
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}

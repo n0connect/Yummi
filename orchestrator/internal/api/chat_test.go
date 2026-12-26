@@ -16,6 +16,8 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/agent/eino"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/config"
+	"github.com/n0connect/yummi/orchestrator/internal/database"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/session"
 )
@@ -193,7 +195,7 @@ func TestChatRoutesFeedbackAroundOperatorTargetPolicy(t *testing.T) {
 
 func openTestManager(t *testing.T) *session.Manager {
 	t.Helper()
-	db, err := session.OpenDB(filepath.Join(t.TempDir(), "test.db"))
+	db, err := database.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
@@ -227,7 +229,7 @@ func TestHandleChatStartTaskIntentCreatesTask(t *testing.T) {
 }
 
 func TestLatestCompletedTaskSelectsServerRecordedOutcome(t *testing.T) {
-	db, err := session.OpenDB(filepath.Join(t.TempDir(), "task-context.db"))
+	db, err := database.Open(filepath.Join(t.TempDir(), "task-context.db"))
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
@@ -271,7 +273,7 @@ func TestLatestCompletedTaskSelectsServerRecordedOutcome(t *testing.T) {
 // gets misread as a fresh start_task (confirmed live — see Task's
 // PendingGuidance doc comment).
 func TestFindActiveTaskRoutesToRunningTask(t *testing.T) {
-	store, err := agent.NewStore(nil)
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("new task store: %v", err)
 	}
@@ -345,7 +347,7 @@ func TestChatAutoModeGatingAndAudit(t *testing.T) {
 		t.Fatalf("new engine: %v", err)
 	}
 	approvals := conductor.NewApprovalStore(0)
-	executions := execution.NewStore()
+	executions := execution.NewStore(databasetest.New(t))
 	runner := eino.NewRunner(nil, nil, nil, eino.Config{})
 	if err := runner.SetApprovalMode(agent.ModeAuto); err != nil {
 		t.Fatalf("set auto mode: %v", err)

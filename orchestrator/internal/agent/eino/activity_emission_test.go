@@ -2,33 +2,13 @@ package eino
 
 import (
 	"context"
-	"database/sql"
 	"strings"
 	"testing"
 
-	_ "github.com/mattn/go-sqlite3" // driver used across orchestrator (session/execution)
-
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
-
-// activityTestStore opens a real in-memory SQLite-backed Store — ListActivity
-// is a DB-only read path (see Store.ListActivity), unlike the pure in-memory
-// task map NewStore(nil) gives every other test in this package, so the
-// activity-emission assertions below need this instead.
-func activityTestStore(t *testing.T) *agent.Store {
-	t.Helper()
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	store, err := agent.NewStore(db)
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	return store
-}
 
 // activity_emission_test.go covers a real gap found live: driving the Eino
 // backend against a real OpenRouter model through a real multi-stage task
@@ -41,7 +21,7 @@ func activityTestStore(t *testing.T) *agent.Store {
 
 // The operator's live view shows a command when it starts and when it is done.
 func TestPipeline_EmitsActCommandAndActCommandDoneOnSuccess(t *testing.T) {
-	store := activityTestStore(t)
+	store := openTestStore(t)
 	task, err := store.CreateSubtask("sess-activity", "scan it", 5, "")
 	if err != nil {
 		t.Fatalf("CreateSubtask: %v", err)
@@ -91,7 +71,7 @@ func TestPipeline_EmitsActCommandAndActCommandDoneOnSuccess(t *testing.T) {
 
 // A blocked command never ran, so the live view must not show it as done.
 func TestPipeline_BlockedCommand_NoActCommandDone(t *testing.T) {
-	store := activityTestStore(t)
+	store := openTestStore(t)
 	task, err := store.CreateSubtask("sess-blocked", "scan it", 5, "")
 	if err != nil {
 		t.Fatalf("CreateSubtask: %v", err)
@@ -160,7 +140,7 @@ func TestUnknownToolHandler_NamesRecoveryPath(t *testing.T) {
 // error propagated all the way up through Eino's ToolsNode as a fatal
 // NodeRunError, aborting the entire task over one overly-broad scan choice.
 func TestPipeline_ExecTimeout_RecoversInsteadOfAbortingTask(t *testing.T) {
-	store, err := agent.NewStore(nil)
+	store, err := agent.NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}

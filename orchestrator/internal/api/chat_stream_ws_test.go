@@ -11,6 +11,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 )
 
@@ -52,7 +53,7 @@ func TestHandleEventsWSDeliversChatStreamDeltas(t *testing.T) {
 		t.Fatalf("new engine: %v", err)
 	}
 
-	executions := execution.NewStore()
+	executions := execution.NewStore(databasetest.New(t))
 
 	wsServer := httptest.NewServer(HandleEventsWS(executions, nil, nil, nil, engine))
 	t.Cleanup(wsServer.Close)

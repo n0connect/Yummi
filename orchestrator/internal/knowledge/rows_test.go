@@ -3,14 +3,12 @@ package knowledge
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"log/slog"
 	"strings"
 	"testing"
 
-	_ "github.com/mattn/go-sqlite3"
-
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/logging"
 )
 
@@ -21,12 +19,7 @@ func TestDamagedRowsAreSkippedAndLogged(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	logging.Setup(&log, slog.LevelInfo)
 
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	db.SetMaxOpenConns(1)
+	db := databasetest.New(t)
 	store, err := NewStore(db)
 	if err != nil {
 		t.Fatal(err)

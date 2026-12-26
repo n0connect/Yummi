@@ -19,9 +19,11 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/n0connect/yummi/orchestrator/internal/api"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/executor"
 	"github.com/n0connect/yummi/orchestrator/internal/gateway"
+	"github.com/n0connect/yummi/orchestrator/internal/session"
 )
 
 // This adapter only translates method signatures to the real SDK session.
@@ -113,7 +115,7 @@ func TestResearchApprovalRealSandboxIntegration(t *testing.T) {
 	if fields["Groups"] != "" {
 		t.Fatalf("sandbox inherited supplementary groups: %s", fields["Groups"])
 	}
-	store := execution.NewStore()
+	store := execution.NewStore(databasetest.New(t))
 	store.SetProcessor(executor.New(nil, pc, nil, researchMCPSession{session}).ProcessFunc())
 	enqueue := func(t *testing.T, url string) execution.Record {
 		t.Helper()

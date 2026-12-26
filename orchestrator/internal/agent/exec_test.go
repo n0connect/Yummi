@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 )
 
@@ -15,7 +16,7 @@ import (
 // the execution store's built-in stub result to ToolResult.
 // No processor is injected — the store's dry-run stub completes automatically.
 func TestStoreExecerStubCompletion(t *testing.T) {
-	es := execution.NewStore()
+	es := execution.NewStore(databasetest.New(t))
 	e := NewStoreExecer(es, 5*time.Second)
 
 	result, err := e.Run(context.Background(), "sess-1", "whoami")
@@ -36,7 +37,7 @@ func TestStoreExecerStubCompletion(t *testing.T) {
 // TestStoreExecerContextCancellation verifies that context cancellation
 // is propagated as a Go error (not a ToolResult.IsError).
 func TestStoreExecerContextCancellation(t *testing.T) {
-	es := execution.NewStore()
+	es := execution.NewStore(databasetest.New(t))
 	e := NewStoreExecer(es, 30*time.Second)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -52,7 +53,7 @@ func TestStoreExecerContextCancellation(t *testing.T) {
 // The store has no processor and processDelay defaults to 300ms; we use a
 // 1ms timeout to force a timeout error.
 func TestStoreExecerTimeout(t *testing.T) {
-	es := execution.NewStore()
+	es := execution.NewStore(databasetest.New(t))
 	e := NewStoreExecer(es, 1*time.Millisecond) // far below 300ms stub delay
 
 	_, err := e.Run(context.Background(), "sess-1", "slow-command")
@@ -71,7 +72,7 @@ func TestStoreExecerIntegration(t *testing.T) {
 }
 
 func TestStoreMCPExecer_StubCompletion(t *testing.T) {
-	es := execution.NewStore()
+	es := execution.NewStore(databasetest.New(t))
 	e := NewStoreMCPExecer(es, 5*time.Second)
 
 	result, err := e.RunMCPTool(context.Background(), "sess-1", "nmap_scan", map[string]any{"target": "10.0.0.5"}, "nmap -sV 10.0.0.5")
@@ -86,7 +87,7 @@ func TestStoreMCPExecer_StubCompletion(t *testing.T) {
 // realShellStore runs each command in a real shell.
 func realShellStore(t *testing.T) *execution.Store {
 	t.Helper()
-	es := execution.NewStore()
+	es := execution.NewStore(databasetest.New(t))
 	es.SetProcessor(func(ctx context.Context, rec execution.Record) (string, error) {
 		out, err := osexec.CommandContext(ctx, "sh", "-c", rec.Command).CombinedOutput()
 		return string(out), err

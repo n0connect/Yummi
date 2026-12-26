@@ -136,55 +136,33 @@ func (s *Store) RecordTactic(ctx context.Context, command, outcome string, tags 
 	now := time.Now().Unix()
 	tagsJSON, _ := json.Marshal(tags)
 
-	if s.db != nil {
-		// Try to bump an existing identical tactic.
-		res, err := s.db.ExecContext(ctx,
-			`UPDATE procedural_memory SET hit_count=hit_count+1, last_used_at=?
-			 WHERE tool=? AND command_pattern=? AND outcome=?`,
-			now, tool, pattern, outcome)
-		if err != nil {
-			return apperr.Wrap(apperr.StoreWrite, err, "bump tactic")
-		}
-		id := uuid.NewString()
-		if n, _ := res.RowsAffected(); n == 0 {
-			_, err = s.db.ExecContext(ctx,
-				`INSERT INTO procedural_memory(id,tool,command_pattern,outcome,context_tags,note,hit_count,last_used_at,created_at)
-				 VALUES(?,?,?,?,?,?,?,?,?)`,
-				id, tool, pattern, outcome, string(tagsJSON), note, 1, now, now)
-			if err != nil {
-				return apperr.Wrap(apperr.StoreWrite, err, "insert tactic")
-			}
-		} else {
-			// Bumped an existing row: re-fetch its id for the embed-on-write hook
-			// below (a bare UPDATE doesn't return the row's id).
-			_ = s.db.QueryRowContext(ctx,
-				`SELECT id FROM procedural_memory WHERE tool=? AND command_pattern=? AND outcome=?`,
-				tool, pattern, outcome).Scan(&id)
-		}
-		s.embedAndSave(ctx, "procedural_memory", id, pattern)
-		return nil
-	}
-
-	// In-memory path: dedup by composite key.
-	s.mu.Lock()
-	for id, tac := range s.tactics {
-		if tac.Tool == tool && tac.CommandPattern == pattern && tac.Outcome == outcome {
-			tac.HitCount++
-			tac.LastUsedAt = now
-			s.tactics[id] = tac
-			s.mu.Unlock()
-			s.embedAndSave(ctx, "procedural_memory", id, pattern)
-			return nil
-		}
+	// Try to bump an existing identical tactic.
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE procedural_memory SET hit_count=hit_count+1, last_used_at=?
+		 WHERE tool=? AND command_pattern=? AND outcome=?`,
+		now, tool, pattern, outcome)
+	if err != nil {
+		return apperr.Wrap(apperr.StoreWrite, err, "bump tactic")
 	}
 	id := uuid.NewString()
-	s.tactics[id] = Tactic{
-		ID: id, Tool: tool, CommandPattern: pattern, Outcome: outcome,
-		ContextTags: tags, Note: note, HitCount: 1, LastUsedAt: now, CreatedAt: now,
+	if n, _ := res.RowsAffected(); n == 0 {
+		_, err = s.db.ExecContext(ctx,
+			`INSERT INTO procedural_memory(id,tool,command_pattern,outcome,context_tags,note,hit_count,last_used_at,created_at)
+			 VALUES(?,?,?,?,?,?,?,?,?)`,
+			id, tool, pattern, outcome, string(tagsJSON), note, 1, now, now)
+		if err != nil {
+			return apperr.Wrap(apperr.StoreWrite, err, "insert tactic")
+		}
+	} else {
+		// Bumped an existing row: re-fetch its id for the embed-on-write hook
+		// below (a bare UPDATE doesn't return the row's id).
+		_ = s.db.QueryRowContext(ctx,
+			`SELECT id FROM procedural_memory WHERE tool=? AND command_pattern=? AND outcome=?`,
+			tool, pattern, outcome).Scan(&id)
 	}
-	s.mu.Unlock()
 	s.embedAndSave(ctx, "procedural_memory", id, pattern)
 	return nil
+
 }
 
 // tacticKey is the form a command takes in procedural memory. ok is false when
@@ -225,25 +203,14 @@ func (s *Store) ListTactics(tool string, limit int) []Tactic {
 	if limit <= 0 {
 		limit = 10
 	}
-	if s.db != nil {
-		// Pull a generous, unranked candidate pool (bounded by
-		// procedureCandidateCap) and rank in Go — a SQL ORDER BY hit_count DESC
-		// LIMIT would truncate BEFORE complexity/outcome are weighed in, so a
-		// low-hit-count-but-high-value tactic could be cut before it's ever
-		// scored.
-		rows, err := s.db.Query(
-			"SELECT "+tacticColumns+" FROM procedural_memory p WHERE tool=? LIMIT ?", tool, procedureCandidateCap)
-		return rankTactics(listRows(rows, err, "list tactics", scanTactic), limit)
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]Tactic, 0)
-	for _, tac := range s.tactics {
-		if tac.Tool == tool {
-			out = append(out, tac)
-		}
-	}
-	return rankTactics(out, limit)
+	// Pull a generous, unranked candidate pool (bounded by
+	// procedureCandidateCap) and rank in Go — a SQL ORDER BY hit_count DESC
+	// LIMIT would truncate BEFORE complexity/outcome are weighed in, so a
+	// low-hit-count-but-high-value tactic could be cut before it's ever
+	// scored.
+	rows, err := s.db.Query(
+		"SELECT "+tacticColumns+" FROM procedural_memory p WHERE tool=? LIMIT ?", tool, procedureCandidateCap)
+	return rankTactics(listRows(rows, err, "list tactics", scanTactic), limit)
 }
 
 // placeholderToken matches a bracketed stand-in token of the shape a half-

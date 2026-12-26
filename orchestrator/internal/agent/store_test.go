@@ -1,33 +1,12 @@
 package agent
 
 import (
-	"database/sql"
 	"strings"
 	"sync"
 	"testing"
 
-	_ "github.com/mattn/go-sqlite3" // driver used across orchestrator (session/execution)
+	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 )
-
-func openTestDB(t *testing.T) *sql.DB {
-	t.Helper()
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	// A bare ":memory:" DSN hands each NEW pooled connection its own private,
-	// empty database (no shared cache) — database/sql opens connections
-	// lazily and can hand a concurrent goroutine a second physical connection
-	// whose schema migration never ran, so its writes silently fail with "no
-	// such table". Any test that exercises concurrent Store access (e.g. a
-	// parallel HANDOFF fan-out, or CreateSubtask from multiple goroutines)
-	// can hit this nondeterministically. Capping the pool at one connection
-	// makes every query go through the exact same in-memory database, the
-	// general fix for the whole package instead of a per-test workaround.
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { db.Close() })
-	return db
-}
 
 // TestGetDoesNotAliasPlanBackingArray is a regression test found via live
 // stress-testing: hammering GET /api/v1/tasks/{id} while an agent task was
@@ -44,7 +23,7 @@ func openTestDB(t *testing.T) *sql.DB {
 // and reads every field of every returned PlanStep while another repeatedly
 // Update()s a plan step's Result/Status in place.
 func TestGetDoesNotAliasPlanBackingArray(t *testing.T) {
-	s, err := NewStore(openTestDB(t))
+	s, err := NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -109,7 +88,7 @@ func TestGetDoesNotAliasPlanBackingArray(t *testing.T) {
 }
 
 func TestStoreCreateGetUpdate(t *testing.T) {
-	s, err := NewStore(openTestDB(t))
+	s, err := NewStore(databasetest.New(t))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -137,7 +116,7 @@ func TestStoreCreateGetUpdate(t *testing.T) {
 }
 
 func TestStoreRejectsInvalidTransition(t *testing.T) {
-	s, _ := NewStore(openTestDB(t))
+	s, _ := NewStore(databasetest.New(t))
 	task, _ := s.Create("sess-1", "goal", 15)
 	// planning → completed is illegal
 	if err := s.Transition(task.ID, StatusCompleted, nil); err == nil {
@@ -146,7 +125,7 @@ func TestStoreRejectsInvalidTransition(t *testing.T) {
 }
 
 func TestStorePersistsAcrossReload(t *testing.T) {
-	db := openTestDB(t)
+	db := databasetest.New(t)
 	s1, _ := NewStore(db)
 	task, _ := s1.Create("sess-1", "goal", 15)
 	_ = s1.Transition(task.ID, StatusPlanned, func(tk *Task) {
@@ -176,7 +155,7 @@ func TestStorePersistsAcrossReload(t *testing.T) {
 // restarts — which for a verdict/oracle_kind field would quietly turn every
 // past Verified finding back into an unlabeled one after a restart.
 func TestFindingRecordsPersistAcrossReload(t *testing.T) {
-	db := openTestDB(t)
+	db := databasetest.New(t)
 	s1, _ := NewStore(db)
 	task, _ := s1.Create("sess-1", "goal", 15)
 	_ = s1.Update(task.ID, func(t *Task) {
@@ -204,7 +183,7 @@ func TestFindingRecordsPersistAcrossReload(t *testing.T) {
 // in memory but vanish across a restart, breaking the operator-discoverability
 // fix this field exists for.
 func TestCreateSubtaskPersistsParentTaskIDAcrossReload(t *testing.T) {
-	db := openTestDB(t)
+	db := databasetest.New(t)
 	s1, _ := NewStore(db)
 	parent, _ := s1.Create("sess-1", "parent goal", 15)
 	sub, err := s1.CreateSubtask("sess-1", "sub goal", 15, parent.ID)
@@ -235,7 +214,7 @@ func TestCreateSubtaskPersistsParentTaskIDAcrossReload(t *testing.T) {
 }
 
 func TestStorePublishesEvents(t *testing.T) {
-	s, _ := NewStore(openTestDB(t))
+	s, _ := NewStore(databasetest.New(t))
 	_, ch, err := s.Subscribe(8)
 	if err != nil {
 		t.Fatalf("subscribe: %v", err)
@@ -248,7 +227,7 @@ func TestStorePublishesEvents(t *testing.T) {
 }
 
 func TestStorePersistenceFailureDoesNotCommitMemoryState(t *testing.T) {
-	db := openTestDB(t)
+	db := databasetest.New(t)
 	s, _ := NewStore(db)
 	task, _ := s.Create("sess", "goal", 5)
 	if err := db.Close(); err != nil {
@@ -264,7 +243,7 @@ func TestStorePersistenceFailureDoesNotCommitMemoryState(t *testing.T) {
 }
 
 func TestRestartStopsChildInsteadOfDoubleResumingIt(t *testing.T) {
-	db := openTestDB(t)
+	db := databasetest.New(t)
 	s, _ := NewStore(db)
 	parent, _ := s.Create("sess", "parent", 5)
 	child, _ := s.CreateSubtask("sess", "child", 5, parent.ID)
@@ -288,7 +267,7 @@ func TestRestartStopsChildInsteadOfDoubleResumingIt(t *testing.T) {
 func TestLeavingAwaitingApprovalClearsThePendingApproval(t *testing.T) {
 	for _, next := range []TaskStatus{StatusRunning, StatusPaused, StatusStopped} {
 		t.Run(string(next), func(t *testing.T) {
-			store, err := NewStore(openTestDB(t))
+			store, err := NewStore(databasetest.New(t))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -344,7 +323,7 @@ func TestSetPendingOutputPreviewCentersOnThreatMatch(t *testing.T) {
 }
 
 func TestLoadFromDBMigratesLegacyStepBudgetPause(t *testing.T) {
-	db := openTestDB(t)
+	db := databasetest.New(t)
 	// Initialize schema via an empty store.
 	if _, err := NewStore(db); err != nil {
 		t.Fatalf("init schema: %v", err)

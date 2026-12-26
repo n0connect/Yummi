@@ -112,7 +112,7 @@ func TestRememberTool_BlocksThreatContent(t *testing.T) {
 // model-facing tool result — the same gap this session's comparative review
 // found and fixed.
 func TestRememberTool_EmitsActContextRejectedOnThreatScanBlock(t *testing.T) {
-	store := activityTestStore(t)
+	store := openTestStore(t)
 	rt := newRememberTool(rememberDeps{
 		taskRef:   taskRef{store: store, sessionID: "sess-blocked", taskID: "t1"},
 		knowledge: nil, origin: "agent"})

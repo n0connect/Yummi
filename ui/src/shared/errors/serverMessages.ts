@@ -25,6 +25,8 @@ export const SERVER_MESSAGES_TR: Record<string, string> = {
   'OR-DB-003': 'Kayıtlı veri okunamadı.',
   'OR-DB-004': 'Değişiklik kaydedilemedi.',
   'OR-DB-005': 'Hasarlı bir veritabanı kaydı atlandı.',
+  'OR-DB-006': 'Veritabanı, güncellemeden önce yedeklenemedi. Boş disk alanını kontrol et.',
+  'OR-DB-007': 'Veritabanını daha yeni bir sürüm yazmış. Açmak için Yummi\'yi güncelle.',
   'OR-SES-001': 'Bu oturum yok.',
   'OR-SES-002': 'Bir olay oturumun denetim kaydına yazılamadı.',
   'OR-EXE-001': 'Şu anda komut çalıştırılamıyor.',
