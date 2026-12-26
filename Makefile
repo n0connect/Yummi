@@ -454,6 +454,30 @@ build: _check-deps $(BIN_DIR)/$(BINARY) $(UI_DIST_DIR)/index.html $(BIN_DIR)/$(O
 	@printf "\n$(DIM)  version $(VERSION)  git $(GIT_SHA)  $(BUILD_DATE)$(RESET)\n"
 	@printf "\n"
 
+# The sandbox tool set is its own image, so that neither a code change nor
+# Docker's cache cleanup can make it download again. It is rebuilt only when its
+# part of sandbox/Dockerfile changes.
+SANDBOX_BASE_IMAGE := yummi/sandbox-base:local
+SANDBOX_RECIPE = $(shell sed -n '/^FROM .* AS burpmcp/,/── image: Yummi/p' sandbox/Dockerfile | cksum | cut -d' ' -f1)
+IMAGE_BUILD = SANDBOX_BASE=$(SANDBOX_BASE_IMAGE) $(COMPOSE) $(COMPOSE_FILES) build gateway sandbox orchestrator yummi-ui docker-proxy
+
+## sandbox-base  Build the sandbox tool set if it is missing or its recipe
+##         changed. REFRESH=1 builds it anew with the newest Kali. ADOPT=1 takes
+##         the tools of the sandbox image that already exists, in seconds.
+.PHONY: sandbox-base
+sandbox-base: _runtime-deps
+	@built="$$($(CONTAINER_ENGINE) image inspect --format '{{ index .Config.Labels "io.yummi.recipe" }}' $(SANDBOX_BASE_IMAGE) 2>/dev/null || true)"; \
+	if [ "$(ADOPT)" = "1" ]; then \
+		printf 'FROM yummi/sandbox:local\n' | $(CONTAINER_ENGINE) build -q --label io.yummi.recipe=$(SANDBOX_RECIPE) -t $(SANDBOX_BASE_IMAGE) - >/dev/null && \
+		$(call log_pass,sandbox,Tool set taken from yummi/sandbox:local.); \
+	elif [ "$(REFRESH)" != "1" ] && [ "$$built" = "$(SANDBOX_RECIPE)" ]; then \
+		$(call log_pass,sandbox,Tool set unchanged — not rebuilt.); \
+	else \
+		$(call log_info,sandbox,Building the tool set (long and large; only when its recipe changes)...); \
+		$(CONTAINER_ENGINE) build -f sandbox/Dockerfile --target toolbox $(if $(filter 1,$(REFRESH)),--pull --no-cache) \
+			--label io.yummi.recipe=$(SANDBOX_RECIPE) -t $(SANDBOX_BASE_IMAGE) . || { $(call log_error,sandbox,Failed to build the tool set.); exit 1; }; \
+	fi
+
 ## start   Start Ollama + runtime services via compose (images built if
 ##         missing; pass BUILD=1 to force rebuild, or 'make rebase' after source edits).
 ##         UI is served at http://localhost:3000 — Yummi is web-managed only.
@@ -486,7 +510,8 @@ start: _runtime-deps _ollama-ensure
 	fi; \
 	if [ "$$need_build" = "1" ]; then \
 		$(call log_info,$(CONTAINER_ENGINE) compose,Building images (BUILD=1 or missing images)...); \
-		set -o pipefail; $(COMPOSE) $(COMPOSE_FILES) build gateway sandbox orchestrator yummi-ui docker-proxy 2>&1 | sed 's/^/  /' || { $(call log_error,$(CONTAINER_ENGINE) compose,Failed to build images.); exit 1; }; \
+		$(MAKE) --no-print-directory sandbox-base || exit 1; \
+		set -o pipefail; $(IMAGE_BUILD) 2>&1 | sed 's/^/  /' || { $(call log_error,$(CONTAINER_ENGINE) compose,Failed to build images.); exit 1; }; \
 		$(call log_pass,$(CONTAINER_ENGINE) compose,Images built successfully.); \
 	else \
 		$(call log_pass,$(CONTAINER_ENGINE) compose,Images already present — skipping build (use BUILD=1 or 'make rebase' to rebuild).); \
@@ -502,7 +527,8 @@ _runtime-deps:
 	@command -v $(CONTAINER_ENGINE) >/dev/null || { printf 'Container engine unavailable\n'; exit 1; }
 	@$(CONTAINER_ENGINE) info >/dev/null 2>&1 || { printf 'Container engine unavailable; start it explicitly\n'; exit 1; }
 
-## rebase  Fast clean restart: down, rebuild images, up — Docker's OWN layer
+## rebase  Fast clean restart: rebuild images, down, up (a failed build leaves
+##         the running stack alone) — Docker's OWN layer
 ##         cache does the work (go mod download / npm install layers are
 ##         skipped when go.sum/package-lock.json haven't changed), so a
 ##         source-only change rebuilds in seconds instead of minutes. Use
@@ -519,13 +545,13 @@ _runtime-deps:
 ##         processes (unlike `close`) — reach for `make clean` or
 ##         `docker system prune` yourself if you actually need a
 ##         from-scratch rebuild.
-rebase: _check-deps _container-ensure _ollama-ensure
+rebase: _check-deps _container-ensure _ollama-ensure sandbox-base
 	@$(call log_section,Rebase — fast clean restart)
+	@$(call log_info,$(CONTAINER_ENGINE) compose,Rebuilding images (Docker layer cache reused)...)
+	@set -o pipefail; $(IMAGE_BUILD) 2>&1 | sed 's/^/  /' || { $(call log_error,$(CONTAINER_ENGINE) compose,Failed to build images.); exit 1; }
+	@$(call log_pass,$(CONTAINER_ENGINE) compose,Images built successfully.)
 	@$(call log_info,$(CONTAINER_ENGINE) compose,Stopping containers (image cache untouched)...)
 	@set -o pipefail; $(COMPOSE) $(COMPOSE_FILES) down --remove-orphans 2>&1 | sed 's/^/  /' || true
-	@$(call log_info,$(CONTAINER_ENGINE) compose,Rebuilding images (Docker layer cache reused)...)
-	@set -o pipefail; $(COMPOSE) $(COMPOSE_FILES) build gateway sandbox orchestrator yummi-ui docker-proxy 2>&1 | sed 's/^/  /' || { $(call log_error,$(CONTAINER_ENGINE) compose,Failed to build images.); exit 1; }
-	@$(call log_pass,$(CONTAINER_ENGINE) compose,Images built successfully.)
 	@$(call log_info,$(CONTAINER_ENGINE) compose,Bringing up all services in background...)
 	@set -o pipefail; $(COMPOSE) $(COMPOSE_FILES) up -d gateway sandbox orchestrator yummi-ui docker-proxy 2>&1 | sed 's/^/  /' || { $(call log_error,$(CONTAINER_ENGINE) compose,Failed to start services.); exit 1; }
 	@$(call log_pass,services,Running — UI on http://localhost:3000)

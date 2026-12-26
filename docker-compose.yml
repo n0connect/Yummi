@@ -91,6 +91,8 @@ services:
     build:
       context: .
       dockerfile: sandbox/Dockerfile
+      args:
+        SANDBOX_BASE: ${SANDBOX_BASE:-toolbox}
     image: yummi/sandbox:local
     command: ["/usr/local/bin/entrypoint.sh"]
     # entrypoint.sh execs websockify as its final step, making it PID 1 —

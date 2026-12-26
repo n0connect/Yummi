@@ -17,6 +17,13 @@
 # way — this container's default route still goes through gateway, same as
 # before.
 
+# The file has two parts. "toolbox" is the Kali tool set: tens of minutes and
+# gigabytes to build, and it changes rarely. The image itself only adds Yummi's
+# own files on top. `make` keeps toolbox as its own tagged image and passes it
+# as SANDBOX_BASE, so that a code change never downloads the tools again. Without
+# the argument everything is built from this file, as CI and releases do.
+ARG SANDBOX_BASE=toolbox
+
 FROM golang:1.27.5-bookworm AS mcpbuilder
 WORKDIR /build
 COPY sandbox-mcp/go.mod sandbox-mcp/go.sum ./
@@ -73,7 +80,7 @@ RUN git init -q . && \
     mkdir -p /out && \
     cp build/libs/burp-mcp-all.jar libs/mcp-proxy-all.jar /out/
 
-FROM kalilinux/kali-rolling:latest
+FROM kalilinux/kali-rolling:latest AS toolbox
 
 LABEL org.opencontainers.image.title="Yummi sandbox"
 LABEL org.opencontainers.image.description="Unified Kali pentest + desktop container — agent exec and browser-reached XFCE desktop share this one environment, network traffic gated by gateway"
@@ -81,6 +88,10 @@ LABEL org.opencontainers.image.licenses="Apache-2.0"
 LABEL org.opencontainers.image.source="https://github.com/n0connect/yummi"
 
 ENV DEBIAN_FRONTEND=noninteractive
+
+# A rolling mirror drops a download now and then; one of them must not throw away
+# the whole layer.
+RUN printf 'Acquire::Retries "5";\n' > /etc/apt/apt.conf.d/80-retries
 
 # Pentest tool set plus the desktop stack: xfce4 (window manager + panel +
 # session), a terminal and file manager, tigervnc (the VNC server), novnc +
@@ -609,6 +620,9 @@ RUN mkdir -p /usr/share/backgrounds/yummi && \
       -font DejaVu-Sans-Mono -pointsize 26 -fill '#6b7a80' \
       -annotate +0+70 'OFFENSIVE SECURITY OPERATIONS & AI RANGE' \
       /usr/share/backgrounds/yummi/wallpaper.png
+
+# ── image: Yummi's files on the toolbox ─────────────────────────────────────
+FROM ${SANDBOX_BASE}
 
 COPY sandbox/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod 0755 /usr/local/bin/entrypoint.sh
