@@ -852,13 +852,19 @@ _test-ui: $(UI_DIR)/node_modules
 	@set -o pipefail; cd $(UI_DIR) && unset VITE_YUMMI_LANG; npm test 2>&1 | sed 's/^/  /' || { $(call log_error,test,UI tests failed.); exit 1; }
 	@$(call log_pass,test,UI tests passed.)
 
+_gen-openapi:
+	@$(call log_info,openapi,Generating OpenAPI 3.1 spec and TypeScript types...)
+	@cd orchestrator && go run ./cmd/openapi-gen -out ../ui/openapi.json
+	@cd $(UI_DIR) && npm run gen:api
+	@$(call log_pass,openapi,OpenAPI spec and UI types updated.)
+
 _test-brain:
 	@if ! command -v uv >/dev/null 2>&1; then \
 		$(call log_warn,test,uv is not installed -- skipping brain tests (brain/ is an optional component). Install from https://docs.astral.sh/uv/getting-started/installation/); \
 		exit 0; \
 	fi
-	@$(call log_info,test,Running brain (LangGraph) tests...)
-	@set -o pipefail; cd brain && uv sync --quiet && uv run pytest tests/ 2>&1 | sed 's/^/  /' || { $(call log_error,test,Brain tests failed.); exit 1; }
+	@$(call log_info,test,Running brain (LangGraph) lint and tests...)
+	@set -o pipefail; cd brain && uv sync --quiet && uv run ruff check src tests 2>&1 | sed 's/^/  /' && uv run pytest tests/ 2>&1 | sed 's/^/  /' || { $(call log_error,test,Brain tests failed.); exit 1; }
 	@$(call log_pass,test,Brain tests passed.)
 
 # ── Ollama lifecycle (internal) ───────────────────────────────────────────────

@@ -18,18 +18,13 @@ from __future__ import annotations
 import json
 
 import pytest
-from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from conftest import FakeToolCallingModel as _FakeToolCallingModel
 from langchain_core.messages import AIMessage
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import StateGraph
 
 from yummi_brain import graph, persona
-
-
-class _FakeToolCallingModel(GenericFakeChatModel):
-    def bind_tools(self, tools, **kwargs):  # noqa: ANN001, ANN003
-        return self
 
 
 @pytest.mark.asyncio

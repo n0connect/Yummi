@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/n0connect/yummi/orchestrator/internal/database"
@@ -508,72 +509,63 @@ func TestSubscribeReceivesLifecycleEvents(t *testing.T) {
 // before the terminal event ever arrives.
 func TestHeartbeatPublishesElapsedSecsWhileRunning(t *testing.T) {
 	store := NewStore(databasetest.New(t))
-	// ElapsedSecs has whole-second granularity (fine for a UI counter on a
-	// real, seconds-to-minutes command), so the heartbeat interval and block
-	// duration here are chosen to actually cross a second boundary rather
-	// than staying sub-second and testing nothing.
-	store.heartbeatInterval = 300 * time.Millisecond
-	// Long enough that at least one heartbeat falls past the one-second mark:
-	// with a 1.2s command the last heartbeat could land at ~0.9s and report 0,
-	// which made this test flaky under load (2026-10-09). 2.5s guarantees a
-	// nonzero elapsed reading, and the deadline below leaves headroom.
-	blockFor := 2500 * time.Millisecond
+	synctest.Test(t, func(t *testing.T) {
+		store.heartbeatInterval = 300 * time.Millisecond
+		blockFor := 2500 * time.Millisecond
 
-	store.SetProcessor(func(ctx context.Context, rec Record) (string, error) {
-		time.Sleep(blockFor)
-		return "done", nil
-	})
+		store.SetProcessor(func(ctx context.Context, rec Record) (string, error) {
+			time.Sleep(blockFor)
+			return "done", nil
+		})
 
-	subID, events, err := store.Subscribe(32)
-	if err != nil {
-		t.Fatalf("subscribe: %v", err)
-	}
-	defer store.Unsubscribe(subID)
+		subID, events, err := store.Subscribe(32)
+		if err != nil {
+			t.Fatalf("subscribe: %v", err)
+		}
+		defer store.Unsubscribe(subID)
 
-	rec, err := store.Enqueue(context.Background(), "s1", "p1", "nikto -h target.test", "assistant_loop")
-	if err != nil {
-		t.Fatalf("enqueue: %v", err)
-	}
+		rec, err := store.Enqueue(context.Background(), "s1", "p1", "nikto -h target.test", "assistant_loop")
+		if err != nil {
+			t.Fatalf("enqueue: %v", err)
+		}
 
-	var runningEvents []int64
-	sawCompleted := false
-	deadline := time.Now().Add(15 * time.Second)
-	for !sawCompleted && time.Now().Before(deadline) {
-		select {
-		case evt := <-events:
-			if evt.Record.ID != rec.ID {
-				continue
-			}
-			switch evt.Type {
-			case "execution.running":
-				runningEvents = append(runningEvents, evt.Record.ElapsedSecs)
-			case "execution.completed":
-				sawCompleted = true
-				if evt.Record.Output != "done" {
-					t.Fatalf("completed output = %q, want %q", evt.Record.Output, "done")
+		var runningEvents []int64
+		sawCompleted := false
+		deadline := time.Now().Add(15 * time.Second)
+		for !sawCompleted && time.Now().Before(deadline) {
+			select {
+			case evt := <-events:
+				if evt.Record.ID != rec.ID {
+					continue
 				}
+				switch evt.Type {
+				case "execution.running":
+					runningEvents = append(runningEvents, evt.Record.ElapsedSecs)
+				case "execution.completed":
+					sawCompleted = true
+					if evt.Record.Output != "done" {
+						t.Fatalf("completed output = %q, want %q", evt.Record.Output, "done")
+					}
+				}
+			case <-time.After(10 * time.Millisecond):
 			}
-		case <-time.After(10 * time.Millisecond):
 		}
-	}
-	if !sawCompleted {
-		t.Fatal("execution never completed")
-	}
-	// The initial "execution.running" (fired once, the instant the command
-	// starts) plus at least one heartbeat republish is the minimum proof the
-	// mechanism fires at all for a ~1.2s command against a 300ms heartbeat.
-	if len(runningEvents) < 2 {
-		t.Fatalf("expected the initial execution.running plus at least one heartbeat for a %v-long command with a %v heartbeat, got %d: %v",
-			blockFor, store.heartbeatInterval, len(runningEvents), runningEvents)
-	}
-	for i := 1; i < len(runningEvents); i++ {
-		if runningEvents[i] < runningEvents[i-1] {
-			t.Fatalf("elapsed_secs must never decrease across heartbeats, got %v", runningEvents)
+		if !sawCompleted {
+			t.Fatal("execution never completed")
 		}
-	}
-	if runningEvents[len(runningEvents)-1] == 0 {
-		t.Fatalf("expected the last heartbeat before a %v command completed to report a nonzero elapsed_secs, got %v", blockFor, runningEvents)
-	}
+		if len(runningEvents) < 2 {
+			t.Fatalf("expected the initial execution.running plus at least one heartbeat for a %v-long command with a %v heartbeat, got %d: %v",
+				blockFor, store.heartbeatInterval, len(runningEvents), runningEvents)
+		}
+		for i := 1; i < len(runningEvents); i++ {
+			if runningEvents[i] < runningEvents[i-1] {
+				t.Fatalf("elapsed_secs must never decrease across heartbeats, got %v", runningEvents)
+			}
+		}
+		if runningEvents[len(runningEvents)-1] == 0 {
+			t.Fatalf("expected the last heartbeat before a %v command completed to report a nonzero elapsed_secs, got %v", blockFor, runningEvents)
+		}
+	})
 }
 
 // TestOutputSinkPublishesExecutionOutputEvents proves the output-chunk side

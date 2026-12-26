@@ -173,3 +173,29 @@ jobs:
         working-directory: ui
       - run: npm run build
         working-directory: ui
+
+  brain:
+    name: Python (brain)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+        working-directory: brain
+      - run: uv run ruff check src tests
+        working-directory: brain
+      - run: uv run pytest
+        working-directory: brain
+
+  infra-lint:
+    name: Shell & Dockerfile lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ShellCheck
+        run: shellcheck -S warning scripts/*.sh sandbox/*.sh
+      - name: Hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: orchestrator/Dockerfile gateway/Dockerfile sandbox/Dockerfile ui/Dockerfile
+          failure-threshold: error

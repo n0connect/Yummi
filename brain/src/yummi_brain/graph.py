@@ -21,11 +21,13 @@ import json
 import sys
 from typing import Any, Awaitable, Callable, Literal, TypedDict, TypeVar
 
+from langchain.agents import create_agent
+from langchain_core.messages import AIMessage
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, StateGraph
-from langgraph.prebuilt import create_react_agent
 from langgraph.types import Command
 
 from . import config, log
@@ -53,6 +55,8 @@ async def _with_retry(call: Callable[[], Awaitable[_T]], *, attempts: int = 3, b
     while True:
         try:
             return await call()
+        except GraphRecursionError:
+            raise
         except Exception as e:  # noqa: BLE001 - intentionally broad, see docstring
             log.failure(logger, Code.MODEL_CALL_FAILED, f"attempt {attempt}/{attempts}: {e}")
             if attempt >= attempts:
@@ -410,7 +414,7 @@ def _specialist_node(role: str, llm: ChatOpenAI, tools: list, pz: Persona):
         # LangGraph version's create_react_agent prompt= accepts a
         # per-call callable.
         system = _specialist_system(role, pz, sub, state["session_id"], state["goal"])
-        agent = create_react_agent(llm, tools, prompt=system)
+        agent = create_agent(llm, tools, system_prompt=system)
         # recursion_limit here bounds ONE specialist's own internal ReAct
         # turns — separate from, and not covered by, the outer graph's own
         # recursion_limit (main.py's config, which only counts
@@ -423,13 +427,24 @@ def _specialist_node(role: str, llm: ChatOpenAI, tools: list, pz: Persona):
         # API quota. 10 is generous for the kind of single-target
         # reconnaissance/assessment step this graph asks one specialist to
         # do per turn.
-        result = await _with_retry(
-            lambda: agent.ainvoke({"messages": state["messages"]}, config={"recursion_limit": 10})
-        )
+        try:
+            result = await _with_retry(
+                lambda: agent.ainvoke({"messages": state["messages"]}, config={"recursion_limit": 10})
+            )
+            new_messages = [*result["messages"][len(state["messages"]) :]]
+        except GraphRecursionError:
+            new_messages = [
+                AIMessage(
+                    content=(
+                        f"Specialist '{role}' reached its step limit without completing the subtask; "
+                        "need more steps or a different approach."
+                    )
+                )
+            ]
         return Command(
             goto="supervisor",
             update={
-                "messages": [*result["messages"][len(state["messages"]) :]],
+                "messages": new_messages,
                 "plan": _mark_step_done(state.get("plan", []), role),
             },
         )

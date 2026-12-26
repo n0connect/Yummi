@@ -384,10 +384,12 @@ func TestProcessFunc_MCPRecord_DispatchesToSandboxMCP(t *testing.T) {
 	})
 	pc := gateway.NewClient(socket)
 
-	fakeMCP := &fakeSandboxMCPClient{
-		result: &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Nmap done: 1 host up"}}},
-	}
-	e := New(sandbox.NewBridge("unused"), pc, nil, fakeMCP)
+	var calledTool string
+	mcpClient := newInMemoryMCPClient(t, "nmap_scan", func(_ context.Context, _ *mcp.CallToolRequest, _ map[string]any) (*mcp.CallToolResult, any, error) {
+		calledTool = "nmap_scan"
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Nmap done: 1 host up"}}}, nil, nil
+	})
+	e := New(sandbox.NewBridge("unused"), pc, nil, mcpClient)
 
 	rec := execution.Record{
 		ID: "rec-1", SessionID: "sess-1", Command: "nmap -sV 127.0.0.1",
@@ -400,8 +402,8 @@ func TestProcessFunc_MCPRecord_DispatchesToSandboxMCP(t *testing.T) {
 	if !strings.Contains(output, "Nmap done") {
 		t.Fatalf("output = %q, want it to contain the MCP result text", output)
 	}
-	if fakeMCP.calledTool != "nmap_scan" {
-		t.Fatalf("sandboxMCP.CallTool called with tool = %q, want nmap_scan", fakeMCP.calledTool)
+	if calledTool != "nmap_scan" {
+		t.Fatalf("sandboxMCP.CallTool called with tool = %q, want nmap_scan", calledTool)
 	}
 }
 
@@ -421,10 +423,10 @@ func TestProcessFunc_MCPRecord_SurfacesStderrOnFailure(t *testing.T) {
 	})
 	pc := gateway.NewClient(socket)
 
-	fakeMCP := &fakeSandboxMCPClient{
-		result: &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "Failed to resolve host"}}},
-	}
-	e := New(sandbox.NewBridge("unused"), pc, nil, fakeMCP)
+	mcpClient := newInMemoryMCPClient(t, "nmap_scan", func(_ context.Context, _ *mcp.CallToolRequest, _ map[string]any) (*mcp.CallToolResult, any, error) {
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "Failed to resolve host"}}}, nil, nil
+	})
+	e := New(sandbox.NewBridge("unused"), pc, nil, mcpClient)
 
 	rec := execution.Record{
 		ID: "rec-1", SessionID: "sess-1", Command: "nmap -sV 10.0.0.9",
@@ -446,10 +448,12 @@ func TestProcessFunc_MCPRecord_SurfacesStderrOnFailure(t *testing.T) {
 // pure local file analysis, nothing for the gateway to scope-check, but the
 // old code required a target field regardless and blocked on its absence.
 func TestProcessFunc_MCPRecord_NoTargetToolSkipsScopeCheck(t *testing.T) {
-	fakeMCP := &fakeSandboxMCPClient{
-		result: &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "checksec: NX enabled, PIE enabled"}}},
-	}
-	e := New(sandbox.NewBridge("unused"), nil, nil, fakeMCP)
+	var calledTool string
+	mcpClient := newInMemoryMCPClient(t, "checksec_audit", func(_ context.Context, _ *mcp.CallToolRequest, _ map[string]any) (*mcp.CallToolResult, any, error) {
+		calledTool = "checksec_audit"
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "checksec: NX enabled, PIE enabled"}}}, nil, nil
+	})
+	e := New(sandbox.NewBridge("unused"), nil, nil, mcpClient)
 
 	rec := execution.Record{
 		ID: "rec-1", SessionID: "sess-1", Command: "checksec --file=/tmp/bin",
@@ -462,8 +466,8 @@ func TestProcessFunc_MCPRecord_NoTargetToolSkipsScopeCheck(t *testing.T) {
 	if !strings.Contains(output, "NX enabled") {
 		t.Fatalf("output = %q, want it to contain the MCP result text", output)
 	}
-	if fakeMCP.calledTool != "checksec_audit" {
-		t.Fatalf("sandboxMCP.CallTool called with tool = %q, want checksec_audit", fakeMCP.calledTool)
+	if calledTool != "checksec_audit" {
+		t.Fatalf("sandboxMCP.CallTool called with tool = %q, want checksec_audit", calledTool)
 	}
 }
 
@@ -622,21 +626,37 @@ func TestProcessFuncThreadsOutputSinkIntoBridge(t *testing.T) {
 	}
 }
 
-// fakeSandboxMCPClient is a real, self-contained test double for the
-// sandboxMCPClient interface — not a mock of Yummi's own sandboxmcp.Client,
-// which is exercised for real in internal/sandboxmcp's own test suite via
-// the SDK's in-memory transport. This satisfies the project's no-mocks
-// convention: no framework, no behavior assertions baked into a mock — just
-// a plain struct recording what it was called with.
-type fakeSandboxMCPClient struct {
-	calledTool string
-	calledArgs map[string]any
-	result     *mcp.CallToolResult
-	err        error
+// inMemoryMCPClient runs a real MCP server and client over the SDK's
+// mcp.NewInMemoryTransports so executor tests exercise the real JSON-RPC MCP
+// wire protocol without a hand-written fake client.
+type inMemoryMCPClient struct {
+	session *mcp.ClientSession
 }
 
-func (f *fakeSandboxMCPClient) CallTool(_ context.Context, tool string, args map[string]any) (*mcp.CallToolResult, error) {
-	f.calledTool = tool
-	f.calledArgs = args
-	return f.result, f.err
+func (c *inMemoryMCPClient) CallTool(ctx context.Context, tool string, args map[string]any) (*mcp.CallToolResult, error) {
+	return c.session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+}
+
+func newInMemoryMCPClient(t *testing.T, toolName string, handler mcp.ToolHandlerFor[map[string]any, any]) *inMemoryMCPClient {
+	t.Helper()
+	ctx := context.Background()
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test-sandbox-mcp", Version: "0.0.1"}, nil)
+	mcp.AddTool(srv, &mcp.Tool{Name: toolName, Description: "test tool"}, handler)
+
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	serverSession, err := srv.Connect(ctx, serverTransport, nil)
+	if err != nil {
+		t.Fatalf("connect in-memory MCP server: %v", err)
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-orchestrator", Version: "0.0.1"}, nil)
+	clientSession, err := client.Connect(ctx, clientTransport, nil)
+	if err != nil {
+		_ = serverSession.Close()
+		t.Fatalf("connect in-memory MCP client: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = clientSession.Close()
+		_ = serverSession.Close()
+	})
+	return &inMemoryMCPClient{session: clientSession}
 }

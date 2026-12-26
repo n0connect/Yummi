@@ -318,10 +318,10 @@ func joinURL(base, path string) (string, error) {
 	if err != nil {
 		return "", apperr.Wrap(apperr.URLInvalid, err, "parse YUMMI_UI_URL")
 	}
-	u.Path = strings.TrimRight(u.Path, "/") + path
-	u.RawQuery = ""
-	u.Fragment = ""
-	return u.String(), nil
+	joined := u.JoinPath(path)
+	joined.RawQuery = ""
+	joined.Fragment = ""
+	return joined.String(), nil
 }
 
 func openAppWindow(targetURL string) error {
