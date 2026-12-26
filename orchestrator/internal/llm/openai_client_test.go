@@ -244,18 +244,60 @@ func TestOpenAIClientNilSafe(t *testing.T) {
 }
 
 func TestOpenAIClientSetsOpenRouterHeaders(t *testing.T) {
-	// openrouter.ai isn't reachable in a unit test, so this only verifies the
-	// request-building logic (newRequest) sets the right headers for that
-	// host — it doesn't perform a real network call.
-	client := NewOpenAIClient("https://openrouter.ai/api/v1", "m", "k", 0, 0)
-	req, err := client.newRequest(context.Background(), map[string]any{"model": "m"})
-	if err != nil {
-		t.Fatalf("newRequest failed: %v", err)
+	// Verify providerTransport injects OpenRouter headers and keeps the bearer
+	// token on requests targeting openrouter.ai without touching the network.
+	var captured *http.Request
+	tr := providerTransport{
+		headers: DetectProvider("https://openrouter.ai/api/v1", "sk-or-test").Headers(),
+		base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			captured = req
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       http.NoBody,
+				Header:     make(http.Header),
+			}, nil
+		}),
 	}
-	if req.Header.Get("HTTP-Referer") == "" {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "https://openrouter.ai/api/v1/chat/completions", http.NoBody)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer sk-or-test")
+	if _, err := tr.RoundTrip(req); err != nil {
+		t.Fatalf("RoundTrip failed: %v", err)
+	}
+	if captured == nil {
+		t.Fatal("expected request to reach base transport")
+	}
+	if captured.Header.Get("HTTP-Referer") == "" {
 		t.Error("expected HTTP-Referer header for openrouter.ai target")
 	}
-	if req.Header.Get("X-Title") == "" {
+	if captured.Header.Get("X-Title") == "" {
 		t.Error("expected X-Title header for openrouter.ai target")
 	}
+	if got := captured.Header.Get("Authorization"); got != "Bearer sk-or-test" {
+		t.Errorf("Authorization = %q, want Bearer sk-or-test", got)
+	}
 }
+
+func TestOpenAIClientContextOverflowErrorIsRecognized(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"error":{"message":"This model's maximum context length is 32768 tokens.","code":"context_length_exceeded"}}`)
+	}))
+	defer server.Close()
+
+	client := NewOpenAIClient(server.URL, "m", "k", 0, 0)
+	_, err := client.Chat(context.Background(), "s", "u")
+	if err == nil {
+		t.Fatal("expected error for HTTP 400 context overflow")
+	}
+	if !IsContextOverflow(err) {
+		t.Fatalf("IsContextOverflow(%q) = false, want true", err)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }

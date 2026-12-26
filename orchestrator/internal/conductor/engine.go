@@ -442,6 +442,16 @@ func readAnswer(raw string, operatorTurn bool) (resp ChatResponse, reminder stri
 }
 
 func (e *Engine) chatWithLLMHistory(ctx context.Context, sessionID, turnID string, history []llm.Message, operatorTurn bool) (ChatResponse, error) {
+	if tb, ok := e.llmClient.(ToolCallingBackend); ok {
+		resp, handled, err := e.chatWithNativeTools(ctx, tb, sessionID, turnID, history, operatorTurn)
+		if err != nil {
+			return ChatResponse{}, err
+		}
+		if handled {
+			return resp, nil
+		}
+	}
+
 	system := e.buildSystemPrompt()
 	var buf strings.Builder
 	sent := 0
@@ -506,6 +516,16 @@ func noCommandRan(question string) ChatResponse {
 // they're already a degraded path where perceived-progress polish matters
 // far less than keeping the diff (and risk surface) small.
 func (e *Engine) chatWithLLM(ctx context.Context, sessionID, message string) (ChatResponse, error) {
+	if tb, ok := e.llmClient.(ToolCallingBackend); ok {
+		resp, handled, err := e.chatWithNativeTools(ctx, tb, sessionID, "", []llm.Message{{Role: "user", Content: message}}, true)
+		if err != nil {
+			return ChatResponse{}, err
+		}
+		if handled {
+			return resp, nil
+		}
+	}
+
 	system := e.buildSystemPrompt()
 	var buf strings.Builder
 	sent := 0
@@ -653,31 +673,27 @@ func parseStructuredResponse(raw string) (ChatResponse, bool) {
 	return ChatResponse{}, false
 }
 
-// buildSystemPrompt composes the runtime system prompt from persona files.
-func (e *Engine) buildSystemPrompt() string {
+// buildPersonaPromptBase composes the shared persona, environment, egress,
+// methodology, and boundary guidance used by both the native tool-calling
+// prompt and the legacy JSON-format prompt.
+func (e *Engine) buildPersonaPromptBase() (base, languageRule, methodology, boundaries string) {
 	identity := e.persona.Identity
 	if identity == "" {
 		identity = "Yummi"
 	}
 
-	methodology := ""
 	for i, step := range e.persona.Methodology {
 		if step != "" {
 			methodology += fmt.Sprintf("%d. %s\n", i+1, step)
 		}
 	}
 
-	boundaries := ""
 	for _, b := range e.persona.Boundaries {
 		if b != "" {
 			boundaries += "- " + b + "\n"
 		}
 	}
 
-	// Role/disposition come from core_identity.yaml's character block — behavioral
-	// guidance the persona file declares but that has no other home in this prompt.
-	// Without this, that YAML content is silently inert: present in the file,
-	// never seen by the model.
 	disposition := ""
 	if e.persona.Role != "" {
 		disposition += e.persona.Role + "\n"
@@ -692,35 +708,15 @@ func (e *Engine) buildSystemPrompt() string {
 		}
 	}
 
-	// External egress is governed by an operator-set gateway mode (block / allow /
-	// ask) that the model cannot see and must not try to infer. The model proposes
-	// targets — including hostnames like google.com — freely; the gateway decides
-	// reachability at execution time. A block is an operational state to relay
-	// plainly, never described as the assistant "lacking permission".
-	//
-	// hostnamePrecedence is a separate, hard architectural fact (gateway/src/
-	// policy/hostname.rs's verdict precedence), not operator-tunable behavior,
-	// so it lives here as a hardcoded fact rather than in safety_boundaries.yaml.
-	// A live E2E run found the model stating this backwards with high confidence
-	// (claiming egress mode "allow" overrides a configured hostname block) —
-	// dangerous operator-facing guidance, since the true precedence is the
-	// opposite: a hostname_block match is a hard deny that wins regardless of
-	// egress mode.
 	hostnamePrecedence := "A separate, name-level hostname policy (hostname_allow/hostname_block) can ALSO gate a target by name before any IP-level egress mode is even consulted. Precedence is fixed and does not depend on egress mode: a hostname_block match is a hard deny that wins even when egress mode is \"allow\" — egress mode never overrides a hostname block. Never state that allow mode overrides a hostname-level block; if unsure which one applies, say so rather than guessing.\n"
 	scopeSection := "\nNETWORK EGRESS: whether external targets are reachable is decided by the gateway according to an operator-set mode you cannot see (block / allow / ask). Propose any target the operator asks for — including public hostnames like google.com — without pre-judging or refusing on scope grounds. If the gateway blocks or queues a target for approval, report that result factually (e.g. \"gateway blocked this target\" / \"awaiting operator approval\"); do NOT say you personally lack permission or that external access is forbidden in general.\n" + hostnamePrecedence
 
-	// languageRule is rule #3 below. Prefer the persona's own wording (explicitly
-	// bidirectional, "no exceptions") over the hardcoded fallback, which only
-	// spelled out the Turkish-input direction and left the English direction
-	// implicit — live testing showed the model defaulting to Turkish for short
-	// English messages early in a conversation, which an asymmetric example
-	// plausibly reinforces.
-	languageRule := e.persona.Disposition.LanguageParity
+	languageRule = e.persona.Disposition.LanguageParity
 	if languageRule == "" {
 		languageRule = "Match the operator's language exactly: Turkish input gets Turkish output, English input gets English output. No exceptions."
 	}
 
-	prompt := fmt.Sprintf(`You are %s, an elite Red Team penetration testing AI assistant.
+	base = fmt.Sprintf(`You are %s, an elite Red Team penetration testing AI assistant.
 %s
 EXECUTION ENVIRONMENT & CAPABILITIES:
 - You control a hardened Kali Linux container named "sandbox" (Docker, isolated network, IP 172.20.0.10, rootless "pentester" uid 1000).
@@ -730,7 +726,43 @@ EXECUTION ENVIRONMENT & CAPABILITIES:
 - The operator interacts through the Yummi UI; they read your proposals and approve execution.
 - Workbench Assets & Wordlists: Sandbox is stocked with SecLists ($COMMON_TXT, $BIG_TXT, $USERNAMES, $PASSWORDS_TOP), RockYou ($ROCKYOU), exploit databases, shell helpers (revshell, rlnc, penelope), listeners and tunneling tools (ligolo-ng, chisel, proxychains). Full manifest in /etc/yummi/pwnbox.md.
 - Specialist Swarm & Playbooks: When a request requires multi-step reconnaissance, phased exploitation, or domain-specific security assessment, emit "start_task". Yummi's autonomous engine coordinates domain specialist subagents across Active Directory (Kerberos/ADCS/BloodHound), Cloud/BaaS (AWS/GCP/Azure/Supabase/Firebase), Modern Web (SPA/GraphQL/SAML/OAuth/SSRF/Smuggling), Network Pivoting, Binary/Reverse Engineering, and Privilege Escalation, backed by curated red-team playbooks.
-%s
+%s`, identity, disposition, scopeSection)
+	return base, languageRule, methodology, boundaries
+}
+
+// buildToolSystemPrompt composes the runtime system prompt for native
+// tool-calling backends: the model replies in plain prose for explanations and
+// invokes typed tools (suggest_command, start_task, ask_clarification, decline)
+// for actions.
+func (e *Engine) buildToolSystemPrompt() string {
+	base, languageRule, methodology, boundaries := e.buildPersonaPromptBase()
+	prompt := fmt.Sprintf(`%s
+CRITICAL RULES:
+1. For explanations, analysis, or conversational answers, reply directly in natural text (no JSON wrapper needed).
+2. To propose a single command (or a small set of commands) to run inside the sandbox, call the "suggest_command" tool.
+3. %s
+4. Use your knowledge for commands — never invent flags you are unsure about.
+5. Classify risk accurately: low (passive/read-only), medium (generates logs), high (triggers alerts), critical (destructive/irreversible).
+6. Do NOT ask for scope/IP when the request clearly refers to the local sandbox container (e.g. "list users", "check disk", "show processes").
+7. If the operator's request asks for more than one distinct action (numbered, or joined with "and"/"ve"/commas), task_goal MUST preserve every one of them as its own numbered item — never collapse a multi-part request into one vague sentence. The agent that receives task_goal only sees this field, never the operator's original words, so anything you drop here is gone for good and the agent will silently skip whatever part you summarized away.
+8. Multi-Step & Domain Goals: When the operator asks to investigate, audit, or attack a domain (Active Directory, Kerberos, Cloud IAM, Web/API, Reverse Engineering, Lateral Movement), call "start_task". Include key domain terms in task_goal so the autonomous agent's matching playbooks and specialist subagents trigger effectively.
+9. NEVER write [COMMAND DONE], [COMMAND FAILED], or simulated command results — those tags are produced only by the system after a command actually runs. Whenever a command needs to be executed to answer the operator, call "suggest_command" (or "start_task" for multi-step work).
+`, base, languageRule)
+	if methodology != "" {
+		prompt += "\nWorkflow:\n" + methodology
+	}
+	if boundaries != "" {
+		prompt += "\nConstraints:\n" + boundaries
+	}
+	return prompt
+}
+
+// buildSystemPrompt composes the runtime system prompt from persona files for
+// non-tool-calling backends that require JSON-structured replies.
+func (e *Engine) buildSystemPrompt() string {
+	base, languageRule, methodology, boundaries := e.buildPersonaPromptBase()
+
+	prompt := fmt.Sprintf(`%s
 CRITICAL RULES:
 1. Output ONLY valid JSON. No markdown, no text outside JSON.
 2. Commands go in the "proposals" array. Pure answers use "message" only.
@@ -741,7 +773,7 @@ CRITICAL RULES:
 7. If the operator's request asks for more than one distinct action (numbered, or joined with "and"/"ve"/commas), task_goal MUST preserve every one of them as its own numbered item — never collapse a multi-part request into one vague sentence. The agent that receives task_goal only sees this field, never the operator's original words, so anything you drop here is gone for good and the agent will silently skip whatever part you summarized away.
 8. Multi-Step & Domain Goals: When the operator asks to investigate, audit, or attack a domain (Active Directory, Kerberos, Cloud IAM, Web/API, Reverse Engineering, Lateral Movement), use "start_task". Include key domain terms in task_goal so the autonomous agent's matching playbooks and specialist subagents trigger effectively.
 9. NEVER write [COMMAND DONE], [COMMAND FAILED], or simulated command results in "message" — those tags are produced only by the system after a command actually runs. Whenever a command needs to be executed to answer the operator, emit intent "suggest_command" with the command in "proposals" (or "start_task" for multi-step work).
-`, identity, disposition, scopeSection, languageRule)
+`, base, languageRule)
 
 	if methodology != "" {
 		prompt += "\nWorkflow:\n" + methodology
