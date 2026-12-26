@@ -86,7 +86,7 @@ func buildAgent(ctx context.Context, cfg *config.Config, m models, svc *services
 			loop.curator.Submit(traj) // a full queue is logged by the worker
 		},
 	}
-	parts.roles, parts.hints = loadRoles(cfg)
+	parts.roles, parts.hints = loadRoles(cfg, loop.skills)
 
 	loop.runner = parts.runner()
 
@@ -125,8 +125,13 @@ func loadSkills(cfg *config.Config) *skill.Registry {
 }
 
 // loadRoles reads the specialist definitions (persona, skills, routing text).
-func loadRoles(cfg *config.Config) ([]agent.SubAgentDef, map[string]string) {
-	roles, err := agent.LoadSubAgentDefs(filepath.Join(cfg.PersonaDir, "subagents"))
+func loadRoles(cfg *config.Config, skills *skill.Registry) ([]agent.SubAgentDef, map[string]string) {
+	known := make(map[string]bool)
+	for _, s := range skills.All() {
+		known[s.Name] = true
+	}
+	roles, err := agent.LoadSubAgentDefs(filepath.Join(cfg.PersonaDir, "subagents"),
+		func(name string) bool { return known[name] })
 	if err != nil {
 		logging.Failure("continuing without delegation", err)
 	}

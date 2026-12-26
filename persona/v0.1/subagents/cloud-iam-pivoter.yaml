@@ -25,3 +25,4 @@ skills:
   - cloud-security
   - cloud-recon
   - k8s-cluster-security
+  - ssrf-advanced

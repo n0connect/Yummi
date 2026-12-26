@@ -24,3 +24,6 @@ skills:
   - source-analysis
   - sast-dependency-audit
   - js-recon
+  - django-framework-audit
+  - nestjs-framework-audit
+  - nextjs-react-security

@@ -27,3 +27,4 @@ skills:
   - oauth-oidc
   - jwt-auth-attacks
   - auth-logic
+  - xxe-advanced

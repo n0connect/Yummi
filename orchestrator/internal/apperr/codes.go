@@ -149,6 +149,7 @@ var (
 	PolicyListenerFailed = define("OR-CFG-005", http.StatusInternalServerError, Failed, "The policy listener of the sandbox could not be opened.")
 	ShutdownIncomplete   = define("OR-CFG-006", http.StatusInternalServerError, Degraded, "The server did not stop cleanly.")
 	RoleRouteTooLong     = define("OR-CFG-007", http.StatusInternalServerError, Failed, "The routing text of a specialist role is too long.")
+	RoleSkillUnknown     = define("OR-CFG-008", http.StatusInternalServerError, Failed, "A specialist role names a skill that does not exist.")
 
 	// Docker broker (a program of its own, cmd/docker-proxy).
 	BrokerConfigInvalid = define("OR-BRK-001", http.StatusInternalServerError, Failed, "The configuration of the Docker broker is not valid.")

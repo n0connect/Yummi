@@ -42,16 +42,21 @@ The source directory includes web/API, authentication, AD, cloud, network, binar
 
 ## Specialist roles <a id="subagents"></a>
 
-Role YAML lives in `persona/v0.1/subagents/` and is loaded by `LoadSubAgentDefs`. Each definition supplies identity/principles, skill names, routing hints and a step budget. Specialists share the stores, the approval gate and the execution path of the top-level runner. `GET /api/v1/agent/roles` describes the loaded roster. Use exact registered role names instead of relying on a static count.
+Role YAML lives in `persona/v0.1/subagents/` and is loaded by `LoadSubAgentDefs`. Each definition supplies identity/principles/planning, skill names and a `route`: at most 80 characters that say when to pick the role, the only text about it in the `handoff` tool. A route that is too long, or a skill name that does not exist, fails the load (delegation stays off and the error code is logged). Specialists share the stores, the approval gate and the execution path of the top-level runner. `GET /api/v1/agent/roles` describes the loaded roster. Use exact registered role names instead of relying on a static count.
 
 Example arguments of the `handoff` tool:
 
 ```json
 {"handoffs":[
-  {"role":"api-hunter","subgoal":"Inspect the authorized API schema for access-control test cases"},
-  {"role":"js-miner","subgoal":"Identify endpoints in the authorized application's JavaScript"}
+  {"role":"api-hunter","goal":"Inspect the authorized API schema for access-control test cases",
+   "known":"/openapi.json is public; /admin answers 403","expected":"Endpoints that take an object id"},
+  {"role":"js-miner","goal":"Identify endpoints in the authorized application's JavaScript"}
 ]}
 ```
+
+`role` and `goal` are required; `known` (what is established or ruled out) and `expected` (what to return) are optional. The specialist's opening message carries all four. `known` and `expected` are bounded, cleaned, threat-scanned and framed as leads, not instructions.
+
+Every handoff answers with the same fields in this order: `status` (`completed`, `budget_exhausted`, `timed_out`, `failed` or `refused`), `summary`, `findings`, `commands tried`, `open points`.
 
 Delegated work creates child tasks with parent identity and separate step budgets. Its command approvals remain visible to the operator.
 
@@ -59,11 +64,11 @@ Delegated work creates child tasks with parent identity and separate step budget
 
 The coordinator runs at most three specialists at once. One coordinator is shared across tasks of the top-level runner; this is not a system-wide quota covering independent orchestrators or the Python brain. The configured parent deadline bounds a fan-out, including time queued for a slot.
 
-The coordinator records run/task identity, role, subgoal, outcome and timing, retains bounded recent history and supports individual interruption. Operators can list delegations and interrupt a run through `/api/v1/agent/delegations` and `/api/v1/agent/delegations/{id}/interrupt`.
+The coordinator records run/task identity, role, goal (`subgoal` in the API), outcome and timing, retains bounded recent history and supports individual interruption. Operators can list delegations and interrupt a run through `/api/v1/agent/delegations` and `/api/v1/agent/delegations/{id}/interrupt`.
 
 Specialists are constructed with an empty `SubAgents` map, bounding built-in delegation to depth one. This prevents recursive handoff through that runner configuration; it does not remove the cost of each allowed child run.
 
-Handoff results are stripped of ANSI codes and get a threat banner when a specialist's summary is suspicious. What a specialist's commands printed counts as evidence for the parent's findings; its summary does not. That annotation is not the same as the separate blocking `threat_hold` applied to tool output. Findings and persistent notes retain their own knowledge-store validation policies.
+Handoff results are stripped of ANSI codes and get a threat banner when the specialist's text or command output is suspicious. What a specialist's commands printed counts as evidence for the parent's findings; its summary does not. That annotation is not the same as the separate blocking `threat_hold` applied to tool output. Findings and persistent notes retain their own knowledge-store validation policies.
 
 ## Generated playbooks <a id="auto-skill"></a>
 

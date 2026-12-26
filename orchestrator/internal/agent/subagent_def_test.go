@@ -7,12 +7,21 @@ import (
 	"testing"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
+	"github.com/n0connect/yummi/orchestrator/internal/skill"
 )
 
 func TestLoadSubAgentDefs_AllBuiltinSubAgents(t *testing.T) {
 	// From orchestrator module root, ../persona/v0.1/subagents
 	dir := filepath.Join("..", "..", "..", "persona", "v0.1", "subagents")
-	defs, err := LoadSubAgentDefs(dir)
+	skills, err := skill.LoadDir(filepath.Join(dir, "..", "skills"))
+	if err != nil {
+		t.Fatalf("skill.LoadDir: %v", err)
+	}
+	named := make(map[string]bool)
+	for _, s := range skills.All() {
+		named[s.Name] = false
+	}
+	defs, err := LoadSubAgentDefs(dir, func(name string) bool { _, ok := named[name]; return ok })
 	if err != nil {
 		t.Fatalf("LoadSubAgentDefs(%q): %v", dir, err)
 	}
@@ -86,8 +95,17 @@ func TestLoadSubAgentDefs_AllBuiltinSubAgents(t *testing.T) {
 		if d.Route == "" {
 			t.Errorf("subagent %q has no routing text", d.Role)
 		}
+		for _, name := range d.Skills {
+			named[name] = true
+		}
 		if _, ok := expectedRoles[d.Role]; ok {
 			expectedRoles[d.Role] = true
+		}
+	}
+
+	for name, used := range named {
+		if !used {
+			t.Errorf("no role uses the skill %q", name)
 		}
 	}
 
@@ -100,13 +118,24 @@ func TestLoadSubAgentDefs_AllBuiltinSubAgents(t *testing.T) {
 
 func TestLoadSubAgentDefsRefusesALongRoute(t *testing.T) {
 	for chars, want := range map[int]*apperr.Code{MaxRouteChars: nil, MaxRouteChars + 1: apperr.RoleRouteTooLong} {
-		_, err := LoadSubAgentDefs(roleDir(t, "role: web\nidentity: i\nroute: "+strings.Repeat("é", chars)+"\n"))
+		_, err := LoadSubAgentDefs(roleDir(t, "role: web\nidentity: i\nroute: "+strings.Repeat("é", chars)+"\n"), func(string) bool { return false })
 		switch {
 		case want == nil && err != nil:
 			t.Errorf("%d characters: %v", chars, err)
 		case want != nil && apperr.CodeOf(err) != want:
 			t.Errorf("%d characters: error = %v, want %v", chars, err, want)
 		}
+	}
+}
+
+func TestLoadSubAgentDefsRefusesAnUnknownSkill(t *testing.T) {
+	dir := roleDir(t, "role: web\nidentity: i\nskills:\n  - recon\n  - ghost\n")
+	_, err := LoadSubAgentDefs(dir, func(name string) bool { return name == "recon" })
+	if apperr.CodeOf(err) != apperr.RoleSkillUnknown {
+		t.Fatalf("error = %v, want %v", err, apperr.RoleSkillUnknown)
+	}
+	if !strings.Contains(err.Error(), "web") || !strings.Contains(err.Error(), "ghost") {
+		t.Fatalf("error must name the role and the skill: %v", err)
 	}
 }
 

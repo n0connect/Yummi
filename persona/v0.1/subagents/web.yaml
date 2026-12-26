@@ -29,3 +29,7 @@ skills:
   - modern-xss-csp
   - cors-csrf
   - burp-suite
+  - browser-automation
+  - django-framework-audit
+  - open-redirect
+  - wordpress-assessment

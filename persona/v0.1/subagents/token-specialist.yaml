@@ -26,3 +26,4 @@ skills:
   - oauth-oidc
   - auth-logic
   - cors-csrf
+  - open-redirect

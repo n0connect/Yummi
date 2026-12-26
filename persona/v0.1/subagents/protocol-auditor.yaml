@@ -27,3 +27,4 @@ skills:
   - race-conditions
   - prototype-pollution
   - ssti
+  - header-injection-smuggling

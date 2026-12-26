@@ -40,9 +40,10 @@ func (d SubAgentDef) Persona() AgentPersona {
 // LoadSubAgentDefs reads every *.yaml in dir as one sub-agent definition. A file
 // that fails to parse or lacks role/identity is skipped with a warning
 // (degraded, never fatal) — matching the persona/skill loading convention. A
-// definition that breaks a rule of its own fields fails the load. A missing
+// definition with a route that is too long, or with a skill that hasSkill does
+// not know, fails the load. A missing
 // directory yields an empty set (delegation simply disabled).
-func LoadSubAgentDefs(dir string) ([]SubAgentDef, error) {
+func LoadSubAgentDefs(dir string, hasSkill func(name string) bool) ([]SubAgentDef, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -70,7 +71,7 @@ func LoadSubAgentDefs(dir string) ([]SubAgentDef, error) {
 			slog.Warn("subagents: missing role or identity, skipping", "file", path)
 			continue
 		}
-		if err := d.validate(); err != nil {
+		if err := d.validate(hasSkill); err != nil {
 			return nil, err
 		}
 		defs = append(defs, d)
@@ -79,9 +80,14 @@ func LoadSubAgentDefs(dir string) ([]SubAgentDef, error) {
 }
 
 // validate checks the rules that a shipped definition must not break.
-func (d SubAgentDef) validate() error {
+func (d SubAgentDef) validate(hasSkill func(string) bool) error {
 	if n := utf8.RuneCountInString(d.Route); n > MaxRouteChars {
 		return apperr.New(apperr.RoleRouteTooLong, "subagents: role %s: route has %d characters, at most %d are allowed", d.Role, n, MaxRouteChars)
+	}
+	for _, name := range d.Skills {
+		if !hasSkill(name) {
+			return apperr.New(apperr.RoleSkillUnknown, "subagents: role %s names the skill %s, which does not exist", d.Role, name)
+		}
 	}
 	return nil
 }

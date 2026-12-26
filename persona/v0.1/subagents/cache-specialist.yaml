@@ -25,3 +25,4 @@ skills:
   - host-header-injection
   - http-request-smuggling
   - web
+  - header-injection-smuggling
