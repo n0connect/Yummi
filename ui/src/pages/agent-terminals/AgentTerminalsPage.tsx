@@ -3,10 +3,10 @@ import { X } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
-import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { fetchJSON } from '../../shared/api/http'
 import { t } from '../../shared/i18n/strings'
+import { XTERM_FONT_FAMILY, XTERM_READONLY_THEME } from '../../shared/lib/xtermTheme'
 import './AgentTerminalsPage.css'
 import { describeError } from '../../shared/errors/errors'
 import { logger } from '../../shared/logging/logger'
@@ -96,27 +96,15 @@ export function AgentTerminalsPage() {
       convertEol: true,
       cursorBlink: false,
       cursorInactiveStyle: 'none',
-      fontFamily: '"Geist Mono Variable", "Geist Mono", Menlo, Monaco, "Cascadia Code", monospace',
+      fontFamily: XTERM_FONT_FAMILY,
       fontSize: 12,
       lineHeight: 1.4,
       scrollback: 5000,
-      theme: {
-        background: '#0a0c0e',
-        foreground: '#d2e4de',
-        cursor: '#0a0c0e',
-        selectionBackground: 'rgba(45, 212, 191, 0.25)',
-        black: '#14181b',
-        brightBlack: '#3a474c',
-        green: '#30d158',
-        brightGreen: '#5eead4',
-        cyan: '#38bdf8',
-        red: '#ff453a',
-      },
+      theme: XTERM_READONLY_THEME,
     })
 
     const fitAddon = new FitAddon()
     term.loadAddon(fitAddon)
-    term.loadAddon(new WebLinksAddon())
     term.open(container)
     fitAddon.fit()
     termRef.current = term

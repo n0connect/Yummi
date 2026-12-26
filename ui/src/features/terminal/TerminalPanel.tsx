@@ -7,6 +7,7 @@ import '@xterm/xterm/css/xterm.css'
 import './TerminalPanel.css'
 import { websocketURL } from '../../shared/api/runtime'
 import { t } from '../../shared/i18n/strings'
+import { XTERM_FONT_FAMILY, XTERM_THEME } from '../../shared/lib/xtermTheme'
 
 type Props = {
   // compact drops the Clear button and shrinks the header/font for a small
@@ -38,23 +39,11 @@ export function TerminalPanel({ compact = false, onConnectedChange }: Props = {}
 
     const term = new Terminal({
       cursorBlink: !compact,
-      fontFamily: '"Geist Mono", Menlo, Monaco, "Cascadia Code", monospace',
+      fontFamily: XTERM_FONT_FAMILY,
       fontSize: compact ? 10 : 12.5,
       lineHeight: 1.35,
       scrollback: 10000,
-      theme: {
-        background: '#0a0c0e',
-        foreground: '#d2e4de',
-        cursor: '#2dd4bf',
-        cursorAccent: '#0a0c0e',
-        selectionBackground: 'rgba(45, 212, 191, 0.25)',
-        black: '#14181b',
-        brightBlack: '#3a474c',
-        green: '#30d158',
-        brightGreen: '#5eead4',
-        cyan: '#38bdf8',
-        red: '#ff453a',
-      },
+      theme: XTERM_THEME,
     })
 
     const fitAddon = new FitAddon()
