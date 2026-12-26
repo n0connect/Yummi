@@ -1,9 +1,26 @@
 import { Moon, Sun } from 'lucide-react'
-import { Link, useLocation } from 'react-router-dom'
+import { Fragment } from 'react'
+import { NavLink } from 'react-router-dom'
 import { t } from '../../shared/i18n/strings'
 import { useTheme } from '../../shared/lib/useTheme'
-import { groupOf, NAV_GROUPS } from './navigation'
 import { OperatorStatus } from '../operator/OperatorStatus'
+
+// Every page is one click away. The divider separates the agent's pages from
+// those of the machine it works on.
+const NAV_GROUPS = [
+  [
+    { to: '/', label: t('statusBar.nav.agent') },
+    { to: '/agent-terminals', label: t('statusBar.nav.terminals') },
+    { to: '/trace', label: t('statusBar.nav.trace') }
+  ],
+  [
+    { to: '/terminal', label: t('statusBar.nav.bash') },
+    { to: '/desktop', label: t('statusBar.nav.desktop') },
+    { to: '/logs', label: t('statusBar.nav.logs') },
+    { to: '/gateway', label: t('statusBar.nav.gateway') },
+    { to: '/health', label: t('statusBar.nav.health') }
+  ]
+] as const
 
 function ThemeIcon({ theme }: { theme: 'light' | 'dark' }): JSX.Element {
   return theme === 'dark' ? (
@@ -15,8 +32,6 @@ function ThemeIcon({ theme }: { theme: 'light' | 'dark' }): JSX.Element {
 
 export function StatusBar(): JSX.Element {
   const { theme, toggleTheme } = useTheme()
-  const { pathname } = useLocation()
-  const current = groupOf(pathname)
   const themeToggleLabel = theme === 'dark' ? t('statusBar.theme.switchToLight') : t('statusBar.theme.switchToDark')
 
   return (
@@ -26,20 +41,21 @@ export function StatusBar(): JSX.Element {
       </div>
       <div className="right">
         <nav className="nav-seg" aria-label={t('statusBar.navAriaLabel')}>
-          {NAV_GROUPS.map(group => {
-            const active = group === current
-            const [home] = group.pages
-            return (
-              <Link
-                key={group.id}
-                to={home.to}
-                className={`status-nav-link${active ? ' active' : ''}`}
-                aria-current={!active ? undefined : pathname === home.to ? 'page' : 'true'}
-              >
-                {group.label}
-              </Link>
-            )
-          })}
+          {NAV_GROUPS.map((pages, index) => (
+            <Fragment key={pages[0].to}>
+              {index > 0 && <span className="nav-divider" aria-hidden="true" />}
+              {pages.map(page => (
+                <NavLink
+                  key={page.to}
+                  to={page.to}
+                  end={page.to === '/'}
+                  className={({ isActive }) => `status-nav-link${isActive ? ' active' : ''}`}
+                >
+                  {page.label}
+                </NavLink>
+              ))}
+            </Fragment>
+          ))}
         </nav>
         <OperatorStatus />
         <button

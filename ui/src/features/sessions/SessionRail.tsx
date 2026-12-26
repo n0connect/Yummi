@@ -1,15 +1,5 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
-import {
-  Archive,
-  ArchiveRestore,
-  Check,
-  ChevronLeft,
-  Download,
-  MessageSquareText,
-  Pin,
-  Search,
-  Trash2,
-} from 'lucide-react'
+import { Archive, ArchiveRestore, Check, ChevronLeft, Download, MessageSquareText, Pin, Search, Trash2, Plus } from 'lucide-react'
 import type { SessionSummary, ServerChatMessage, AgentTask, ExecutionRecord, Finding } from '../../entities/types'
 import { fetchJSON } from '../../shared/api/http'
 import { describeError, isAbort } from '../../shared/errors/errors'
@@ -341,16 +331,30 @@ export function SessionRail({ open, onToggle, activeSessionID, refreshKey, onSel
 
   return (
     <>
-      <button
-        className={`rail-toggle ${open ? 'open' : ''}`}
-        onClick={onToggle}
-        title={open ? t('sessionRail.toggleOpenTitle') : t('sessionRail.toggleClosedTitle')}
-        aria-label={t('sessionRail.toggleClosedTitle')}
-        aria-expanded={open}
-      >
-        <ConversationIcon open={open} />
-        <span className="rail-toggle-label">{t('sessionRail.toggleLabel')}</span>
-      </button>
+      <div className="rail-tools">
+        <button
+          className={`rail-toggle ${open ? 'open' : ''}`}
+          onClick={onToggle}
+          title={open ? t('sessionRail.toggleOpenTitle') : t('sessionRail.toggleClosedTitle')}
+          aria-label={t('sessionRail.toggleClosedTitle')}
+          aria-expanded={open}
+        >
+          <ConversationIcon open={open} />
+          <span className="rail-toggle-label">{t('sessionRail.toggleLabel')}</span>
+        </button>
+        {/* The open panel has its own button for this. */}
+        {!open && (
+          <button
+            type="button"
+            className="rail-new"
+            onClick={onNewChat}
+            title={t('sessionRail.newButtonTitle')}
+            aria-label={t('sessionRail.newButtonTitle')}
+          >
+            <Plus size={16} strokeWidth={1.7} aria-hidden="true" />
+          </button>
+        )}
+      </div>
 
       {open && (
         <button

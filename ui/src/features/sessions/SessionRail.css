@@ -3,11 +3,16 @@
    no backdrop, no spring. The inner content keeps a fixed width so text never
    reflows mid-animation. */
 
-.rail-toggle {
+/* The conversation controls, top left: the list and a new conversation. */
+.rail-tools {
   position: absolute;
   top: 9px;
   left: var(--space-md);
   z-index: 20;
+  display: flex;
+  gap: 6px;
+}
+.rail-toggle {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -24,6 +29,20 @@
   letter-spacing: 0;
   transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast);
 }
+.rail-new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: var(--wash-soft);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  cursor: pointer;
+}
+.rail-new:hover,
 .rail-toggle:hover {
   color: var(--text-primary);
   background: var(--wash-medium);

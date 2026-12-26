@@ -7,7 +7,6 @@ import { useFileDrop } from '../../shared/lib/useFileDrop'
 import { logger } from '../../shared/logging/logger'
 import { useChatStream } from '../chat/useChatStream'
 import { useDecisions } from '../decisions/useDecisions'
-import { Button } from '../../shared/components/Button'
 import { useAttachments } from './attachments'
 import { ChatComposer } from './ChatComposer'
 import { ApprovalModeSelect } from './ApprovalModeSelect'
@@ -257,7 +256,6 @@ export function AssistantPanel({
             </span>
           )}
           <MiniSandboxPreview />
-          <Button kind="plain" onClick={newChat}>{t('assistant.newChatButton')}</Button>
         </ContextBar>
       </div>
     </section>
