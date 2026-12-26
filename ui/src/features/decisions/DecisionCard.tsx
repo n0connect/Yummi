@@ -21,6 +21,12 @@ const KIND_TITLE: Record<Decision['kind'], StringKey> = {
 
 const HIGH_RISK = new Set(['high', 'critical'])
 
+const INVISIBLE_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g
+
+function revealInvisible(text: string): string {
+  return text.replace(INVISIBLE_RE, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)
+}
+
 type DecisionCardProps = {
   decision: Decision
   total: number
@@ -115,7 +121,7 @@ export function DecisionCard({ decision, total, busy, onResolve, onCopy }: Decis
       )}
 
       {isCommandLike ? (
-        <code className="decision-command">$ {decision.subject}</code>
+        <code className="decision-command">$ {revealInvisible(decision.subject)}</code>
       ) : (
         <p className="decision-prompt">
           {sanitizeOperatorText(decision.subject, t('taskTracker.defaultQuestion'))}
