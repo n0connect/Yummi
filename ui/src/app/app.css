@@ -609,7 +609,7 @@ select {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   FULL-PAGE VIEWS (Bash, Logs)
+   FULL-PAGE VIEWS (Logs, Desktop, Agent Terminals)
    ═══════════════════════════════════════════════════════════════════════════ */
 .page-wrap { height: calc(100vh - var(--app-chrome-height)); padding: var(--space-lg); }
 .page-card {
@@ -624,11 +624,6 @@ select {
   animation: panelRise 0.28s var(--ease) backwards;
 }
 .page-card .panel { flex: 1; min-height: 0; }
-
-/* ═══════════════════════════════════════════════════════════════════════════
-   TERMINAL
-   ═══════════════════════════════════════════════════════════════════════════ */
-.terminal-body { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
 
 /* ═══════════════════════════════════════════════════════════════════════════
    DEBUG LOG
@@ -1100,8 +1095,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
   gap: var(--space-md);
   flex-shrink: 0;
 }
-/* The sandbox view opens leftwards, so its pill stands at the far end. */
-.ctx-bar > .mini-sandbox { margin-left: auto; }
 
 .ctx-chip {
   display: flex;

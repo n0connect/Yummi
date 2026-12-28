@@ -7,7 +7,7 @@ if (!Element.prototype.scrollIntoView) {
 }
 
 // jsdom 25 includes ResizeObserver but some environments may not. Stub it so
-// TerminalPanel's ResizeObserver usage doesn't crash during rendering.
+// components using ResizeObserver don't crash during rendering.
 if (typeof ResizeObserver === 'undefined') {
   globalThis.ResizeObserver = class {
     observe = vi.fn()

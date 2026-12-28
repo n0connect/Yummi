@@ -1028,52 +1028,6 @@
         ],
         "type": "object"
       },
-      "OperatorBriefing": {
-        "additionalProperties": false,
-        "properties": {
-          "findings": {
-            "items": {
-              "$ref": "#/components/schemas/Finding"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "goal": {
-            "type": "string"
-          },
-          "skills": {
-            "items": {
-              "$ref": "#/components/schemas/SkillInfo"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "tactics": {
-            "items": {
-              "$ref": "#/components/schemas/Tactic"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "tool": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "goal",
-          "tool",
-          "skills",
-          "tactics",
-          "findings"
-        ],
-        "type": "object"
-      },
       "PendingSkill": {
         "additionalProperties": false,
         "properties": {
@@ -2084,34 +2038,6 @@
           }
         },
         "summary": "Get gateway daemon status"
-      }
-    },
-    "/api/v1/operator/briefing": {
-      "get": {
-        "operationId": "getOperatorBriefing",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorBriefing"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "RFC 9457 error problem"
-          }
-        },
-        "summary": "Get operator briefing"
       }
     },
     "/api/v1/proxy/status": {

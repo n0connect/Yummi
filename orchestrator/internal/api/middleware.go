@@ -20,7 +20,7 @@ func LoggingMiddleware(next http.Handler) http.Handler {
 		// Don't log high-frequency polling requests from the UI (system/status,
 		// system/logs, healthz) — they'd drown out real request logs.
 		path := r.URL.Path
-		if path == "/healthz" || path == "/api/v1/system/status" || path == "/api/v1/system/logs" || path == "/ws/events" || path == "/ws/terminal" {
+		if path == "/healthz" || path == "/api/v1/system/status" || path == "/api/v1/system/logs" || path == "/ws/events" {
 			return
 		}
 

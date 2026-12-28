@@ -125,10 +125,6 @@ func NewRouter(d Deps) http.Handler {
 		r.Post("/skills/pending/{id}/approve", HandleApprovePendingSkill(d.PendingSkills, d.Skills, autoSkillDir(d.Config)))
 		r.Post("/skills/pending/{id}/reject", HandleRejectPendingSkill(d.PendingSkills))
 		r.Post("/skills/propose", HandleProposeSkillTrajectory(d.SkillWorker))
-		// Operator briefing — "operator drives, AI assists": the same
-		// accumulated knowledge the agent is fed (matching skills, tactics,
-		// findings on record), surfaced for the operator's own manual work.
-		r.Get("/operator/briefing", HandleOperatorBriefing(d.Skills, d.Knowledge))
 		r.Get("/agent/roles", HandleListRoles(d.Runner))
 		r.Get("/agent/capabilities", HandleAgentCapabilities(d.Runner))
 		r.Get("/agent/delegations", HandleListDelegations(d.Runner))
@@ -196,7 +192,6 @@ func NewRouter(d Deps) http.Handler {
 	})
 
 	// WebSocket
-	r.Get("/ws/terminal", HandleTerminalWSBridge(d.Bridge))
 	r.Get("/ws/desktop", HandleDesktopWSBridge(d.Config.SandboxDesktopAddr))
 	r.Get("/ws/events", HandleEventHubWS(eventHub))
 

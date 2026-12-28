@@ -62,7 +62,7 @@ func TestTimeoutUnlessWebSocketSkipsUpgradeRequests(t *testing.T) {
 		w.WriteHeader(http.StatusSwitchingProtocols)
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/ws/terminal", nil)
+	req := httptest.NewRequest(http.MethodGet, "/ws/events", nil)
 	req.Header.Set("Connection", "keep-alive, Upgrade")
 	req.Header.Set("Upgrade", "websocket")
 	w := httptest.NewRecorder()

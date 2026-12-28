@@ -12,8 +12,8 @@ package main
 // Backing store is tmux. tmux gives three things a raw PTY would force us to
 // reimplement: (1) persistence — the tmux server is a separate daemon, so
 // sessions survive this MCP process restarting; (2) scrollback — capture-pane
-// reads history for free; (3) detach/reattach — the operator's own Bash tab
-// can attach the very same session the agent is driving. Every tmux call goes
+// reads history for free; (3) detach/reattach — a shell in the
+// Desktop tab can attach the very same session the agent is driving. Every tmux call goes
 // through exec.Command("tmux", ...) with an argv slice — never a shell — so
 // there is no metacharacter-injection surface at THIS layer. The command TEXT
 // the agent sends is deliberately interpreted by the in-pane shell: that is

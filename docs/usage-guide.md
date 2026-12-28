@@ -10,15 +10,14 @@ Yummi is managed through a single web UI served on port 3000 (`http://localhost:
 
 - [Starting an Engagement Session](#starting-a-session)
 - [Target-First Offensive Launcher](#target-launcher)
-- [The Eight UI Tabs](#eight-tabs)
+- [The Seven UI Tabs](#ui-tabs)
   - [1. Agent (Chat & Task Engine)](#tab-agent)
   - [2. Terminals (Agent Tmux Sessions)](#tab-terminals)
   - [3. Trace (ASM, Findings & Observability)](#tab-trace)
-  - [4. Bash (Interactive Terminal)](#tab-bash)
-  - [5. Desktop (Graphical XFCE/noVNC)](#tab-desktop)
-  - [6. Logs (Real-time SSE Debug Stream)](#tab-logs)
-  - [7. Gateway (Firewall & Scope Control)](#tab-gateway)
-  - [8. Health (Vitals & Telemetry)](#tab-health)
+  - [4. Desktop (Graphical XFCE/noVNC)](#tab-desktop)
+  - [5. Logs (Real-time SSE Debug Stream)](#tab-logs)
+  - [6. Gateway (Firewall & Scope Control)](#tab-gateway)
+  - [7. Health (Vitals & Telemetry)](#tab-health)
 - [Attack Surface Management & Asset Matrix](#asm-usage)
 - [Program Scope Rules & Bug Bounty Bookkeeping](#scope-rules-usage)
 - [Generating Multi-Format Reports](#reports-usage)
@@ -58,7 +57,7 @@ The launcher selects a goal, not a fixed executable pipeline. Tool selection and
 
 ---
 
-## The Eight UI Tabs <a id="eight-tabs"></a>
+## The Seven UI Tabs <a id="ui-tabs"></a>
 
 ### 1. Agent <a id="tab-agent"></a>
 Direct Yummi using natural language or initiate autonomous red-team tasks:
@@ -100,30 +99,22 @@ Observability, intelligence, and asset management cockpit:
 - **Tactics**: Target-scrubbed procedural memories applied to the current session.
 - **Pending Skills**: Quarantine queue for curator-drafted skills awaiting operator sign-off.
 
-### 4. Bash <a id="tab-bash"></a>
-Interactive PTY web terminal directly into the Kali container (`yummi-pwnbox`) over `/ws/terminal`:
-
-- Backed by `tmux` so session state persists across reconnections.
-- Operates in the exact same container environment as the AI agent (`UID 1000:1000`).
-- Features a tactical ASCII greeting banner, live network IP & VPN indicators (`myip`, `ports`), reverse shell generator (`revshell [PORT]`), and wordlist shortcut variables (`$ROCKYOU`, `$COMMON_TXT`, `$BIG_TXT`, `$USERNAMES`, `$PASSWORDS_TOP`).
-
-![Bash tab: the operator's own shell into yummi-pwnbox, the same container and user the agent executes in](assets/screenshots/usage-guide/bash-tab.png)
-
-### 5. Desktop <a id="tab-desktop"></a>
+### 4. Desktop <a id="tab-desktop"></a>
 Graphical Kali XFCE desktop streamed over noVNC (`/ws/desktop`):
 
 - **On-Demand Activation**: Rendered with a click-to-activate eye icon placeholder. The desktop stream stays dormant until activated by the operator, avoiding background VNC streaming/rendering and disconnecting on tab changes. The sandbox XFCE/VNC process tree itself stays running.
 - Pre-installed with **Metasploit Console**, **Burp Suite**, **Wireshark**, and **Firefox**.
 - Desktop & home folder shortcuts for **PayloadsAllTheThings**, **SecLists**, **Nishang**, **Wordlists**, **ExploitDB**, and **Workspace**.
 - Shares the sandbox filesystem and network namespace with the agent.
+- Its terminal is the operator's own shell in the sandbox (`UID 1000`), with the helpers `myip`, `ports` and `revshell [PORT]` and the wordlist variables `$ROCKYOU`, `$COMMON_TXT`, `$BIG_TXT`, `$USERNAMES` and `$PASSWORDS_TOP`.
 - Resizes cleanly with remote display resolution matching the browser viewport.
 
 ![Desktop tab: the graphical yummi-pwnbox XFCE session, connected, with Burp Suite, Wireshark, SecLists, ExploitDB, and Metasploit Console one click away](assets/screenshots/usage-guide/desktop-tab.png)
 
-### 6. Logs <a id="tab-logs"></a>
+### 5. Logs <a id="tab-logs"></a>
 Live Server-Sent Events (SSE) stream of internal orchestrator debug logs.
 
-### 7. Gateway <a id="tab-gateway"></a>
+### 6. Gateway <a id="tab-gateway"></a>
 Operator control panel for the fail-closed network trust boundary:
 
 - **Active Rules**: Gateway policy rules with TTL expiration and manual rule additions/deletions. Kernel enforcement status is shown separately.
@@ -137,7 +128,7 @@ Operator control panel for the fail-closed network trust boundary:
 
 ![Gateway tab: kernel enforcement status, the 4-way egress mode switch, hostname policy, and the active nftables rules table — the operator's one view of the trust boundary](assets/screenshots/usage-guide/gateway-tab.png)
 
-### 8. Health <a id="tab-health"></a>
+### 7. Health <a id="tab-health"></a>
 Real-time telemetry showing Go heap, goroutine count, component health, and LLM round-trip latencies.
 
 ### Navigation & Theming

@@ -111,7 +111,6 @@ var contractSchemas = []schemaEntry{
 	{"Tactic", reflect.TypeFor[knowledge.Tactic]()},
 	{"PersistentContext", reflect.TypeFor[knowledge.PersistentContext]()},
 	{"SkillInfo", reflect.TypeFor[skill.Skill]()},
-	{"OperatorBriefing", reflect.TypeFor[OperatorBriefing]()},
 	{"PendingSkill", reflect.TypeFor[skillcurator.PendingSkill]()},
 	{"GatewayRule", reflect.TypeFor[gateway.RuleView]()},
 	{"GatewayAuditRow", reflect.TypeFor[gateway.AuditRowView]()},
@@ -197,7 +196,6 @@ func populateContractSpec(spec *huma.OpenAPI) {
 	addOp("listTactics", http.MethodGet, "/api/v1/tactics", "List learned procedural tactics", nil, jsonRefArrayResponse("Tactic"))
 	addOp("listSkills", http.MethodGet, "/api/v1/skills", "List available skill playbooks", nil, jsonRefArrayResponse("SkillInfo"))
 	addOp("listPendingSkills", http.MethodGet, "/api/v1/skills/pending", "List curator-drafted pending skills", nil, jsonRefArrayResponse("PendingSkill"))
-	addOp("getOperatorBriefing", http.MethodGet, "/api/v1/operator/briefing", "Get operator briefing", nil, jsonRefResponse("OperatorBriefing"))
 	addOp("getAgentCapabilities", http.MethodGet, "/api/v1/agent/capabilities", "Active agent runtime capabilities", nil, jsonRefResponse("AgentCapabilities"))
 	addOp("listAgentDelegations", http.MethodGet, "/api/v1/agent/delegations", "List active and recent specialist delegations", nil, jsonRefArrayResponse("AgentDelegationRun"))
 	addOp("listDecisions", http.MethodGet, "/api/v1/sessions/{sessionID}/decisions", "List pending operator decisions", nil, jsonRefArrayResponse("Decision"))

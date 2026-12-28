@@ -9,7 +9,7 @@ React 18 + Vite single-page application. Served by nginx on port 3000 in Docker;
 - **React 18** + **TypeScript**
 - **Vite** (build) + **Vitest** (tests)
 - **react-router-dom v7** for client-side routing
-- **xterm.js** for the interactive terminal panel
+- **xterm.js** for the watch-only view of the agent's terminals
 - **Design system**: Graphite & Phosphor — Geist/Geist Mono fonts, phosphor-teal accent (`#2dd4bf`), CSS custom properties
 
 ## Directory layout
@@ -22,9 +22,8 @@ src/
     assistant/    Chat panel — auto-expanding multiline input with file drag-and-drop, web-search toggle button (`btn-web-search`), message rendering with command rationales, TaskSummaryMessage completion cards (flags, copy, CVE badges), cited ResearchSources cards, proposal bar
     chat/         Chat/event stream hook (useChatStream — WS, jittered backoff)
     desktop/      Desktop panel — on-demand click-to-activate noVNC/websockify canvas & status (saves RAM/VRAM)
-    operator/     Operator status dot & Briefing panel
+    operator/     Operator status dot
     tasks/        Agent task tracker (live plan steps, approval gate, TaskSummary styling)
-    terminals/    Agent Tmux Sessions — live monitor of background agent terminals
     trace/        TRACE tab panels:
                   - AssetTreePanel: Attack Surface Management (ASM) hierarchical tree
                   - ScopeRulesPanel: Program-scope rules (include/exclude) & live classifier
@@ -32,15 +31,14 @@ src/
                   - ProxyBridgePanel: HTTP proxy traffic stream injection
                   - ReportExportModal: Multi-format report export (HackerOne, Bugcrowd, Exec, JSON)
     gateway/      GATEWAY tab — status, rules, 4-way egress mode, tamper-evident audit log
-    terminal/     xterm.js PTY panel
     debuglog/     SSE log stream panel
     health/       Health page widgets & telemetry
     sessions/     Session rail and session mutations
     skills/       Pending-skill review hooks
-    statusbar/    Top nav: [AGENT] [TERMINAL] [TRACE] [SYSTEM] + sub-navigation, status dot, Light/Dark theme toggle
+    statusbar/    Top nav: [AGENT] [TERMINALS] [TRACE] | [DESKTOP] [LOGS] [GATEWAY] [HEALTH], status dot, Light/Dark theme toggle
     system/       System status cards
   pages/          Route-level page wrappers
-    chat/ terminals/ trace/ terminal/ desktop/ logs/ gateway/ health/   route wrappers (/, /agent-terminals, /trace, /terminal, /desktop, …)
+    chat/ agent-terminals/ trace/ desktop/ logs/ gateway/ health/   one page per tab (/, /agent-terminals, /trace, /desktop, …)
   shared/
     api/          fetchJSON wrapper, WebSocket helpers (runtime.ts, http.ts)
     components/   Generic UI primitives (YummiLogo, DropOverlay, LogLine)
@@ -107,9 +105,7 @@ The UI communicates with orchestrator via:
 | `/api/v1/sessions/{sessionID}/scope-rules/classify` | POST | Live hostname classification against program scope |
 | `/api/v1/sessions/{sessionID}/report` | GET | Generate exportable reports (HackerOne, Bugcrowd, Executive, JSON) |
 | `/api/v1/proxy/inject` | POST | Inject HTTP request/response flows into knowledge graph |
-| `/api/v1/operator/briefing` | GET | Surfaced tactics, skills, and findings for operator |
 | `/ws/events` | WS | Event envelopes with bounded lifecycle replay (`execution.status`, `task.status`, `decision.changed`, etc.); chat/output chunks are live-only |
-| `/ws/terminal` | WS | PTY terminal stream (Bash tab) |
 | `/ws/desktop` | WS | noVNC / websockify stream (Desktop tab) |
 | `/api/v1/system/web-search` | GET/POST | Query or toggle operator web-search capability |
 | `/api/v1/system/logs` | SSE | Structured log stream (Logs tab) |

@@ -67,7 +67,7 @@ services:
 
   # ── sandbox — unified pentest + desktop container ───────────────────────────
   # ONE Kali environment for everything: the agent's docker-exec path
-  # (sandbox.Bridge / sandboxmcp.Client), the operator's Bash tab (tmux), AND
+  # (sandbox.Bridge / sandboxmcp.Client), the agent's tmux terminals, AND
   # the browser-reached graphical desktop (/ws/desktop → noVNC → this
   # container's own websockify+TigerVNC, see sandbox/entrypoint.sh). There
   # used to be a separate opt-in "sandbox-desktop" container for the GUI —

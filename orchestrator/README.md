@@ -77,7 +77,7 @@ internal/
   sandboxmcp/            Persistent Docker MCP client; discover installed tool schemas
   retention/             Background retention cleaner for aged session data
   session/ health/       SQLite session CRUD, ring-buffer health metrics
-  api/                   REST routes, domain handlers (assets, scope rules, report, proxy), WS events/terminal
+  api/                   REST routes, domain handlers (assets, scope rules, report, proxy), WS events/desktop
   mcp/                   JSON-RPC MCP client — DORMANT (host-exec; unimported by production)
   config/                Environment config (UI is a separate deployable)
 ```

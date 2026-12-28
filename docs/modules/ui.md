@@ -17,7 +17,7 @@ The web dashboard — the only piece of this repository built with Node/npm rath
 
 ```
 ui/src/
-|-- app/            App.tsx - top-level routing between the eight tabs (routes past the
+|-- app/            App.tsx - top-level routing between the seven tabs (routes past the
 |                   first are React.lazy-loaded behind a Suspense boundary), app.css design tokens
 |-- entities/       types.ts - shared TypeScript types mirroring orchestrator's JSON shapes
 |-- pages/          One directory per tab: chat/, terminal/, desktop/, trace/, logs/, gateway/, health/, agent-terminals/
@@ -28,12 +28,11 @@ ui/src/
 |                   |                 highlighting and copy button, ResearchSources cited cards), proposal bar
 |                   |-- chat/         Chat/event stream hook (useChatStream — WS, jittered backoff)
 |                   |-- desktop/      Desktop panel — on-demand click-to-activate noVNC/websockify canvas & status
-|                   |-- operator/     Operator status dot & Briefing panel
+|                   |-- operator/     Operator status dot
 |                   |-- tasks/        Agent task tracker (live plan steps, approval gate, TaskSummary styling)
 |                   |-- trace/        TRACE tab panels: AssetTreePanel (ASM), ScopeRulesPanel
 |                   |                 (program scope), FindingsPanel, ProxyBridgePanel, ReportExportModal
 |                   |-- gateway/      GATEWAY tab — status, rules, 4-way egress mode, tamper-evident audit log
-|                   |-- terminal/     xterm.js PTY panel
 |                   |-- debuglog/     SSE log stream panel
 |                   |-- health/       Health page vitals & telemetry
 |                   |-- sessions/     Session rail and mutations
@@ -56,10 +55,10 @@ A `pages/*` component (e.g. `GatewayPage.tsx`) is presentation — layout, the t
 
 ## State management: no global store, one hook per data source <a id="state-management"></a>
 
-There's no Redux/Zustand/Context-based global store here — each `features/*` hook independently owns its slice of server state (usually via a combination of polling and the shared `/ws/events` WebSocket for push updates), and a page composes exactly the hooks it needs. This is a deliberate simplicity choice matching the actual complexity of the app: eight largely-independent tabs, each backed by its own REST/WS concern, don't benefit much from a shared client-side store the way a deeply cross-linked single-page app would — and it avoids the specific class of bug where an unrelated tab's state update triggers a re-render somewhere it shouldn't.
+There's no Redux/Zustand/Context-based global store here — each `features/*` hook independently owns its slice of server state (usually via a combination of polling and the shared `/ws/events` WebSocket for push updates), and a page composes exactly the hooks it needs. This is a deliberate simplicity choice matching the actual complexity of the app: seven largely-independent tabs, each backed by its own REST/WS concern, don't benefit much from a shared client-side store the way a deeply cross-linked single-page app would — and it avoids the specific class of bug where an unrelated tab's state update triggers a re-render somewhere it shouldn't.
 
 ## Test environment shims and test boundaries <a id="legitimate-mocks"></a>
 
 **`ui/src/test/setup.ts`** contains jsdom environment shims (`scrollIntoView` and `ResizeObserver`) for browser APIs that are absent in some test environments. They do not replace Yummi components. Individual unit tests may still script browser/network boundaries such as `fetch`; the component or hook being tested remains real.
 
-`TerminalPanel.tsx` currently has no dedicated jsdom test. Vitest disables CSS processing centrally (`css: false`), which is enough to keep xterm's stylesheet out of unrelated tests; no xterm shim is registered in `setup.ts`.
+The Terminals tab is tested with the real xterm.js (`pages/agent-terminals/*.test.*`). Vitest disables CSS processing centrally (`css: false`), which is enough to keep xterm's stylesheet out of unrelated tests; no xterm shim is registered in `setup.ts`.

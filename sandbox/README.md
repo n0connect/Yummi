@@ -2,7 +2,7 @@
 
 > For the full, kept-current reference, see [docs/agent/sandbox-execution.md](../docs/agent/sandbox-execution.md).
 
-sandbox is the unified Dockerized Kali Linux environment where pentest commands run. The agent's `docker exec` tool runs, the operator's Bash (`tmux`) tab, and the graphical Desktop (`noVNC`/XFCE) tab all share this single container. Its default route crosses gateway policy: `block_all` denies external egress unconditionally, `block_all_except_rules` permits traffic matching active rules or configured scope, `allow_all` permits external destinations except unconditional/configured blocks, and `ask_every_time` prompts the operator for interactive authorization on each new destination.
+sandbox is the unified Dockerized Kali Linux environment where pentest commands run. The agent's `docker exec` tool runs, its `tmux` terminals, and the graphical Desktop (`noVNC`/XFCE) tab all share this single container. Its default route crosses gateway policy: `block_all` denies external egress unconditionally, `block_all_except_rules` permits traffic matching active rules or configured scope, `allow_all` permits external destinations except unconditional/configured blocks, and `ask_every_time` prompts the operator for interactive authorization on each new destination.
 
 ---
 
@@ -47,7 +47,7 @@ Compose sets `init: true`, so Docker's init is PID 1 and reaps orphan processes.
 3. Starts Xtigervnc on `:1` and an XFCE desktop session as `pentester` (UID 1000), with Yummi branding.
 4. Executes `websockify` on container port 6080, bridging to TigerVNC. Orchestrator exposes the operator `/ws/desktop` bridge; no raw VNC/6080 port is published on the host. Websockify remains a child of Docker's init and runs under the entrypoint's root identity.
 
-Agent commands and the Bash terminal reach this same container via separate `docker exec` invocations (`sandbox.Bridge` and `terminal.go`), independent of the desktop process tree.
+Agent commands and the agent's terminal sessions reach this same container via separate `docker exec` invocations (`sandbox.Bridge` and `sandboxmcp.Client`), independent of the desktop process tree.
 
 ---
 

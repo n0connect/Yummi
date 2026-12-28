@@ -7,8 +7,8 @@ import { logger } from '../logging/logger'
 const STORAGE_SID = 'yummi:chat:sessionId'
 
 // Reads the SAME session id ChatPage owns (sessionStorage-backed) and
-// resolves it to a human-readable label — used by the Bash and Desktop
-// pages so switching tabs doesn't feel like stepping into a disconnected
+// resolves it to a human-readable label — used by the Desktop
+// page so switching tabs doesn't feel like stepping into a disconnected
 // world: "you were just working on X in Agent, and X is still what you're
 // looking at here." "default" (the legacy ad-hoc bucket) has no backend
 // record to fetch, so it resolves to a fixed label instead of a 404.

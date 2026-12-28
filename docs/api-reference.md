@@ -137,7 +137,6 @@ Program-scope rules are knowledge/report bookkeeping; they do not grant or block
 | `GET` | `/api/v1/skills/pending` | List curator-drafted skills awaiting operator approval. |
 | `POST` | `/api/v1/skills/pending/{id}/approve` | Approve a drafted skill and atomically persist it as `<name>/SKILL.md`. |
 | `POST` | `/api/v1/skills/pending/{id}/reject` | Mark a drafted skill candidate rejected. |
-| `GET` | `/api/v1/operator/briefing` | Surface relevant skills, tactics, and findings for the operator. |
 | `GET` | `/api/v1/agent/roles` | List available specialist sub-agent roles. |
 | `GET` | `/api/v1/agent/capabilities` | Return agent runtime engine and tool capabilities. |
 | `GET` | `/api/v1/agent/delegations` | List active and historical specialist sub-agent runs. |
@@ -253,7 +252,6 @@ Decision error codes:
 
 | Path | Purpose |
 |---|---|
-| `/ws/terminal` | Interactive PTY shell bridge to the sandbox container (Bash tab). |
 | `/ws/desktop` | Proxy to noVNC / websockify graphical desktop stream (Desktop tab). |
 | `/ws/events` | High-throughput, typed JSON event bus for UI state synchronization with monotonic replay support. |
 

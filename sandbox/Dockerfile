@@ -7,8 +7,8 @@
 # environment so there is zero tool/environment drift between what the agent
 # can reach and what the operator sees when they open the Desktop tab: same
 # filesystem, same installed tools, same running process tree. The operator
-# can always drop into it via the Bash tab (tmux) or the Desktop tab (XFCE) —
-# neither is a different box. See
+# can always drop into it via the Desktop tab (XFCE) —
+# it is not a different box. See
 # docs/superpowers/specs/2026-09-01-browser-linux-pwnbox-design.md.
 #
 # Trade-off accepted knowingly: this container is NOT read-only (XFCE/VNC/
@@ -484,7 +484,7 @@ fi
 EOF
 RUN cp /home/pentester/.bashrc /etc/skel/.bashrc
 
-# Ergonomic tmux configuration for the operator's interactive Bash tab
+# Ergonomic tmux configuration for the terminals in this container
 RUN cat << 'EOF' > /home/pentester/.tmux.conf
 # Yummi Pentest Terminal Environment
 set -g default-terminal "screen-256color"
@@ -660,14 +660,14 @@ COPY --from=recontools /out/ /usr/local/bin/
 RUN for tool in httpx dnsx alterx gau katana dalfox naabu tlsx subzy jsluice chisel kerbrute; do command -v "$tool" >/dev/null || { echo "recon tool missing: $tool" >&2; exit 1; }; done
 
 # Pentest commands from orchestrator run as UID 1000 via docker exec --user;
-# the operator's Bash tab attaches a tmux session as the same user. The
+# the agent's tmux sessions run as the same user. The
 # entrypoint (root) sets up routing + filesystem prep, then drops to
 # pentester for the desktop session.
 WORKDIR /home/pentester
 
 # 6080: websockify's WebSocket<->VNC bridge, proxied by orchestrator's
-# /ws/desktop handler — never published to the host directly, same pattern
-# the terminal bridge uses for docker exec.
+# /ws/desktop handler — never published to the host directly, so it
+# is reachable only through the orchestrator.
 EXPOSE 6080
 
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=90s \

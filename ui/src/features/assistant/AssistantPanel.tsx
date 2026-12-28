@@ -17,7 +17,6 @@ import { freshWelcome, loadDefaultMessages, saveDefaultMessages, TERMINAL, WELCO
 import { launchGoal, type LaunchModeID } from './MessageRenderers'
 import { MessageThread } from './MessageThread'
 import type { Message } from './messageTypes'
-import { MiniSandboxPreview } from './MiniSandboxPreview'
 import { OperatorDock } from './OperatorDock'
 import { TurnStatusLine } from './TurnStatusLine'
 import { useApprovalMode, useContextWindow, useWebSearch } from './useAgentSettings'
@@ -255,7 +254,6 @@ export function AssistantPanel({
               {t('assistant.operatorActions')} ({actionCount})
             </span>
           )}
-          <MiniSandboxPreview />
         </ContextBar>
       </div>
     </section>

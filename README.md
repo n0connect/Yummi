@@ -31,7 +31,7 @@ Yummi translates natural language into security workflows with recorded tool evi
 <p align="center">
   <img src="docs/assets/screenshots/readme/hero-workspace.png" alt="Yummi's Agent workspace: a target field, two quick-start launchers (Bug Bounty Recon, Web Pentest), and a goal input — operator approval and automation controls" width="860">
 </p>
-<p align="center"><sub>Drop a target, state a goal in one sentence, and Yummi plans before it acts. See the <a href="docs/usage-guide.md#eight-tabs">Usage Guide</a> for every tab, including a real completed run.</sub></p>
+<p align="center"><sub>Drop a target, state a goal in one sentence, and Yummi plans before it acts. See the <a href="docs/usage-guide.md#ui-tabs">Usage Guide</a> for every tab, including a real completed run.</sub></p>
 
 ---
 
@@ -43,7 +43,7 @@ Yummi translates natural language into security workflows with recorded tool evi
 - **Tamper-Evident Audit Chain** — Gateway policy decisions and rule/mode changes are hash-chained using SHA-256 in a local SQLite WAL journal.
 
 ### Offensive Arsenal & Pwnbox Environment
-- **Unified Kali Sandbox (`yummi-pwnbox`)** — Single Kali container; tool execution runs as `1000:1000`, while the entrypoint performs privileged setup. Shares operator Bash (`tmux`), graphical desktop (`noVNC`/XFCE), and agent execution.
+- **Unified Kali Sandbox (`yummi-pwnbox`)** — Single Kali container; tool execution runs as `1000:1000`, while the entrypoint performs privileged setup. Shares agent execution, its `tmux` terminals, and the graphical desktop (`noVNC`/XFCE).
 - **Sandbox MCP Tool Catalog** — Typed core tools, cataloged offensive utilities, Go recon pipelines, persistent tmux terminals, Chromium browser automation and sandbox-only web research. Discover names and argument schemas through MCP `tools/list`; see [Sandbox Execution](docs/agent/sandbox-execution.md).
 - **Full-Capability Browser Automation** — Native Chromium automation via Rod with compact accessibility tree snapshots (`@eN` refs including semantic content elements `li`, `td`, `th`, `blockquote`, `code`), multi-tab lifecycle, session cookie isolation, and in-sandbox connection proxy for HTTP/S and WS/WSS enforcing gateway hostname policy.
 - **Controlled Sandboxed Web Research** — Privacy-first research tools (`web_search`, `web_fetch`) with OpenRouter/Exa cited sources, direct HTTPS plaintext extraction/pagination/find, RFC 1918/metadata IP rejection, operator-controlled UI toggle button (`btn-web-search`), and prompt-injection defense (`UNTRUSTED_WEB_CONTENT`).
@@ -56,7 +56,7 @@ Yummi translates natural language into security workflows with recorded tool evi
 - **Evidence Rule** — A finding is marked `verified` only when its quote stands in the output of a command that succeeded. This proves where a claim comes from, not that an exploit works; review the underlying evidence. See [The Task Loop](docs/agent/task-loop.md#finding-verification).
 
 ### Operator Surface & Attack Surface Management
-- **Single Web-Managed Workspace** — Clean React 18 dashboard on port 3000 featuring eight dedicated tabs: `[AGENT] [TERMINALS] [TRACE]` | `[BASH] [DESKTOP] [LOGS] [GATEWAY] [HEALTH]`.
+- **Single Web-Managed Workspace** — Clean React 18 dashboard on port 3000 featuring seven dedicated tabs: `[AGENT] [TERMINALS] [TRACE]` | `[DESKTOP] [LOGS] [GATEWAY] [HEALTH]`.
 - **Persistent Task Summary Cards** — First-class terminal summary cards with status pills, step metrics, executive summary prose, and structured findings with automatic CTF/pentest flag extraction, copy interaction, and CVE tagging.
 - **On-Demand Desktop Activation** — The UI connects the noVNC viewer on demand; XFCE/VNC processes already run inside the unified sandbox.
 - **Attack Surface Management (ASM)** — Hierarchical asset graph tracking domains, subdomains, IPs, ports, endpoints, query parameters, secrets, and cloud storage buckets.

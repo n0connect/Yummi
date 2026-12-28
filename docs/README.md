@@ -12,7 +12,7 @@ docs/
   security-model.md         Fail-closed network layer, threat scanning, tamper-evident audit
   installation.md           Platform prerequisites, container engines, model tier setup
   configuration.md          Configuration layers, defaults, forwarding and model routing
-  usage-guide.md            Web UI operation (8 tabs), approval workflows, CLI commands
+  usage-guide.md            Web UI operation (7 tabs), approval workflows, CLI commands
   development.md            Build targets, multi-module testing, development harnesses
   api-reference.md          REST API endpoints and WebSocket event specifications
   errors-and-logging.md     Error codes, the log module of each program, adding a code
@@ -45,7 +45,7 @@ docs/
   superpowers/plans/        Historical implementation plans, not completion evidence
 
   ui/
-    trace-bash.md           Scrollable Trace cards and persistent operator terminal lifecycle
+    trace.md                Scrollable Trace cards, loading and error states
     ci-verification.md      CI/Docker quality gates and mandatory sandbox test placement
 ```
 

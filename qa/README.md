@@ -94,12 +94,10 @@ engagement sandbox.
 
 Use the same image command with `research_ui_qc.py SESSION_ID` to inspect real
 persisted source cards, `operator_actions_qc.py` to run a new paid real-agent
-approval workflow, or `trace_terminal_qc.py` for the trace layout checks.
-`trace_terminal_qc.py --terminal` inspects actual engagement-sandbox tmux through
-the existing operator `/sandbox/exec` API, not the QA container's own tmux.
+approval workflow, or `trace_qc.py` for the trace layout checks.
 Run paid cases only after boundary verification and explicit authorization.
 
-`web_search_toggle_qc.py` also uses `/sandbox/exec` for fixed Python maintenance
+`web_search_toggle_qc.py` uses `/sandbox/exec` for fixed Python maintenance
 commands: it induces a real write failure on the engagement-sandbox toggle file,
 checks the actual HTTP500 and visible UI state, restores the file, disables
 research through the operator API, and checks the actual installed sandbox MCP

@@ -185,15 +185,6 @@ export type SkillInfo = Omit<
   version?: string
 }
 
-export type OperatorBriefing = Omit<
-  Schemas['OperatorBriefing'],
-  'skills' | 'tactics' | 'findings'
-> & {
-  skills: SkillInfo[]
-  tactics: Tactic[]
-  findings: Finding[]
-}
-
 export type PendingSkill = Schemas['PendingSkill']
 
 // ─── Gateway types ───────────────────────────────────────────────────────────

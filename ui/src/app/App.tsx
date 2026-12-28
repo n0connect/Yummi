@@ -7,7 +7,6 @@ import { ChatPage } from '../pages/chat/ChatPage'
 import { createAppQueryClient } from '../shared/api/queryClient'
 import { t } from '../shared/i18n/strings'
 
-const TerminalPage = lazy(() => import('../pages/terminal/TerminalPage').then(module => ({ default: module.TerminalPage })))
 const DesktopPage = lazy(() => import('../pages/desktop/DesktopPage').then(module => ({ default: module.DesktopPage })))
 const AgentTerminalsPage = lazy(() => import('../pages/agent-terminals/AgentTerminalsPage').then(module => ({ default: module.AgentTerminalsPage })))
 const TracePage = lazy(() => import('../pages/trace/TracePage').then(module => ({ default: module.TracePage })))
@@ -35,7 +34,6 @@ export function App(): JSX.Element {
         <Routes>
           <Route element={<Layout />}>
             <Route path="/" element={<ChatPage />} />
-            <Route path="/terminal" element={<TerminalPage />} />
             <Route path="/desktop" element={<DesktopPage />} />
             <Route path="/trace" element={<TracePage />} />
             <Route path="/agent-terminals" element={<AgentTerminalsPage />} />

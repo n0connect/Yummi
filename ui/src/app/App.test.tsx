@@ -15,7 +15,7 @@ describe('App', () => {
     render(<App />)
     const menu = screen.getByRole('navigation', { name: t('statusBar.navAriaLabel') })
     expect(within(menu).getAllByRole('link').map(link => link.getAttribute('href')))
-      .toEqual(['/', '/agent-terminals', '/trace', '/terminal', '/desktop', '/logs', '/gateway', '/health'])
+      .toEqual(['/', '/agent-terminals', '/trace', '/desktop', '/logs', '/gateway', '/health'])
     await act(async () => { await Promise.resolve() })
   })
 })

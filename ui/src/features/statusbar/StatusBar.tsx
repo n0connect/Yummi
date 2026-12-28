@@ -14,7 +14,6 @@ const NAV_GROUPS = [
     { to: '/trace', label: t('statusBar.nav.trace') }
   ],
   [
-    { to: '/terminal', label: t('statusBar.nav.bash') },
     { to: '/desktop', label: t('statusBar.nav.desktop') },
     { to: '/logs', label: t('statusBar.nav.logs') },
     { to: '/gateway', label: t('statusBar.nav.gateway') },

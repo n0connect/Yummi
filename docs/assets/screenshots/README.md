@@ -11,7 +11,7 @@ This directory holds documentation screenshots. Pages only embed a path once the
 
 ## Captured (2026-10-10)
 
-The seven entries below are real captures from a live, unmodified `minimax/minimax-m2.1` run that fully compromised the two-stage CVE lab (`lab-target/`) — CVE-2021-41773 RCE, a self-opened reverse-shell terminal, SUID-python3 GTFOBins privesc, both flags — except `bash-tab.png` and `desktop-tab.png`, which are from an earlier session (same UI, same sandbox identity).
+The six entries below are real captures from a live, unmodified `minimax/minimax-m2.1` run that fully compromised the two-stage CVE lab (`lab-target/`) — CVE-2021-41773 RCE, a self-opened reverse-shell terminal, SUID-python3 GTFOBins privesc, both flags — except `desktop-tab.png`, which is from an earlier session (same UI, same sandbox identity).
 
 | Path | Referenced from | What's visible |
 |---|---|---|
@@ -19,7 +19,6 @@ The seven entries below are real captures from a live, unmodified `minimax/minim
 | `readme/hero-agent-tab.png` | [agent/overview.md](../../agent/overview.md) | The completed task summary card: status pill, step count, executive summary, CVE tag, both captured flags |
 | `usage-guide/agent-tab.png` | [usage-guide.md § Agent](../../usage-guide.md#tab-agent) | Mid-task: the model's plain-language narration above each dispatched command, with live status pills |
 | `usage-guide/terminals-tab.png` | [usage-guide.md § Terminals](../../usage-guide.md#tab-terminals), [sandbox-execution.md § Tier 4](../../agent/sandbox-execution.md#tier-4) | A reverse shell the agent caught itself, live in the watch-only Terminals view — already escalated to root, browsing the filesystem and reading a captured flag |
-| `usage-guide/bash-tab.png` | [usage-guide.md § Bash](../../usage-guide.md#tab-bash) | The operator's own Bash tab: the `yummi-pwnbox` ASCII banner and shortcut helpers |
 | `usage-guide/desktop-tab.png` | [usage-guide.md § Desktop](../../usage-guide.md#tab-desktop) | The connected XFCE desktop: Burp Suite, Wireshark, SecLists, ExploitDB, Metasploit Console |
 | `usage-guide/gateway-tab.png` | [usage-guide.md § Gateway](../../usage-guide.md#tab-gateway), [security-model.md § Egress modes](../../security-model.md#egress-modes) | Kernel enforcement status, the egress-mode switch (`block_all`), and the active rules table |
 

@@ -226,10 +226,9 @@ Container execution is constrained through multiple isolation layers:
 
 ### Unified Sandbox Architecture <a id="unified-sandbox"></a>
 
-The sandbox runs as a unified Kali container serving three operator interfaces:
-1. Agent autonomous command execution via `docker exec`.
-2. Interactive Web Terminal via `tmux` and WebSocket (`/ws/terminal`).
-3. Graphical Desktop session via XFCE, TigerVNC, and noVNC (`/ws/desktop`).
+The sandbox runs as a unified Kali container with two ways in:
+1. Agent command execution and `tmux` terminal sessions via `docker exec`. The operator can watch these sessions and end them, but not type into them.
+2. Graphical Desktop session via XFCE, TigerVNC, and noVNC (`/ws/desktop`).
 
 **Design Considerations**:
 - **Writable Root Filesystem**: Required to support XFCE desktop state, browser profiles, and security tool configurations with zero environment drift between agent and operator.

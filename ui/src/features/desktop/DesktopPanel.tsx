@@ -15,8 +15,7 @@ import { Button } from '../../shared/components/Button'
 type Status = 'standby' | 'connecting' | 'connected' | 'disconnected'
 
 // DesktopPanel is the browser-Linux workbench: a real XFCE desktop inside
-// the SAME sandbox container the agent execs into and the Bash tab attaches
-// a tmux session on, reached via noVNC (RFB.js) over orchestrator's
+// the SAME sandbox container the agent execs into, reached via noVNC (RFB.js) over orchestrator's
 // /ws/desktop bridge — see docs/superpowers/specs/2026-09-01-browser-linux-
 // pwnbox-design.md. The sandbox container always runs this (no separate
 // opt-in image); this panel degrades to a clear "unavailable" state rather

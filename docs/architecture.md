@@ -34,10 +34,10 @@ Core Invariant: **The LLM proposes actions; deterministic software controls appr
 |                                                                                   |
 |   +---------------------------------------------------------------------------+   |
 |   |                        ui (React 18 + TypeScript SPA)                     |   |
-|   |   Agent | Terminals | Trace | Bash | Desktop | Logs | Gateway | Health    |   |
+|   |   Agent | Terminals | Trace | Desktop | Logs | Gateway | Health           |   |
 |   +-------------------------------------+-------------------------------------+   |
 |                                         | HTTP / REST (:3000 -> :9080)            |
-|                                         | WebSocket (/ws/events, /ws/terminal)    |
+|                                         | WebSocket (/ws/events, /ws/desktop)     |
 +-----------------------------------------|-----------------------------------------+
                                           v
 +-----------------------------------------------------------------------------------+
@@ -98,7 +98,7 @@ Two separate channels control execution and routed traffic:
 |---|---|---|---|
 | **orchestrator** | Go (`CGO_ENABLED=1`) | AI Conductor, Eino agent loop, REST/WebSocket API, execution pipeline, ASM, and reporting engine. | Drops all container capabilities and cannot modify gateway firewall rules directly. It joins the external bridge for model connectivity; the sandbox firewall does not constrain orchestrator-originated traffic. |
 | **gateway** | Rust binary (`yummi-gateway`) | Installs fail-closed `nftables` FORWARD rules, evaluates egress scope, logs tamper-evident audit trail. | Isolated from LLM logic and direct command execution; manages network filter only. |
-| **sandbox** | Kali Linux container (`yummi-pwnbox`) | Unified offensive operations workbench (MCP, browser, and terminal tools, Metasploit, Nishang, Kerbrute, OpenVPN), operator Bash (`tmux`), and graphical Desktop (`noVNC`/XFCE). | Default route points to gateway; off-subnet traffic crosses its FORWARD policy. Local/same-subnet traffic does not. |
+| **sandbox** | Kali Linux container (`yummi-pwnbox`) | Unified offensive operations workbench (MCP, browser, and terminal tools, Metasploit, Nishang, Kerbrute, OpenVPN) and graphical Desktop (`noVNC`/XFCE). | Default route points to gateway; off-subnet traffic crosses its FORWARD policy. Local/same-subnet traffic does not. |
 | **docker-proxy** | Go broker (`orchestrator/cmd/docker-proxy`) | Filters Docker API requests from orchestrator to host daemon. | Restricts API access to container exec and inspect; container lifecycle mutations are blocked. |
 | **ui** | React 18 + TypeScript (nginx) | Web operator interface; proxies `/api` and `/ws` to orchestrator. | Joins control and UI-only ingress bridges; proxies operator requests to orchestrator. It does not join the sandbox network. |
 

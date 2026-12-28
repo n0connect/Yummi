@@ -8,9 +8,6 @@ const en = {
   'trace.loadingData': 'Loading records…',
   'trace.loadFailed': 'Some records could not be loaded:',
   'trace.unavailable': 'Data unavailable. Retry loading.',
-  'terminal.sharedSession': 'Shared sandbox shell · operator',
-  'terminal.hideBriefing': 'Hide briefing',
-  'terminal.showBriefing': 'Show briefing',
   'assistant.operatorActions': 'Your action is needed',
   'assistant.followLatest': 'New activity — jump to latest',
   'research.sources': 'Research sources',
@@ -36,7 +33,6 @@ const en = {
 
   // ── StatusBar ───────────────────────────────────────────────────────────
   'statusBar.nav.agent': 'Agent',
-  'statusBar.nav.bash': 'Bash',
   'statusBar.nav.desktop': 'Desktop',
   'statusBar.nav.trace': 'Trace',
   'statusBar.nav.logs': 'Logs',
@@ -109,17 +105,6 @@ const en = {
   'debugLog.noMatches': 'No matching entries',
   'debugLog.filterGroupAriaLabel': 'Log level filter',
   'debugLog.logListAriaLabel': 'Log stream',
-
-  // ── TerminalPanel ───────────────────────────────────────────────────────
-  'terminalPanel.title': 'Terminal — Sandbox',
-  'terminalPanel.connected': 'Connected',
-  'terminalPanel.disconnected': 'Disconnected',
-  'terminalPanel.clearTitle': 'Clear terminal (Ctrl+L)',
-  'terminalPanel.clearLabel': 'Clear',
-  'terminalPanel.connectedMsg': '[Sandbox connection established]',
-  'terminalPanel.disconnectedMsgBefore': '[Connection lost — retrying in ',
-  'terminalPanel.disconnectedMsgAfter': 's…]',
-  'terminalPanel.errorMsg': '[Connection error]',
 
   // ── DesktopPanel (Stage 2: noVNC graphical sandbox) ────────────────────────
   'desktopPanel.title': 'Desktop — Sandbox',
@@ -449,8 +434,6 @@ const en = {
   'assistant.taskRunningIndicator': 'Task running',
   'assistant.replyPreparingIndicator': 'Preparing reply',
   'assistant.stopResponseButton': 'Stop',
-  'assistant.miniSandboxLabel': 'Sandbox',
-  'assistant.miniSandboxToggle': "Peek at the sandbox — the same box the agent's own commands run in",
   'assistant.responseStopped': 'Response stopped.',
   'assistant.analysisFailed': "Couldn't analyze the command's result — the model call failed or timed out. The command's own output is still visible above.",
   'assistant.turnStatusDone': 'Done',
@@ -578,24 +561,6 @@ const en = {
   'trace.capabilityMemory': 'Memory retrieval',
   'trace.capabilityGovernance': 'Skill governance',
 
-  // ── operator briefing (operator drives, AI assists) ───────────────────────
-  'briefing.title': 'Operator briefing',
-  'briefing.subtitle': 'What Yummi already knows — for you.',
-  'briefing.toolPlaceholder': 'Tool (e.g. nmap)',
-  'briefing.goalPlaceholder': 'What are you working on? (optional)',
-  'briefing.query': 'Brief me',
-  'briefing.querying': 'Gathering…',
-  'briefing.clear': 'Clear',
-  'briefing.hint': 'Name a tool or describe your task — get matching playbooks, command patterns that worked before, and findings already on record.',
-  'briefing.error': 'Could not load briefing.',
-  'briefing.empty': 'Nothing on record yet for that. As you work and record findings, this fills up.',
-  'briefing.skillsHeading': 'Playbooks',
-  'briefing.tacticsHeading': 'Tactics that worked',
-  'briefing.findingsHeading': 'On record this session',
-  'briefing.tacticHitCount': '× used',
-  'briefing.outcomeWorked': 'worked',
-  'briefing.outcomeFailed': 'failed',
-  'briefing.outcomeInconclusive': 'inconclusive',
 }
 
 const tr = {
@@ -608,9 +573,6 @@ const tr = {
   'trace.loadingData': 'Kayıtlar yükleniyor…',
   'trace.loadFailed': 'Bazı kayıtlar yüklenemedi:',
   'trace.unavailable': 'Veriye erişilemiyor. Yeniden yükleyin.',
-  'terminal.sharedSession': 'Ortak sandbox terminali · operator',
-  'terminal.hideBriefing': 'Bilgilendirmeyi gizle',
-  'terminal.showBriefing': 'Bilgilendirmeyi göster',
   'assistant.operatorActions': 'İşlem yapmanız gerekiyor',
   'assistant.followLatest': 'Yeni etkinlik — son mesaja git',
   'research.sources': 'Araştırma kaynakları',
@@ -631,11 +593,10 @@ const tr = {
   // ── StatusBar ───────────────────────────────────────────────────────────
   // 'Ajan' matches the trust-rail's own "AJAN eino" label — keeping the same
   // Turkish word for the same concept everywhere it appears in the app.
-  // Bash/Trace/Gateway stay as their technical/proper-noun names, matching
+  // Trace/Gateway stay as their technical/proper-noun names, matching
   // how those same words are already used untranslated elsewhere (e.g. the
   // Trace page's own h1, "Gateway bağlantısı kurulamadı").
   'statusBar.nav.agent': 'Ajan',
-  'statusBar.nav.bash': 'Bash',
   'statusBar.nav.desktop': 'Masaüstü',
   'statusBar.nav.trace': 'Trace',
   'statusBar.nav.logs': 'Günlükler',
@@ -708,17 +669,6 @@ const tr = {
   'debugLog.noMatches': 'Eşleşen kayıt yok',
   'debugLog.filterGroupAriaLabel': 'Log seviyesi filtresi',
   'debugLog.logListAriaLabel': 'Log akışı',
-
-  // ── TerminalPanel ───────────────────────────────────────────────────────
-  'terminalPanel.title': 'Terminal — Sandbox',
-  'terminalPanel.connected': 'Bağlı',
-  'terminalPanel.disconnected': 'Bağlı değil',
-  'terminalPanel.clearTitle': 'Terminali temizle (Ctrl+L)',
-  'terminalPanel.clearLabel': 'Temizle',
-  'terminalPanel.connectedMsg': '[Sandbox bağlantısı kuruldu]',
-  'terminalPanel.disconnectedMsgBefore': '[Bağlantı kesildi — ',
-  'terminalPanel.disconnectedMsgAfter': ' sn içinde yeniden denenecek…]',
-  'terminalPanel.errorMsg': '[Bağlantı hatası]',
 
   // ── DesktopPanel (Aşama 2: noVNC grafik sandbox) ───────────────────────────
   'desktopPanel.title': 'Masaüstü — Sandbox',
@@ -1049,8 +999,6 @@ const tr = {
   'assistant.taskRunningIndicator': 'Görev çalışıyor',
   'assistant.replyPreparingIndicator': 'Yanıt hazırlanıyor',
   'assistant.stopResponseButton': 'Durdur',
-  'assistant.miniSandboxLabel': 'Sandbox',
-  'assistant.miniSandboxToggle': 'Sandbox\'a göz at — agent\'ın kendi komutlarının çalıştığı aynı kutu',
   'assistant.responseStopped': 'Yanıt durduruldu.',
   'assistant.analysisFailed': 'Komut sonucu analiz edilemedi — model çağrısı başarısız oldu ya da zaman aşımına uğradı. Komutun kendi çıktısı yukarıda hâlâ görünüyor.',
   'assistant.turnStatusDone': 'Tamamlandı',
@@ -1178,24 +1126,6 @@ const tr = {
   'trace.capabilityMemory': 'Memory erişimi',
   'trace.capabilityGovernance': 'Skill yönetişimi',
 
-  // ── operatör brifingi (operatör sürer, AI yardımcı olur) ──────────────────
-  'briefing.title': 'Operatör brifingi',
-  'briefing.subtitle': "Yummi'nin bildikleri — senin için.",
-  'briefing.toolPlaceholder': 'Araç (örn. nmap)',
-  'briefing.goalPlaceholder': 'Ne üzerinde çalışıyorsun? (opsiyonel)',
-  'briefing.query': 'Beni bilgilendir',
-  'briefing.querying': 'Toplanıyor…',
-  'briefing.clear': 'Temizle',
-  'briefing.hint': 'Bir araç adı ver ya da görevini yaz — eşleşen playbook’ları, daha önce işe yaramış komut kalıplarını ve halihazırda kayıtlı bulguları getir.',
-  'briefing.error': 'Brifing yüklenemedi.',
-  'briefing.empty': 'Bununla ilgili henüz kayıt yok. Çalışıp bulgu kaydettikçe burası dolar.',
-  'briefing.skillsHeading': 'Playbook’lar',
-  'briefing.tacticsHeading': 'İşe yaramış taktikler',
-  'briefing.findingsHeading': 'Bu oturumda kayıtlı',
-  'briefing.tacticHitCount': '× kullanıldı',
-  'briefing.outcomeWorked': 'çalıştı',
-  'briefing.outcomeFailed': 'başarısız',
-  'briefing.outcomeInconclusive': 'belirsiz',
 } satisfies Record<keyof typeof en, string>
 
 export type Lang = 'en' | 'tr'

@@ -99,7 +99,6 @@ func TestExecImportAllowlist(t *testing.T) {
 	root := moduleRoot(t)
 	allow := map[string]bool{
 		"internal/sandbox/bridge.go":    true, // the one production shell path (docker exec)
-		"internal/api/terminal.go":      true, // operator interactive terminal (also docker exec)
 		"internal/sandboxmcp/client.go": true, // persistent docker exec -i into the sandbox-resident MCP server — see TestSandboxMCPOnlyExecsDocker below, which locks its exec calls to literal "docker" only
 	}
 	seen := map[string]bool{}

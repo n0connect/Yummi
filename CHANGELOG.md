@@ -7,6 +7,7 @@
 ### Breaking Changes
 
 * **agent:** the graph engine is gone and Eino is the only agent engine. `YUMMI_AGENT_BACKEND` no longer has an effect and can be removed from `.yummi.conf`. Stored tasks still load.
+* **ui,api:** the Bash tab is gone, together with `/ws/terminal` and `GET /api/v1/operator/briefing`. The Desktop tab has a terminal in the same sandbox.
 
 ### Bug Fixes
 
