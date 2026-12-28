@@ -28,13 +28,12 @@ import (
 // request can never type into a session or start a new one.
 //
 // term_close is the one deliberate, narrow exception: an operator may end a
-// session outright (the UI gates this behind an explicit two-click confirm,
-// mirroring SessionRail's delete pattern), because killing a tmux session the
-// agent is no longer using is a cleanup action, not a way to steer what the
-// agent does inside it. It is dispatched through its own dedicated handler
-// below, never through agentTerminalCall/allowedAgentTerminalVerb, so that
-// chokepoint's read-only guarantee for term_list/term_read stays exactly as
-// strict as the tests assert.
+// session outright over the API (the Terminals tab offers no button for it),
+// because killing a tmux session the agent is no longer using is a cleanup
+// action, not a way to steer what the agent does inside it. It is dispatched
+// through its own dedicated handler below, never through
+// agentTerminalCall/allowedAgentTerminalVerb, so that chokepoint's read-only
+// guarantee for term_list/term_read stays exactly as strict as the tests assert.
 
 // agentTerminalCaller is the orchestrator's sandbox MCP client. Only
 // CallTool is used.
@@ -45,16 +44,6 @@ type agentTerminalCaller interface {
 var (
 	agentTerminalReadVerbs = map[string]bool{"term_list": true, "term_read": true}
 	agentTerminalIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-	// Internal term_run framing lines emitted by sandbox-mcp/terminal.go to
-	// delimit command output and exit codes. Stripped from the operator watch
-	// view so the pane shows the real session instead of internal plumbing.
-	// Only a shell prompt may precede the printf: a line with any other text
-	// stays visible, or a command could be hidden by appending the marker.
-	agentSentinelLinePattern = regexp.MustCompile(
-		`^(?:__YUMMI_BEG_[0-9a-f]{16}__|__YUMMI_END_[0-9a-f]{16}__-?\d+__|(?:(?:└─)?[$#] )?printf '(?:__YUMMI_BEG_[0-9a-f]{16}__\\n|\\n__YUMMI_END_[0-9a-f]{16}__%d__\\n)'(?: "\$\?")?)$`,
-	)
-	// The first line of Kali's two-line prompt, with nothing else on it.
-	kaliPromptTopPattern = regexp.MustCompile(`^┌──\([^()]*\)-\[[^\[\]]*\]$`)
 )
 
 const (
@@ -172,44 +161,14 @@ func HandleListAgentTerminals(c agentTerminalCaller) http.HandlerFunc {
 	}
 }
 
-// stripAgentSentinels hides sandbox-mcp's internal __YUMMI_BEG / __YUMMI_END
-// wrapper commands and markers from the operator watch view, along with the
-// orphaned top half of Kali's two-line prompt that preceded a sentinel printf.
-func stripAgentSentinels(display string) string {
-	if !strings.Contains(display, "__YUMMI_") {
-		return display
-	}
-	lines := strings.Split(display, "\n")
-	kept := make([]string, 0, len(lines))
-	stripped := false
-	for _, line := range lines {
-		plain := strings.TrimSpace(ansi.Strip(line))
-		if agentSentinelLinePattern.MatchString(plain) {
-			// Drop the orphaned first line of Kali's two-line PS1 ("┌──(...)")
-			// when it immediately preceded a sentinel printf command.
-			if len(kept) > 0 && kaliPromptTopPattern.MatchString(strings.TrimSpace(ansi.Strip(kept[len(kept)-1]))) {
-				kept = kept[:len(kept)-1]
-			}
-			stripped = true
-			continue
-		}
-		if stripped && plain == "" {
-			continue
-		}
-		stripped = false
-		kept = append(kept, line)
-	}
-	return strings.Join(kept, "\n")
-}
-
 // formatAgentTerminalRead prepares raw tmux output for the operator view:
-// display keeps only safe SGR styling (no OSC, cursor moves, or conceal) and
-// hides internal term_run sentinels, while threat scanning runs on the full
-// raw ANSI-stripped text so nothing can hide inside a stripped line.
+// display keeps only safe SGR styling (no OSC, cursor moves, or conceal), while
+// threat scanning runs on the ANSI-stripped text, so an escape sequence cannot
+// split a pattern.
 func formatAgentTerminalRead(raw string) (display, flagReason string) {
 	clean := ansi.Strip(raw)
 	flagReason = threatscan.FirstThreatMessage(clean, threatscan.ScopeAll)
-	display = stripAgentSentinels(ansi.KeepStyles(raw))
+	display = ansi.KeepStyles(raw)
 	return display, flagReason
 }
 
