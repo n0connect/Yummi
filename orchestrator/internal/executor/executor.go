@@ -249,7 +249,12 @@ func (e *Executor) processMCP(ctx context.Context, rec execution.Record) (string
 func (e *Executor) checkToolScope(ctx context.Context, rec execution.Record, args map[string]any) error {
 	target, ok := sandboxmcp.Target(rec.MCPTool, args)
 	if !ok {
-		return apperr.New(apperr.ToolTargetMissing, "mcp tool %q: no target found in arguments", rec.MCPTool)
+		if sandboxmcp.TargetRequired(rec.MCPTool) {
+			return apperr.New(apperr.ToolTargetMissing, "mcp tool %q: no target found in arguments", rec.MCPTool)
+		}
+		// This call's target field is genuinely optional (e.g. browser_tabs for any
+		// action but new) and absent: nothing to scope-check, not a missing argument.
+		return nil
 	}
 	approved, err := rec.ApprovedIPs()
 	if err != nil {

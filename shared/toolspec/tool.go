@@ -21,10 +21,23 @@ type Tool struct {
 	// Target names the argument that holds the network target. It is empty for a tool
 	// that names none: what such a tool dials is up to the gateway alone.
 	Target string
+	// targetRequired is false only for a Target that is genuinely optional in the
+	// tool's own schema — present on some calls, not others (e.g. browser_tabs' url,
+	// which matters solely for action=new). Computed from the field's own tags, the
+	// same two a model already relies on: no "omitempty" means the field is always
+	// in a well-formed call; model:"required" means the model must always set it even
+	// though "omitempty" lets it be absent in JSON. Fails closed (true) when Target
+	// names no field of the struct at all, which should never happen for a
+	// well-formed tool.
+	targetRequired bool
 
 	args  reflect.Type
 	build func(args map[string]any, b *builder) error // nil unless the tool runs one program
 }
+
+// TargetRequired reports whether Target, when this tool names one at all, must be set
+// on every call.
+func (t Tool) TargetRequired() bool { return t.targetRequired }
 
 // Command is the program a tool runs for one set of arguments.
 type Command struct {
@@ -37,7 +50,29 @@ type Command struct {
 
 // tool describes a tool that the server implements itself.
 func tool[T any](name, target, description string) Tool {
-	return Tool{Name: name, Description: description, Target: target, args: reflect.TypeFor[T]()}
+	return Tool{
+		Name: name, Description: description, Target: target,
+		targetRequired: targetRequired[T](target), args: reflect.TypeFor[T](),
+	}
+}
+
+// targetRequired inspects T's own field tags for the json name target, the same way
+// ModelSchema already does for every field, to tell whether a call can legitimately
+// omit it.
+func targetRequired[T any](target string) bool {
+	if target == "" {
+		return false
+	}
+	t := reflect.TypeFor[T]()
+	for i := range t.NumField() {
+		f := t.Field(i)
+		name, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name != target {
+			continue
+		}
+		return !slices.Contains(strings.Split(opts, ","), "omitempty") || f.Tag.Get("model") == "required"
+	}
+	return true // Target names no field of T: a malformed tool definition, fail closed.
 }
 
 // program describes a tool that runs one program.

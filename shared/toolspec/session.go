@@ -18,7 +18,7 @@ var sessionTools = []Tool{
 		"Capture a screenshot of the current page to /home/pentester/work/, with optional Set-of-Marks numbered @eN badge overlay."),
 	tool[BrowserStorageArgs]("browser_storage", "",
 		"Inspect/save/load browser cookies, localStorage, and sessionStorage, or set a cookie. Enables saving login state to share with sqlmap/ffuf or clearing sessions."),
-	tool[BrowserTabsArgs]("browser_tabs", "",
+	tool[BrowserTabsArgs]("browser_tabs", "url",
 		"Manage multiple browser tabs: list open tabs, open a new tab, switch tabs, or close tabs."),
 	tool[BrowserLogsArgs]("browser_logs", "",
 		"Retrieve captured browser console logs (console.log, console.error) and network traffic (requests, errors, APIs)."),

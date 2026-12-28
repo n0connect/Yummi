@@ -72,6 +72,15 @@ func NeedsTarget(tool string) bool {
 	return ok && spec.Target != ""
 }
 
+// TargetRequired reports whether tool's target, when it names one at all, must be set
+// on every call — false only for a target field the tool's own schema makes genuinely
+// optional (e.g. browser_tabs' url, which matters solely for action=new). An unknown
+// tool has no target to require, matching NeedsTarget's own ok-gated shape.
+func TargetRequired(tool string) bool {
+	spec, ok := toolspec.Lookup(tool)
+	return ok && spec.TargetRequired()
+}
+
 // RenderCommand is what a call of tool runs, for the people and the rules that judge
 // it. For most tools that is the exact command line, quoted for a shell.
 func RenderCommand(tool string, args map[string]any) string {

@@ -660,3 +660,69 @@ func newInMemoryMCPClient(t *testing.T, toolName string, handler mcp.ToolHandler
 	})
 	return &inMemoryMCPClient{session: clientSession}
 }
+
+// TestProcessFunc_MCPRecord_BrowserTabsNewIsScopeChecked proves browser_tabs'
+// action=new is scope-checked exactly like browser_open: a navigation primitive
+// with an attacker/agent-chosen URL must not bypass the gateway just because its
+// target field is only sometimes present (every other browser_tabs action has none).
+// Before this fix browser_tabs declared no target field at all, so NeedsTarget was
+// false and checkToolScope was never even called for it — an out-of-scope "new tab"
+// navigation went straight to the sandbox.
+func TestProcessFunc_MCPRecord_BrowserTabsNewIsScopeChecked(t *testing.T) {
+	socket := gatewaytest.StartTestServer(t, false, func(req gateway.Request) gateway.Response {
+		if req.Type == "check_scope" {
+			return gateway.Response{Type: "scope_check_result", IP: req.IP, Verdict: "block"}
+		}
+		return gateway.Response{Type: "error", Message: "unexpected request"}
+	})
+	pc := gateway.NewClient(socket)
+	var called bool
+	mcpClient := newInMemoryMCPClient(t, "browser_tabs", func(context.Context, *mcp.CallToolRequest, map[string]any) (*mcp.CallToolResult, any, error) {
+		called = true
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "opened"}}}, nil, nil
+	})
+	e := New(sandbox.NewBridge("unused"), pc, nil, mcpClient)
+
+	rec := execution.Record{
+		ID: "rec-1", SessionID: "sess-1", Command: `browser_tabs action=new url=http://8.8.8.8/admin`,
+		MCPTool: "browser_tabs", MCPArgs: `{"action":"new","url":"http://8.8.8.8/admin"}`,
+	}
+	_, err := e.ProcessFunc()(context.Background(), rec)
+	if err == nil {
+		t.Fatal("expected an out-of-scope error for browser_tabs action=new, got none")
+	}
+	if !errors.Is(err, ErrOutOfScope) {
+		t.Fatalf("expected ErrOutOfScope, got: %v", err)
+	}
+	if called {
+		t.Fatal("the sandbox tool ran despite the target being out of scope")
+	}
+}
+
+// TestProcessFunc_MCPRecord_BrowserTabsWithoutURLSkipsScopeCheck proves every
+// browser_tabs action OTHER than new (list/switch/close) still dispatches with no
+// gateway configured at all — its url field is genuinely optional, so an absent
+// target must not be rejected as a missing argument.
+func TestProcessFunc_MCPRecord_BrowserTabsWithoutURLSkipsScopeCheck(t *testing.T) {
+	var called bool
+	mcpClient := newInMemoryMCPClient(t, "browser_tabs", func(context.Context, *mcp.CallToolRequest, map[string]any) (*mcp.CallToolResult, any, error) {
+		called = true
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "tab 1, tab 2"}}}, nil, nil
+	})
+	e := New(sandbox.NewBridge("unused"), nil, nil, mcpClient)
+
+	rec := execution.Record{
+		ID: "rec-1", SessionID: "sess-1", Command: `browser_tabs action=list`,
+		MCPTool: "browser_tabs", MCPArgs: `{"action":"list"}`,
+	}
+	output, err := e.ProcessFunc()(context.Background(), rec)
+	if err != nil {
+		t.Fatalf("ProcessFunc: %v", err)
+	}
+	if !called {
+		t.Fatal("browser_tabs action=list did not dispatch")
+	}
+	if !strings.Contains(output, "tab 1") {
+		t.Fatalf("output = %q", output)
+	}
+}
