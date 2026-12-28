@@ -220,7 +220,7 @@ Decision error codes:
 |---|---|---|
 | `GET` | `/api/v1/agent-terminals` | List active agent-managed persistent tmux terminal sessions. |
 | `GET` | `/api/v1/agent-terminals/{id}` | Read recent output buffer, execution status, and metadata for an agent terminal session. |
-| `DELETE` | `/api/v1/agent-terminals/{id}` | Close an agent terminal session; this is the operator write operation for this watch view. |
+| `DELETE` | `/api/v1/agent-terminals/{id}` | Close an agent terminal session, for example one the agent left open. The only write operation here; the Terminals tab does not offer it. |
 
 ---
 

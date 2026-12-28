@@ -8,10 +8,14 @@
 
 * **agent:** the graph engine is gone and Eino is the only agent engine. `YUMMI_AGENT_BACKEND` no longer has an effect and can be removed from `.yummi.conf`. Stored tasks still load.
 * **ui,api:** the Bash tab is gone, together with `/ws/terminal` and `GET /api/v1/operator/briefing`. The Desktop tab has a terminal in the same sandbox.
+* **ui/terminals:** the tab is watch only. The button that ended a session is gone; `DELETE /api/v1/agent-terminals/{id}` still does it.
 
 ### Bug Fixes
 
 * **ui/terminals:** following pauses when the operator scrolls up, so new output no longer pulls the view down
+* **sandbox/terminals:** `term_run` types only the command. Its end is reported by the shell instead of by marker lines, which programs that read the keyboard swallowed, REPLs answered with syntax errors and caught shells passed on to the target
+* **sandbox/terminals:** `term_run` returns when a program wants input, instead of at the timeout
+* **sandbox/terminals:** agent sessions start without the greeting banner, and their first command no longer shows twice
 * **api/terminals:** a session that could not be closed is reported as an error instead of as closed
 
 ## [1.1.1b](https://github.com/n0connect/Yummi/compare/v1.1.0...v1.1.1b) (2026-10-14)

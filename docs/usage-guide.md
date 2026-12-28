@@ -82,7 +82,8 @@ Live viewer for persistent background tmux sessions opened and managed by the ag
 
 - Lists agent tmux sessions with IDs/labels, window metadata, size, and creation time.
 - Follows new output, pauses when you scroll up, and follows again once you return to the end or press **Jump to live output**.
-- Polls captured terminal output without accepting operator keystrokes. Operators can end a session using a two-click close confirmation; the agent retains control through its terminal tools.
+- Watch only: it accepts no keystrokes and has no control that changes a session. The agent opens, drives and closes its terminals through its terminal tools.
+- Shows the agent's commands and their output, and nothing else. Agent sessions start without the sandbox greeting and with a prompt on one line.
 - Output matched against suspicious patterns is flagged with security advisory notices.
 
 ![Terminals tab: a reverse shell the agent caught itself, visible to the operator in real time as it browses the filesystem and reads a captured flag — already escalated to root](assets/screenshots/usage-guide/terminals-tab.png)

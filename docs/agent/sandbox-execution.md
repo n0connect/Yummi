@@ -42,7 +42,17 @@ Use MCP `tools/list` through the installed sandbox transport for current names, 
 
 ## Persistent terminals <a id="tier-4"></a>
 
-`term_open` creates a sandbox tmux session and returns an `id`. Pass that `id` to subsequent calls. `term_run` defaults to waiting for completion; `wait=false` returns after starting a listener or other long-running command. `term_read` reads screen/scrollback; `term_wait` waits for a pattern or idle interval; `term_keys` sends text/keys; `term_close` kills the selected session. Discover the exact schema and timeout bounds before automating them.
+`term_open` creates a sandbox tmux session, waits for its first prompt and returns an `id`. The shell prints no greeting and uses a prompt on one line. Pass that `id` to subsequent calls. `term_run` defaults to waiting for completion; `wait=false` returns after starting a listener or other long-running command. `term_read` reads screen/scrollback; `term_wait` waits for a pattern or idle interval; `term_keys` sends text/keys; `term_close` kills the selected session. Discover the exact schema and timeout bounds before automating them.
+
+Only the command itself is typed into a session, so nothing of Yummi's shows on the screen, in the shell history or on a target. How `term_run` learns that a command is over (`sandbox-mcp/terminal_run.go`):
+
+| What the session shows | Result |
+|---|---|
+| Its own shell prompts again and has read everything typed. The shell reports this to tmux beside the screen. | `completed (exit=N)` |
+| A program with its own prompt (a REPL, SSH, a caught shell) shows that prompt again. | Output, without an exit status. Ask that shell with `echo $?`. |
+| The cursor stands behind text and nothing moves: a question, a password, an open quote. | Says that input is wanted, after 3 seconds, or 10 when the command itself started the program. |
+| A program without a prompt (a raw connection) goes quiet for 3 seconds. | Output so far, and that the end cannot be seen. |
+| None of these before `timeout_secs`. | `still running`, with the output so far. |
 
 Terminal-session tools share the execution approval path, but their target-free catalog entry is not a network exemption. Running `term_run` can initiate arbitrary sandbox traffic subject to gateway packet policy.
 
