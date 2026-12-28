@@ -82,6 +82,7 @@ Direct Yummi using natural language or initiate autonomous red-team tasks:
 Live viewer for persistent background tmux sessions opened and managed by the agent:
 
 - Lists agent tmux sessions with IDs/labels, window metadata, size, and creation time.
+- Follows new output, pauses when you scroll up, and follows again once you return to the end or press **Jump to live output**.
 - Polls captured terminal output without accepting operator keystrokes. Operators can end a session using a two-click close confirmation; the agent retains control through its terminal tools.
 - Output matched against suspicious patterns is flagged with security advisory notices.
 

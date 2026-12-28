@@ -45,6 +45,12 @@ type agentTerminalCaller interface {
 var (
 	agentTerminalReadVerbs = map[string]bool{"term_list": true, "term_read": true}
 	agentTerminalIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	// Internal term_run framing lines emitted by sandbox-mcp/terminal.go to
+	// delimit command output and exit codes. Stripped from the operator watch
+	// view so the pane shows the real session instead of internal plumbing.
+	agentSentinelLinePattern = regexp.MustCompile(
+		`^(?:__YUMMI_BEG_[0-9a-f]{16}__|__YUMMI_END_[0-9a-f]{16}__-?\d+__|.*printf '(?:__YUMMI_BEG_[0-9a-f]{16}__\\n|\\n__YUMMI_END_[0-9a-f]{16}__%d__\\n)'(?: "\$\?")?)$`,
+	)
 )
 
 const (
@@ -58,12 +64,20 @@ func allowedAgentTerminalVerb(tool string) bool {
 	return agentTerminalReadVerbs[tool]
 }
 
-// agentTerminalCallResult is the single chokepoint for every sandbox call made
-// by this view. A non-read verb is refused before any MCP traffic.
+// agentTerminalCallResult is the single chokepoint for every read made by this
+// view. A non-read verb is refused before any MCP traffic.
 func agentTerminalCallResult(ctx context.Context, c agentTerminalCaller, tool string, args map[string]any) (*mcp.CallToolResult, string, error) {
 	if !allowedAgentTerminalVerb(tool) {
 		return nil, "", apperr.New(apperr.TerminalFailed, "terminal view is read-only: %q is not permitted", tool)
 	}
+	return callTerminalTool(ctx, c, tool, args)
+}
+
+// callTerminalTool runs one terminal tool and returns its text. A tool reports
+// its own failure inside the result (IsError), not as a Go error, so every call
+// of this view goes through here. It checks no verb: only
+// agentTerminalCallResult and HandleCloseAgentTerminal may call it.
+func callTerminalTool(ctx context.Context, c agentTerminalCaller, tool string, args map[string]any) (*mcp.CallToolResult, string, error) {
 	if c == nil {
 		return nil, "", apperr.New(apperr.TerminalUnavailable, "sandbox terminal client not configured")
 	}
@@ -154,13 +168,44 @@ func HandleListAgentTerminals(c agentTerminalCaller) http.HandlerFunc {
 	}
 }
 
+// stripAgentSentinels hides sandbox-mcp's internal __YUMMI_BEG / __YUMMI_END
+// wrapper commands and markers from the operator watch view, along with the
+// orphaned top half of Kali's two-line prompt that preceded a sentinel printf.
+func stripAgentSentinels(display string) string {
+	if !strings.Contains(display, "__YUMMI_") {
+		return display
+	}
+	lines := strings.Split(display, "\n")
+	kept := make([]string, 0, len(lines))
+	stripped := false
+	for _, line := range lines {
+		plain := strings.TrimSpace(ansi.Strip(line))
+		if agentSentinelLinePattern.MatchString(plain) {
+			// Drop the orphaned first line of Kali's two-line PS1 ("┌──(...)")
+			// when it immediately preceded a sentinel printf command.
+			if len(kept) > 0 && strings.HasPrefix(strings.TrimSpace(ansi.Strip(kept[len(kept)-1])), "┌──(") {
+				kept = kept[:len(kept)-1]
+			}
+			stripped = true
+			continue
+		}
+		if stripped && plain == "" {
+			continue
+		}
+		stripped = false
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
+}
+
 // formatAgentTerminalRead prepares raw tmux output for the operator view:
-// display keeps only safe SGR styling (no OSC, cursor moves, or conceal),
-// while threat scanning runs on completely ANSI-stripped text.
+// display keeps only safe SGR styling (no OSC, cursor moves, or conceal) and
+// hides internal term_run sentinels, while threat scanning runs on the full
+// raw ANSI-stripped text so nothing can hide inside a stripped line.
 func formatAgentTerminalRead(raw string) (display, flagReason string) {
-	display = ansi.KeepStyles(raw)
 	clean := ansi.Strip(raw)
 	flagReason = threatscan.FirstThreatMessage(clean, threatscan.ScopeAll)
+	display = stripAgentSentinels(ansi.KeepStyles(raw))
 	return display, flagReason
 }
 
@@ -209,11 +254,7 @@ func HandleCloseAgentTerminal(c agentTerminalCaller) http.HandlerFunc {
 			writeError(w, apperr.TerminalIDInvalid, nil)
 			return
 		}
-		if c == nil {
-			writeError(w, apperr.TerminalUnavailable, nil)
-			return
-		}
-		if _, err := c.CallTool(r.Context(), "term_close", map[string]any{"id": id}); err != nil {
+		if _, _, err := callTerminalTool(r.Context(), c, "term_close", map[string]any{"id": id}); err != nil {
 			writeError(w, apperr.TerminalFailed, err)
 			return
 		}

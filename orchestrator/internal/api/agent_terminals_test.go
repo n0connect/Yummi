@@ -1,9 +1,14 @@
 package api
 
 import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -118,5 +123,95 @@ func TestDecodeStructuredTermListPreservesSpaces(t *testing.T) {
 	}
 	if got[0].Label != "web recon label" || got[0].Created != "Sat Oct  3 17:44:01 2026" {
 		t.Fatalf("structured fields lost whitespace: %+v", got[0])
+	}
+}
+
+func TestFormatAgentTerminalReadStripsInternalSentinels(t *testing.T) {
+	raw := strings.Join([]string{
+		"\x1b[1;31m┌──(\x1b[1;36mpentester㉿yummi-pwnbox\x1b[1;31m)-[\x1b[1;37m~\x1b[1;31m]\x1b[0m",
+		"\x1b[1;31m└─\x1b[1;36m$\x1b[0m printf '__YUMMI_BEG_d083db4bcca8f182__\\n'",
+		"__YUMMI_BEG_d083db4bcca8f182__",
+		"",
+		"\x1b[1;31m┌──(\x1b[1;36mpentester㉿yummi-pwnbox\x1b[1;31m)-[\x1b[1;37m~\x1b[1;31m]\x1b[0m",
+		"\x1b[1;31m└─\x1b[1;36m$\x1b[0m id",
+		"uid=1000(pentester)",
+		"\x1b[1;31m┌──(\x1b[1;36mpentester㉿yummi-pwnbox\x1b[1;31m)-[\x1b[1;37m~\x1b[1;31m]\x1b[0m",
+		"\x1b[1;31m└─\x1b[1;36m$\x1b[0m printf '\\n__YUMMI_END_d083db4bcca8f182__%d__\\n' \"$?\"",
+		"",
+		"__YUMMI_END_d083db4bcca8f182__0__",
+		"",
+		"\x1b[1;31m┌──(\x1b[1;36mpentester㉿yummi-pwnbox\x1b[1;31m)-[\x1b[1;37m~\x1b[1;31m]\x1b[0m",
+		"\x1b[1;31m└─\x1b[1;36m$\x1b[0m ",
+	}, "\n")
+
+	display, flagReason := formatAgentTerminalRead(raw)
+	if flagReason != "" {
+		t.Fatalf("unexpected threat flag: %q", flagReason)
+	}
+	for _, unwanted := range []string{"__YUMMI_BEG_", "__YUMMI_END_", "printf '__YUMMI_"} {
+		if strings.Contains(display, unwanted) {
+			t.Fatalf("internal sentinel %q leaked into display:\n%s", unwanted, display)
+		}
+	}
+	for _, kept := range []string{"└─\x1b[1;36m$\x1b[0m id", "uid=1000(pentester)"} {
+		if !strings.Contains(display, kept) {
+			t.Fatalf("real command output %q was lost:\n%s", kept, display)
+		}
+	}
+	if gotPrompts := strings.Count(display, "┌──("); gotPrompts != 2 {
+		t.Fatalf("expected 2 real prompts (command + idle), got %d:\n%s", gotPrompts, display)
+	}
+}
+
+// mcpTerminals drives a real MCP session over the SDK's in-memory transport.
+type mcpTerminals struct{ session *mcp.ClientSession }
+
+func (m mcpTerminals) CallTool(ctx context.Context, tool string, args map[string]any) (*mcp.CallToolResult, error) {
+	return m.session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+}
+
+// connectTerminals serves a term_close that knows only the given session and,
+// like the sandbox, reports an unknown one inside the result.
+func connectTerminals(t *testing.T, openID string) agentTerminalCaller {
+	t.Helper()
+	server := mcp.NewServer(&mcp.Implementation{Name: "terminals", Version: "0"}, nil)
+	mcp.AddTool(server, &mcp.Tool{Name: "term_close", Description: "close a session"},
+		func(_ context.Context, _ *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, any, error) {
+			if args["id"] != openID {
+				return nil, nil, errors.New("can't find session")
+			}
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "closed"}}}, nil, nil
+		})
+	serverSide, clientSide := mcp.NewInMemoryTransports()
+	serverSession, err := server.Connect(t.Context(), serverSide, nil)
+	if err != nil {
+		t.Fatalf("connect server: %v", err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "orchestrator", Version: "0"}, nil).Connect(t.Context(), clientSide, nil)
+	if err != nil {
+		t.Fatalf("connect client: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = session.Close()
+		_ = serverSession.Close()
+	})
+	return mcpTerminals{session}
+}
+
+func TestCloseAgentTerminalReportsToolFailure(t *testing.T) {
+	router := chi.NewRouter()
+	router.Delete("/agent-terminals/{id}", HandleCloseAgentTerminal(connectTerminals(t, "scan")))
+	for _, tc := range []struct {
+		id, body string
+		status   int
+	}{
+		{"scan", `"closed":true`, http.StatusOK},
+		{"gone", "OR-SBX-005", http.StatusBadGateway},
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/agent-terminals/"+tc.id, nil))
+		if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.body) {
+			t.Errorf("close %q = %d %s, want %d with %s", tc.id, rec.Code, rec.Body.String(), tc.status, tc.body)
+		}
 	}
 }

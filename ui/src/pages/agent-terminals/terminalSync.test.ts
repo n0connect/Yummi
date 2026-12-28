@@ -1,6 +1,6 @@
 import { Terminal } from '@xterm/xterm'
 import { describe, expect, it } from 'vitest'
-import { syncTerminalOutput, type RenderedTerminalState } from './terminalSync'
+import { syncTerminalOutput, watchViewport, type RenderedTerminalState } from './terminalSync'
 
 function makeLines(start: number, count: number): string {
   return Array.from({ length: count }, (_, i) => `line-${start + i}`).join('\n') + '\n'
@@ -117,6 +117,58 @@ describe('B7 syncTerminalOutput scroll preservation', () => {
       await syncAsync(term, state, 't1', shifted, false)
       expect(term.buffer.active.viewportY).toBe(40)
       expect(term.buffer.active.getLine(40)?.translateToString(true)).toBe('line-50')
+    } finally {
+      await cleanup()
+    }
+  })
+})
+
+// xterm's ScrollSource.VIEWPORT, which its public API does not export.
+const SCROLL_SOURCE_VIEWPORT = 1
+
+// Moves the viewport the way xterm's own Viewport does for a wheel, touch or
+// scrollbar move: without term.onScroll, followed by the DOM scroll event.
+// jsdom has no layout, so the browser part of that move cannot start by itself.
+function scrollAsOperator(term: Terminal, lines: number): void {
+  const { _core: core } = term as unknown as {
+    _core: { scrollLines: (amount: number, suppressScrollEvent: boolean, source: number) => void }
+  }
+  core.scrollLines(lines, true, SCROLL_SOURCE_VIEWPORT)
+  term.element?.querySelector('.xterm-viewport')?.dispatchEvent(new Event('scroll'))
+}
+
+describe('watchViewport', () => {
+  it('reports leaving and reaching the end for moves that term.onScroll does not announce', async () => {
+    const { term, cleanup } = openTerm()
+    try {
+      await syncAsync(term, null, 't1', makeLines(0, 200), true)
+      let announced = 0
+      const onScroll = term.onScroll(() => { announced += 1 })
+      const reports: boolean[] = []
+      const stop = watchViewport(term, atEnd => reports.push(atEnd))
+
+      scrollAsOperator(term, -30)
+      scrollAsOperator(term, 30)
+      expect(reports).toEqual([false, true])
+      expect(announced).toBe(0)
+
+      stop()
+      scrollAsOperator(term, -30)
+      expect(reports).toHaveLength(2)
+      onScroll.dispose()
+    } finally {
+      await cleanup()
+    }
+  })
+
+  it('stays silent while there is nothing to scroll', async () => {
+    const { term, cleanup } = openTerm()
+    try {
+      await syncAsync(term, null, 't1', makeLines(0, 3), true)
+      const reports: boolean[] = []
+      watchViewport(term, atEnd => reports.push(atEnd))
+      scrollAsOperator(term, -1)
+      expect(reports).toEqual([])
     } finally {
       await cleanup()
     }

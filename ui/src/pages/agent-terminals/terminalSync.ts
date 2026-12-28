@@ -38,6 +38,24 @@ function countDroppedTopLines(prevText: string, nextText: string): number {
   return 0
 }
 
+// Reports whether the viewport stands at the end each time it moves. Returns the
+// function that stops watching.
+//
+// It listens to the viewport's DOM scroll event because term.onScroll stays
+// silent when the operator scrolls: xterm suppresses it for wheel, touch and
+// scrollbar moves and only fires it for new lines. xterm's own listener is
+// registered first (in open()), so the buffer is up to date here.
+export function watchViewport(term: Terminal, onMove: (atEnd: boolean) => void): () => void {
+  const viewport = term.element?.querySelector('.xterm-viewport')
+  if (!viewport) return () => {}
+  const report = () => {
+    const { baseY, viewportY } = term.buffer.active
+    if (baseY > 0) onMove(viewportY >= baseY)
+  }
+  viewport.addEventListener('scroll', report)
+  return () => viewport.removeEventListener('scroll', report)
+}
+
 // Updates a read-only xterm instance from polled snapshots while preserving the
 // operator's scroll position whenever follow is disabled.
 export function syncTerminalOutput(
