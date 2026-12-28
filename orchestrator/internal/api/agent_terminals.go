@@ -48,9 +48,13 @@ var (
 	// Internal term_run framing lines emitted by sandbox-mcp/terminal.go to
 	// delimit command output and exit codes. Stripped from the operator watch
 	// view so the pane shows the real session instead of internal plumbing.
+	// Only a shell prompt may precede the printf: a line with any other text
+	// stays visible, or a command could be hidden by appending the marker.
 	agentSentinelLinePattern = regexp.MustCompile(
-		`^(?:__YUMMI_BEG_[0-9a-f]{16}__|__YUMMI_END_[0-9a-f]{16}__-?\d+__|.*printf '(?:__YUMMI_BEG_[0-9a-f]{16}__\\n|\\n__YUMMI_END_[0-9a-f]{16}__%d__\\n)'(?: "\$\?")?)$`,
+		`^(?:__YUMMI_BEG_[0-9a-f]{16}__|__YUMMI_END_[0-9a-f]{16}__-?\d+__|(?:(?:└─)?[$#] )?printf '(?:__YUMMI_BEG_[0-9a-f]{16}__\\n|\\n__YUMMI_END_[0-9a-f]{16}__%d__\\n)'(?: "\$\?")?)$`,
 	)
+	// The first line of Kali's two-line prompt, with nothing else on it.
+	kaliPromptTopPattern = regexp.MustCompile(`^┌──\([^()]*\)-\[[^\[\]]*\]$`)
 )
 
 const (
@@ -183,7 +187,7 @@ func stripAgentSentinels(display string) string {
 		if agentSentinelLinePattern.MatchString(plain) {
 			// Drop the orphaned first line of Kali's two-line PS1 ("┌──(...)")
 			// when it immediately preceded a sentinel printf command.
-			if len(kept) > 0 && strings.HasPrefix(strings.TrimSpace(ansi.Strip(kept[len(kept)-1])), "┌──(") {
+			if len(kept) > 0 && kaliPromptTopPattern.MatchString(strings.TrimSpace(ansi.Strip(kept[len(kept)-1]))) {
 				kept = kept[:len(kept)-1]
 			}
 			stripped = true
