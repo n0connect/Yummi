@@ -13,8 +13,7 @@ describe('AgentTerminalsPage', () => {
   let server: http.Server
   let AgentTerminalsPage: () => JSX.Element
   let open: Array<typeof SESSION> = []
-  let closeFails = false
-  let closeRequests = 0
+  let methods = new Set<string | undefined>()
 
   beforeAll(async () => {
     server = http.createServer((req, res) => {
@@ -22,20 +21,11 @@ describe('AgentTerminalsPage', () => {
         res.writeHead(status, { 'Content-Type': status < 400 ? 'application/json' : 'application/problem+json' })
         res.end(JSON.stringify(body))
       }
+      methods.add(req.method)
       const { pathname } = new URL(req.url ?? '/', 'http://localhost')
       if (pathname === '/api/v1/agent-terminals') return reply(200, { terminals: open })
       if (pathname !== SESSION_PATH) return reply(404, {})
-      if (req.method !== 'DELETE') {
-        return reply(200, { id: SESSION.id, output: 'msf6 > exploit\n[*] Started handler\n', flagged: false })
-      }
-      closeRequests += 1
-      if (closeFails) {
-        return reply(502, {
-          type: 'about:blank', title: 'The terminal request failed.', status: 502, code: 'OR-SBX-005'
-        })
-      }
-      open = open.filter(session => session.id !== SESSION.id)
-      return reply(200, { id: SESSION.id, closed: true })
+      return reply(200, { id: SESSION.id, output: 'msf6 > exploit\n[*] Started handler\n', flagged: false })
     })
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     // runtime.ts reads the origin once, when it is first imported.
@@ -50,8 +40,7 @@ describe('AgentTerminalsPage', () => {
 
   beforeEach(() => {
     open = [SESSION]
-    closeFails = false
-    closeRequests = 0
+    methods = new Set()
   })
 
   function renderPage() {
@@ -63,7 +52,7 @@ describe('AgentTerminalsPage', () => {
     open = []
     renderPage()
     expect(await screen.findByText(t('agentTerm.empty'))).toBeTruthy()
-    expect(screen.getByText(t('agentTerm.readOnlyNote'))).toBeTruthy()
+    expect(screen.getByText(t('agentTerm.emptyHint'))).toBeTruthy()
   })
 
   it('shows the session as read-only and warns on typing, but not on a copy shortcut', async () => {
@@ -80,25 +69,16 @@ describe('AgentTerminalsPage', () => {
     expect(await screen.findByText(t('agentTerm.readOnlyKeyHint'))).toBeTruthy()
   })
 
-  it('closes a session only on the second click', async () => {
+  it('offers no way to act on a session: only view controls, and only reads', async () => {
     renderPage()
-    const close = await screen.findByRole('button', { name: t('agentTerm.close') })
-    fireEvent.click(close)
-    expect(screen.getByText(t('agentTerm.confirmCloseShort'))).toBeTruthy()
-    expect(closeRequests).toBe(0)
-
-    fireEvent.click(close)
-    expect(await screen.findByText(t('agentTerm.empty'))).toBeTruthy()
-    expect(closeRequests).toBe(1)
-  })
-
-  it('keeps the session and says so when closing fails', async () => {
-    closeFails = true
-    renderPage()
-    const close = await screen.findByRole('button', { name: t('agentTerm.close') })
-    fireEvent.click(close)
-    fireEvent.click(close)
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(t('agentTerm.closeError')))
-    expect(screen.getByRole('button', { name: /msf-exploit/i })).toBeTruthy()
+    const copy = await screen.findByRole('button', { name: t('agentTerm.copyOutput') })
+    await waitFor(() => expect(copy.hasAttribute('disabled')).toBe(false))
+    const buttons = screen.getAllByRole('button')
+    expect(buttons.map(b => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
+      expect.stringContaining(SESSION.id), t('agentTerm.following'), t('agentTerm.copyOutput')
+    ])
+    buttons.forEach(button => fireEvent.click(button))
+    expect(await screen.findByText(t('agentTerm.jumpToBottom'))).toBeTruthy()
+    expect([...methods]).toEqual(['GET'])
   })
 })

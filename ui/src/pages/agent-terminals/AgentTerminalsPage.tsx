@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, Check, Copy, Eye, Lock, Terminal as TerminalIcon, X } from 'lucide-react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowDown, Check, Copy, Lock, Terminal as TerminalIcon } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
@@ -14,10 +14,8 @@ import { syncTerminalOutput, watchViewport, type RenderedTerminalState } from '.
 
 // Watch-only view of the terminals the AGENT opened in the sandbox. The
 // operator cannot type into these — xterm runs with disableStdin: true and the
-// backend only exposes the read verbs for everything else. Control over what
-// RUNS in a session stays with the agent. The one exception is ending a
-// session outright (the × below, gated behind a two-click confirm mirroring
-// SessionRail's delete pattern) — cleanup, not steering.
+// page only ever reads. What runs in a session, and when it ends, is up to the
+// agent.
 //
 // Security invariant: WebLinksAddon is deliberately NOT loaded here because
 // agent terminal output comes from untrusted pentest targets.
@@ -52,11 +50,8 @@ function isTypingAttempt(e: React.KeyboardEvent): boolean {
 }
 
 export function AgentTerminalsPage() {
-  const queryClient = useQueryClient()
   const [selected, setSelected] = useState<string>('')
-  const [closeError, setCloseError] = useState<string>('')
   const [follow, setFollow] = useState(true)
-  const [confirmCloseId, setConfirmCloseId] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [readOnlyNotice, setReadOnlyNotice] = useState(false)
 
@@ -67,7 +62,6 @@ export function AgentTerminalsPage() {
   const followRef = useRef(follow)
   const syncingRef = useRef(false)
   const syncFrameRef = useRef<number | null>(null)
-  const confirmTimerRef = useRef<number | undefined>(undefined)
   const copyTimerRef = useRef<number | undefined>(undefined)
   const noticeTimerRef = useRef<number | undefined>(undefined)
 
@@ -117,7 +111,7 @@ export function AgentTerminalsPage() {
 
   const output = selected ? (outputQuery.data ?? null) : null
   const loadError = listQuery.error ?? outputQuery.error
-  const error = closeError || (loadError ? `${t('agentTerm.loadError')} ${describeError(loadError)}` : '')
+  const error = loadError ? `${t('agentTerm.loadError')} ${describeError(loadError)}` : ''
 
   const refitTerminal = useCallback(() => {
     const fitAddon = fitAddonRef.current
@@ -145,7 +139,7 @@ export function AgentTerminalsPage() {
       cursorInactiveStyle: 'none',
       fontFamily: XTERM_FONT_FAMILY,
       fontSize: 12.5,
-      lineHeight: 1.38,
+      lineHeight: 1.2, // more would tear box-drawing characters apart
       scrollback: 5000,
       theme: XTERM_READONLY_THEME,
     })
@@ -267,51 +261,15 @@ export function AgentTerminalsPage() {
   }, [])
 
   useEffect(() => () => {
-    if (confirmTimerRef.current) window.clearTimeout(confirmTimerRef.current)
     if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current)
     if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current)
   }, [])
-
-  const handleClose = useCallback(async (id: string, e: React.MouseEvent) => {
-    e.stopPropagation()
-    if (confirmCloseId !== id) {
-      setConfirmCloseId(id)
-      if (confirmTimerRef.current) window.clearTimeout(confirmTimerRef.current)
-      confirmTimerRef.current = window.setTimeout(() => setConfirmCloseId(null), 3500)
-      return
-    }
-    if (confirmTimerRef.current) window.clearTimeout(confirmTimerRef.current)
-    setConfirmCloseId(null)
-    setCloseError('')
-    try {
-      await fetchJSON(`/api/v1/agent-terminals/${encodeURIComponent(id)}`, { method: 'DELETE' })
-      queryClient.setQueryData<AgentTerminal[]>(['agent-terminals'], prev => (prev ?? []).filter(x => x.id !== id))
-      setSelected(cur => (cur === id ? '' : cur))
-    } catch (err) {
-      logger.failure('close agent terminal', err)
-      setCloseError(`${t('agentTerm.closeError')} ${describeError(err)}`)
-    }
-  }, [confirmCloseId, queryClient])
 
   const isLoadingInitialOutput = Boolean(selected) && !hasOutputPayload && outputQuery.isPending
 
   return (
     <main className="page-wrap agent-terminals-page">
       <div className="page-card agent-terminals-card">
-        <header className="agent-terminals-header">
-          <div className="agent-terminals-heading">
-            <Eye size={15} strokeWidth={1.8} className="agent-terminals-heading-icon" aria-hidden="true" />
-            <h1 className="agent-terminals-title">{t('agentTerm.title')}</h1>
-            <span className="agent-terminals-count">{terminals.length}</span>
-          </div>
-          <div className="agent-terminals-header-right">
-            <span className="agent-terminals-readonly">
-              <Lock size={11} strokeWidth={2} aria-hidden="true" />
-              {t('agentTerm.readOnlyNote')}
-            </span>
-          </div>
-        </header>
-
         {error && <p className="agent-terminals-error" role="alert">{error}</p>}
 
         {!hasTerminals ? (
@@ -325,40 +283,25 @@ export function AgentTerminalsPage() {
         ) : (
           <div className="agent-terminals-body">
             <aside className="agent-terminals-sidebar">
-              <div className="agent-terminals-sidebar-head">
-                <span>{t('agentTerm.sessionsHeading')}</span>
+              <h1 className="agent-terminals-sidebar-head">
+                {t('agentTerm.sessionsHeading')}
                 <span className="agent-terminals-sidebar-count">{terminals.length}</span>
-              </div>
+              </h1>
               <ul className="agent-terminals-list" aria-label={t('agentTerm.listAriaLabel')}>
                 {terminals.map(term => {
                   const active = term.id === selected
-                  const confirming = confirmCloseId === term.id
                   return (
-                    <li key={term.id} className="agent-terminals-row">
+                    <li key={term.id}>
                       <button
                         type="button"
                         className={`agent-terminals-item${active ? ' active' : ''}`}
                         onClick={() => selectTerminal(term.id)}
                         aria-pressed={active}
                       >
-                        <span className="agent-terminals-item-head">
-                          <span className={`dot ${active ? 'dot-ok' : 'dot-dim'}`} aria-hidden="true" />
-                          <span className="agent-terminals-item-id">{term.label || term.id}</span>
-                        </span>
+                        <span className="agent-terminals-item-id">{term.label || term.id}</span>
                         <span className="agent-terminals-item-meta" title={term.created}>
                           {term.size} · {formatCompactTime(term.created)}
                         </span>
-                      </button>
-                      <button
-                        type="button"
-                        className={`agent-terminals-close${confirming ? ' confirming' : ''}`}
-                        onClick={e => void handleClose(term.id, e)}
-                        title={confirming ? t('agentTerm.confirmClose') : t('agentTerm.close')}
-                        aria-label={confirming ? t('agentTerm.confirmClose') : t('agentTerm.close')}
-                      >
-                        {confirming
-                          ? <span className="agent-terminals-confirm-label">{t('agentTerm.confirmCloseShort')}</span>
-                          : <X size={12} strokeWidth={1.8} aria-hidden="true" />}
                       </button>
                     </li>
                   )
@@ -369,16 +312,9 @@ export function AgentTerminalsPage() {
             <div className="agent-terminals-pane-wrap">
               <div className="agent-terminals-pane-bar">
                 <div className="agent-terminals-pane-identity">
-                  <span
-                    className={`dot ${follow ? 'dot-ok' : 'dot-warn'}`}
-                    aria-hidden="true"
-                  />
                   <span className="agent-terminals-pane-name">
                     {selectedTerminal?.label || selected || t('agentTerm.selectHint')}
                   </span>
-                  {selectedTerminal?.size && (
-                    <span className="agent-terminals-pane-size">{selectedTerminal.size}</span>
-                  )}
                   <span className="agent-terminals-pane-ro-badge">
                     <Lock size={10} strokeWidth={2.2} aria-hidden="true" />
                     {t('agentTerm.readOnlyBadge')}
@@ -400,12 +336,12 @@ export function AgentTerminalsPage() {
                     className="agent-terminals-action-btn"
                     onClick={handleCopyOutput}
                     disabled={!outputText}
-                    title={t('agentTerm.copyOutput')}
+                    title={copied ? t('agentTerm.copied') : t('agentTerm.copyOutput')}
+                    aria-label={copied ? t('agentTerm.copied') : t('agentTerm.copyOutput')}
                   >
                     {copied
                       ? <Check size={12} strokeWidth={2} aria-hidden="true" />
                       : <Copy size={12} strokeWidth={1.8} aria-hidden="true" />}
-                    {copied ? t('agentTerm.copied') : t('agentTerm.copyOutput')}
                   </button>
                 </div>
               </div>
@@ -426,6 +362,9 @@ export function AgentTerminalsPage() {
                     {t('agentTerm.noOutputYet')}
                   </div>
                 )}
+                <p className="agent-terminals-notice" role="status">
+                  {readOnlyNotice && t('agentTerm.readOnlyKeyHint')}
+                </p>
                 {!follow && (
                   <button
                     type="button"
@@ -437,11 +376,6 @@ export function AgentTerminalsPage() {
                   </button>
                 )}
               </div>
-
-              <footer className={`agent-terminals-footer${readOnlyNotice ? ' is-alert' : ''}`} role="status" aria-live="polite">
-                <Lock size={11} strokeWidth={2} aria-hidden="true" />
-                <span>{readOnlyNotice ? t('agentTerm.readOnlyKeyHint') : t('agentTerm.footerHint')}</span>
-              </footer>
             </div>
           </div>
         )}
