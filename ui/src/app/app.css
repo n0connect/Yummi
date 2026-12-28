@@ -395,10 +395,10 @@ select {
   width: 100%;
   max-width: 880px;
   margin: 0 auto;
-  padding: 52px var(--space-md) var(--space-lg); /* clear of the rail toggle */
-  gap: var(--space-lg);
+  padding: 52px var(--space-md) 44px; /* clear of rail toggle at top & floating follow pill at bottom */
   box-sizing: border-box;
 }
+.chat-column .chat-messages-inner { gap: var(--space-lg); }
 .chat-column .msg { gap: var(--space-md); }
 
 /* One box: the text, and under it what decides how it is sent. */
@@ -676,7 +676,39 @@ select {
   box-sizing: border-box;
 }
 .operator-actions-dock[hidden] { display: none; }
-.chat-follow-latest { flex-shrink: 0; align-self: center; margin: 4px 0; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--text-primary); background: var(--bg-secondary); cursor: pointer; font-size: var(--text-xs); }
+.chat-thread-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.chat-follow-latest {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 6px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  color: var(--text-primary);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+.chat-follow-latest:hover {
+  border-color: var(--accent);
+  color: var(--accent-hover);
+  background: var(--bg-secondary);
+}
+.chat-follow-latest:active {
+  transform: translateX(-50%) scale(0.97);
+}
 .operator-required { color: var(--yellow); }
 .operator-actions-error { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; padding: 8px 14px; color: var(--red); font-size: var(--text-xs); }
 .operator-actions-dock button:focus-visible,
@@ -687,27 +719,31 @@ select {
   .operator-actions-dock { width: calc(100% - 16px); }
   .operator-actions-dock button { min-height: 40px; }
 }
-.chat-messages { flex: 1; overflow-y: auto; padding: var(--space-lg); min-height: 0; display: flex; flex-direction: column; gap: var(--space-md); }
-/* .chat-messages is a COLUMN flex SCROLL container. Its children are
-   flex items with the default flex-shrink:1. A flex item's automatic
-   minimum size (min-height:auto) normally equals its content height and
-   would prevent it from shrinking below that — EXCEPT the flexbox spec
-   says that auto minimum resolves to 0 for any item with `overflow`
-   other than `visible`. Message rows that set `overflow: hidden`
-   (.msg-execution and the task card's .tt-card) therefore get a 0 auto
-   minimum, so once enough messages accumulate to overflow this
-   container, the flex algorithm SHRINKS those rows all the way down to
-   their borders (~2px) instead of letting the container scroll — and
-   their own `overflow: hidden` then clips the real content, rendering it
-   as an invisible 2px hairline. (Plain text messages have no
-   overflow:hidden, keep their content-based minimum, and stayed fine —
-   which is exactly why only execution/task rows collapsed and only in
-   long sessions.) In a scroll container children must keep their natural
-   height and let the container scroll, so pin every direct child to
-   flex-shrink:0. Confirmed against the live DOM: the clipped row's own
-   .execution-cmd measured 238x18 with visible white text, while its
-   .msg-execution parent had collapsed to height 2. */
-.chat-messages > * { flex-shrink: 0; }
+.chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Explicit bottom-following in MessageThread owns scroll position; browser
+     scroll anchoring would otherwise shift scrollTop upward when an earlier
+     execution card collapses as a new one opens below. */
+  overflow-anchor: none;
+  padding: var(--space-lg);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.chat-messages-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-height: 100%;
+}
+/* .chat-messages-inner is a COLUMN flex stack inside a scroll container.
+   Pin every direct child to flex-shrink:0 so overflow:hidden items
+   (.msg-execution, .tt-card) keep their natural height instead of collapsing
+   to their borders in long sessions. */
+.chat-messages > *,
+.chat-messages-inner > * { flex-shrink: 0; }
 .chat-messages { --msg-gutter: 68px; }
 
 .msg {

@@ -32,6 +32,18 @@ describe('hydrateThread', () => {
     expect(thread).toHaveLength(1)
     expect(thread[0].role).toBe('system')
   })
+
+  it('does not append a welcome message into a populated session whose chat rows were filtered out', () => {
+    const done = task({ status: 'stopped', summary: 'Stopped by operator', updated_at: 103 })
+    const thread = hydrateThread({
+      rows: [row({ id: 2, role: 'assistant', content: 'Stopped by operator', created_at: 103 })],
+      activities: [],
+      executions: [execution({ id: 'e1', created_at: 101 })],
+      tasks: [done]
+    })
+    expect(thread.some(msg => msg.role === 'system')).toBe(false)
+    expect(thread.map(msg => msg.role)).toEqual(['task', 'execution', 'task_summary'])
+  })
 })
 
 describe('feedbackPrompt', () => {

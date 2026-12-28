@@ -1,6 +1,6 @@
 import type { ActivityEvent, AgentTask, ExecutionRecord, ServerChatMessage } from '../../entities/types'
 import { presentActivity } from '../../shared/lib/activityPresentation'
-import { nextId, rebuildMessages, sortHydratedMessages, TERMINAL } from './messageStorage'
+import { freshWelcome, nextId, rebuildMessages, sortHydratedMessages, TERMINAL } from './messageStorage'
 import type { Message } from './messageTypes'
 
 export type SessionHistory = {
@@ -67,10 +67,12 @@ export function hydrateThread({ rows, activities, executions, tasks }: SessionHi
   // The summary card already shows a task's closing words.
   const summaries = new Set(tasks.map(task => task.summary?.trim()).filter(Boolean))
   const turns = rows.filter(row => !(row.role === 'assistant' && summaries.has(row.content?.trim())))
-  return sortHydratedMessages([
-    ...rebuildMessages(turns),
-    ...tasks.filter(task => !task.parent_task_id).flatMap(taskMessages),
+  const rootTasks = tasks.filter(task => !task.parent_task_id)
+  const items = [
+    ...(turns.length > 0 ? rebuildMessages(turns) : []),
+    ...rootTasks.flatMap(taskMessages),
     ...[...executions].reverse().map(record => executionMessage(record, isoFromSeconds(record.created_at))),
     ...activities.filter(event => event.kind === 'command').flatMap(narrationMessage)
-  ])
+  ]
+  return items.length === 0 ? [freshWelcome()] : sortHydratedMessages(items)
 }

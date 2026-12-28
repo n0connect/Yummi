@@ -43,7 +43,8 @@ export function useThread() {
     setMessages(thread)
     knownExecutions.current = new Set(history.executions.map(record => record.id))
     narrated.current = new Set(thread.flatMap(msg => (msg.activity ? [msg.activity.id] : [])))
-    setOpenExecutionID(history.executions[0]?.id ?? null)
+    const lastExecutionID = [...thread].reverse().find(msg => msg.role === 'execution')?.execution?.id ?? null
+    setOpenExecutionID(lastExecutionID)
   }, [])
 
   const append = useCallback<AppendMessage>(msg => {
