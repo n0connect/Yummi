@@ -53,24 +53,22 @@ const (
 	// tables). 200x50 matches a comfortable operator terminal.
 	defaultCols = 200
 	defaultRows = 50
-	// pollInterval is how often we re-capture the pane while waiting for a
-	// completion sentinel or a wait pattern. 250ms is imperceptible for a
-	// pentest tool and keeps CPU near zero.
-	pollInterval = 250 * time.Millisecond
-	// settleDelay is the grace period after first seeing the END sentinel
-	// before the final, authoritative re-capture (see termRunHandler) —
-	// closes a real render-ordering gap found live-testing against the
-	// actual sandbox container, not a theoretical concern.
-	settleDelay = 60 * time.Millisecond
+	// pollInterval is how often a waiting call looks at the session again. It is
+	// imperceptible for a pentest tool and keeps CPU near zero.
+	pollInterval = 100 * time.Millisecond
+	// shellReadyTimeout bounds how long term_open waits for the first prompt.
+	shellReadyTimeout = 5 * time.Second
 	// defaultRunTimeout applies when the caller does not set timeout_secs on
 	// a waiting term_run. Long scans should pass a larger value or use
 	// wait=false + term_wait.
 	defaultRunTimeout = 30 * time.Second
-	// maxRunTimeout caps any single blocking wait so a stuck sentinel can
-	// never wedge the MCP handler indefinitely.
+	// maxRunTimeout caps any single blocking wait so a command that
+	// never ends cannot wedge the MCP handler indefinitely.
 	maxRunTimeout = 30 * time.Minute
 	// defaultReadLines is the tail length term_read returns when unspecified.
 	defaultReadLines = 200
+	// wholeScrollback is tmux's name for the first line it still holds.
+	wholeScrollback = "-"
 )
 
 // sessIDPattern constrains an agent-supplied session id/label to what tmux
@@ -117,11 +115,8 @@ var tmuxMu sync.Mutex
 // targeting the SAME session id, while leaving different sessions fully
 // independent/parallel. tmuxMu alone only makes each individual tmux CLI
 // invocation atomic; it does nothing to stop two separate term_run calls
-// against the same session from being in flight at once, each typing its
-// own multi-line sentinel sequence — stress-testing this package against
-// the real sandbox with two goroutines racing on one session id
-// reproducibly showed one call's command text getting echoed onto the same
-// line as another call's own sentinel output. A session is a single shell;
+// against the same session from being in flight at once, each taking the
+// other's prompt for the end of its own command. A session is a single shell;
 // only one logical "type these keys" operation may be in progress against
 // it at a time, matching how a human could only type into one terminal
 // with one pair of hands. Acquired by name via lockSession/unlockSession;
@@ -165,7 +160,7 @@ func runTmux(ctx context.Context, args ...string) (string, error) {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", newFailure(codeTerminal, "tmux %s: %s", strings.Join(args, " "), msg)
+		return "", newFailure(codeTerminal, "tmux %s: %s", args[0], msg)
 	}
 	return string(out), nil
 }
@@ -178,30 +173,14 @@ func tmuxAvailable() bool {
 	return err == nil
 }
 
-func defaultShell() string {
-	if p, err := exec.LookPath("bash"); err == nil {
-		return p
-	}
-	if p, err := exec.LookPath("sh"); err == nil {
-		return p
-	}
-	return ""
-}
-
-// capturePane returns the pane contents. When full is true the entire
-// scrollback is returned (bounded afterwards by the caller); otherwise only
-// the last `lines` visible/history lines. color adds tmux's -e flag to include
-// ANSI escape sequences — requested only by the operator UI read path; model
-// reads, term_run, and term_wait stay colorless.
-func capturePane(ctx context.Context, id string, full bool, lines int, color bool) (string, error) {
-	args := []string{"capture-pane", "-t", tmuxName(id), "-p", "-J"}
+// capturePane returns the pane contents from the given line on: 0 is the first
+// visible one, negative ones lie in the scrollback, wholeScrollback is all of it.
+// color adds tmux's -e flag to include ANSI escape sequences — requested only by
+// the operator UI read path; model reads, term_run, and term_wait stay colorless.
+func capturePane(ctx context.Context, id, from string, color bool) (string, error) {
+	args := []string{"capture-pane", "-t", tmuxName(id), "-p", "-J", "-S", from}
 	if color {
 		args = append(args, "-e")
-	}
-	if full {
-		args = append(args, "-S", "-")
-	} else {
-		args = append(args, "-S", "-"+strconv.Itoa(lines))
 	}
 	return runTmux(ctx, args...)
 }
@@ -258,112 +237,18 @@ func termOpenHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.
 	}
 	sessArgs := []string{"new-session", "-d", "-s", tmuxName(id),
 		"-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows)}
-	if sh := defaultShell(); sh != "" {
-		sessArgs = append(sessArgs, sh)
-	}
-	if _, err := runTmux(ctx, sessArgs...); err != nil {
+	if _, err := runTmux(ctx, append(sessArgs, agentShell()...)...); err != nil {
 		return failResult(err)
 	}
 	// Generous scrollback so long scans are not lost from history.
 	_, _ = runTmux(ctx, "set-option", "-t", tmuxName(id), "history-limit", "100000")
+	waitForPrompt(ctx, id)
 
 	terminals.mu.Lock()
 	terminals.labels[id] = args.Label
 	terminals.mu.Unlock()
 
 	return textResult(fmt.Sprintf("opened terminal session %q (%dx%d). Use term_run with id=%q to run commands.", id, cols, rows, id))
-}
-
-func termRunHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.TermRunArgs) (*mcp.CallToolResult, any, error) {
-	id := strings.TrimSpace(args.ID)
-	if err := requireSession(ctx, id); err != nil {
-		return failResult(err)
-	}
-	if strings.TrimSpace(args.Command) == "" {
-		return refuse("command is required")
-	}
-	// Serialize against any other term_run/term_keys targeting this SAME
-	// session — see sessionLocks' doc comment. Different sessions are
-	// unaffected (each gets its own lock).
-	lockSession(id)
-	defer unlockSession(id)
-	wait := args.Wait == nil || *args.Wait
-
-	if !wait {
-		// Fire-and-return: type the command, press Enter, do not wait.
-		if err := sendLine(ctx, id, args.Command); err != nil {
-			return failResult(err)
-		}
-		return textResult(fmt.Sprintf("[%s] sent (no wait). Use term_wait/term_read to observe.", id))
-	}
-
-	nonce := nonceHex()
-	begMark := "__YUMMI_BEG_" + nonce + "__"
-	endPrefix := "__YUMMI_END_" + nonce + "__"
-	endRe := regexp.MustCompile(regexp.QuoteMeta(endPrefix) + `(-?\d+)__`)
-
-	// Emit BEG marker, the real command, then an END marker carrying $?, as
-	// ONE combined literal write (see sendLines) — each is still its own
-	// shell line (real \n between them), so $? in the END printf still
-	// reflects the command's exit status; nothing else runs between them.
-	if err := sendLines(ctx, id,
-		"printf '"+begMark+"\\n'",
-		args.Command,
-		"printf '\\n"+endPrefix+"%d__\\n' \"$?\"",
-	); err != nil {
-		return failResult(err)
-	}
-
-	timeout := resolveTimeout(args.TimeoutSecs, defaultRunTimeout)
-	deadline := time.Now().Add(timeout)
-	for {
-		pane, err := capturePane(ctx, id, true, 0, false)
-		if err != nil {
-			return failResult(err)
-		}
-		if m := endRe.FindStringSubmatch(pane); m != nil {
-			// Settle-and-recapture: the END sentinel appearing in this
-			// snapshot only proves bash has already run the trailing printf,
-			// not that tmux's own pane/grid has finished applying every byte
-			// the command itself wrote a moment earlier. Live-testing against
-			// the real sandbox reproducibly showed the command's own output
-			// line occasionally missing from THIS EXACT capture even though
-			// the END marker (written after it, by the same shell, on the
-			// very next line) was already present — i.e. a real ordering gap
-			// between "bash has run the next command" and "tmux has fully
-			// rendered the previous command's output into the buffer
-			// capture-pane reads from". A short grace period plus one more
-			// capture closes that gap without needing to understand tmux's
-			// internal buffering in detail. Re-checks the sentinel is still
-			// there (it always will be — nothing types over it) purely so a
-			// context cancellation during the sleep is handled cleanly.
-			select {
-			case <-ctx.Done():
-				return failResult(newFailure(codeInterrupted, "context cancelled while waiting for command"))
-			case <-time.After(settleDelay):
-			}
-			settled, err := capturePane(ctx, id, true, 0, false)
-			if err != nil {
-				return failResult(err)
-			}
-			if m2 := endRe.FindStringSubmatch(settled); m2 != nil {
-				pane, m = settled, m2
-			} // else: extremely unlikely (sentinel can't un-render); fall back to the first capture.
-			code, _ := strconv.Atoi(m[1])
-			out := extractBetween(pane, begMark, endPrefix, nonce)
-			status := "completed"
-			return textResult(fmt.Sprintf("[%s] %s (exit=%d)\n%s", id, status, code, out))
-		}
-		if time.Now().After(deadline) {
-			out := tailAfter(pane, begMark, nonce)
-			return textResult(fmt.Sprintf("[%s] still running after %s (no exit yet). Partial output:\n%s\nUse term_wait/term_keys to interact or term_read to poll.", id, timeout, out))
-		}
-		select {
-		case <-ctx.Done():
-			return failResult(newFailure(codeInterrupted, "context cancelled while waiting for command"))
-		case <-time.After(pollInterval):
-		}
-	}
 }
 
 func termReadHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.TermReadArgs) (*mcp.CallToolResult, any, error) {
@@ -375,7 +260,11 @@ func termReadHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.
 	if lines <= 0 {
 		lines = defaultReadLines
 	}
-	pane, err := capturePane(ctx, id, args.Full, lines, args.Color)
+	from := strconv.Itoa(-lines)
+	if args.Full {
+		from = wholeScrollback
+	}
+	pane, err := capturePane(ctx, id, from, args.Color)
 	if err != nil {
 		return failResult(err)
 	}
@@ -406,7 +295,7 @@ func termWaitHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.
 	var lastPane string
 	var lastChange time.Time
 	for {
-		pane, err := capturePane(ctx, id, false, defaultReadLines, false)
+		pane, err := capturePane(ctx, id, strconv.Itoa(-defaultReadLines), false)
 		if err != nil {
 			return failResult(err)
 		}
@@ -788,46 +677,6 @@ func requireSession(ctx context.Context, id string) error {
 	return nil
 }
 
-// sendLine types a full command line into the pane and presses Enter. The
-// text is sent literally (-l --) so no character is interpreted as a tmux key
-// binding; the in-pane shell is what interprets it.
-func sendLine(ctx context.Context, id, line string) error {
-	if _, err := runTmux(ctx, "send-keys", "-t", tmuxName(id), "-l", "--", line); err != nil {
-		return err
-	}
-	_, err := runTmux(ctx, "send-keys", "-t", tmuxName(id), "--", "Enter")
-	return err
-}
-
-// sendLines types several complete lines into the pane as ONE literal
-// send-keys invocation, with a real newline byte embedded between (and
-// after) each line, instead of one send-keys-plus-Enter pair per line.
-//
-// This matters specifically for termRunHandler's three-line BEG/command/END
-// sentinel sequence. Sending each line as a SEPARATE tmux send-keys call
-// (text, then a separate Enter, repeated) opens a real race against bash's
-// own interactive line editor: readline does not necessarily finish
-// "accepting" one Enter (parsing the line, running it, printing output, and
-// redrawing a fresh prompt) before the NEXT line's raw bytes arrive at the
-// pty, especially under real load (tmux server handling several sessions,
-// virtualized/containerized CPU scheduling jitter). When that happens,
-// readline treats the new bytes as still-being-typed input for the CURRENT
-// line rather than a new command — live-testing against the real sandbox
-// reproducibly showed a later line's text getting echoed onto the same
-// screen row as an earlier command's own sentinel output, and the earlier
-// command's real output line going missing from the captured pane entirely.
-//
-// Sending everything as ONE literal write (mirroring how pasting several
-// lines of text into an interactive terminal works, which is reliable
-// precisely because the shell receives the whole paste as one contiguous
-// byte stream) avoids the gap: there is no window between lines for another
-// event to land in.
-func sendLines(ctx context.Context, id string, lines ...string) error {
-	payload := strings.Join(lines, "\n") + "\n"
-	_, err := runTmux(ctx, "send-keys", "-t", tmuxName(id), "-l", "--", payload)
-	return err
-}
-
 func resolveTimeout(secs int, def time.Duration) time.Duration {
 	if secs <= 0 {
 		return def
@@ -837,63 +686,6 @@ func resolveTimeout(secs int, def time.Duration) time.Duration {
 		return maxRunTimeout
 	}
 	return t
-}
-
-// extractBetween returns the pane lines between the BEG marker line and the
-// END marker line for a run, dropping every line that carries the run's
-// nonce (the marker outputs and their own typed-command echoes). Remaining
-// lines — the real command echo (with shell prompt) and its output — are the
-// "screen" the agent sees, mirroring what a human would read. Bounded by
-// capString.
-func extractBetween(pane, begMark, endPrefix, nonce string) string {
-	lines := strings.Split(pane, "\n")
-	beg, end := -1, -1
-	for i := len(lines) - 1; i >= 0; i-- { // scan from bottom: use the LAST run
-		if end == -1 && strings.Contains(lines[i], endPrefix) {
-			end = i
-			continue
-		}
-		if end != -1 && strings.Contains(lines[i], begMark) {
-			beg = i
-			break
-		}
-	}
-	if beg == -1 || end == -1 || end <= beg {
-		return capString(tailAfter(pane, begMark, nonce))
-	}
-	var kept []string
-	for _, l := range lines[beg+1 : end] {
-		if strings.Contains(l, nonce) {
-			continue
-		}
-		kept = append(kept, l)
-	}
-	return capString(strings.TrimRight(strings.Join(kept, "\n"), "\n"))
-}
-
-// tailAfter returns pane content from the BEG marker onward (nonce lines
-// stripped), used when a run has not finished yet so we can still show the
-// operator/agent the partial output.
-func tailAfter(pane, begMark, nonce string) string {
-	lines := strings.Split(pane, "\n")
-	beg := -1
-	for i := len(lines) - 1; i >= 0; i-- {
-		if strings.Contains(lines[i], begMark) {
-			beg = i
-			break
-		}
-	}
-	if beg == -1 {
-		return capString(strings.TrimRight(pane, "\n"))
-	}
-	var kept []string
-	for _, l := range lines[beg+1:] {
-		if strings.Contains(l, nonce) {
-			continue
-		}
-		kept = append(kept, l)
-	}
-	return strings.TrimRight(strings.Join(kept, "\n"), "\n")
 }
 
 // capString bounds returned text to the same 1 MiB ceiling capture.go uses,

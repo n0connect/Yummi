@@ -484,7 +484,7 @@ fi
 EOF
 RUN cp /home/pentester/.bashrc /etc/skel/.bashrc
 
-# Ergonomic tmux configuration for the terminals in this container
+# Ergonomic tmux configuration for the operator's interactive Bash tab
 RUN cat << 'EOF' > /home/pentester/.tmux.conf
 # Yummi Pentest Terminal Environment
 set -g default-terminal "screen-256color"

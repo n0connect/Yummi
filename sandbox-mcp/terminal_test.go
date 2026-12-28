@@ -78,9 +78,6 @@ func TestTerminal_RunCommandWaitsAndReturnsExit(t *testing.T) {
 	if !strings.Contains(out, "hello-yummi") {
 		t.Errorf("expected command output in result, got: %q", out)
 	}
-	if strings.Contains(out, "__YUMMI_") {
-		t.Errorf("sentinel markers leaked into output: %q", out)
-	}
 }
 
 func TestTerminal_NonZeroExitCaptured(t *testing.T) {
