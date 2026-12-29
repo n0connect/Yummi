@@ -16,7 +16,7 @@ jobs:
     name: Go (root module)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -27,7 +27,7 @@ jobs:
     name: Go (orchestrator module)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           go-version-file: orchestrator/go.mod
@@ -42,7 +42,7 @@ jobs:
     name: Go (sandbox-mcp module)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Real tools require the installed sandbox binary, Linux Docker and UID
       # 1000. Never weaken confinement to run live tests on the CI runner.
       - uses: docker/setup-buildx-action@v3
@@ -81,7 +81,7 @@ jobs:
             dockerfile: ui/Dockerfile
             context: ui
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
@@ -95,7 +95,7 @@ jobs:
     name: golangci-lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # .golangci.new-code.yml compares with an earlier revision
       - uses: actions/setup-go@v5
@@ -111,7 +111,7 @@ jobs:
     name: Go vulnerability scan (govulncheck)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           go-version-file: sandbox-mcp/go.mod # highest of the modules' requirements; satisfies the others via GOTOOLCHAIN=auto
@@ -127,7 +127,7 @@ jobs:
     name: Rust (gateway)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -147,7 +147,7 @@ jobs:
       issues: write # audit-check opens an issue per new advisory when run on a schedule; harmless on push
       checks: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: rustsec/audit-check@v2.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -157,7 +157,7 @@ jobs:
     name: UI (React)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22 # vitest 5 and jsdom 31 need it; the image builds on 22 too
@@ -178,7 +178,7 @@ jobs:
     name: Python (brain)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --frozen
         working-directory: brain
@@ -191,7 +191,7 @@ jobs:
     name: Shell & Dockerfile lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: ShellCheck
         run: shellcheck -S warning scripts/*.sh sandbox/*.sh
       - name: Hadolint
