@@ -40,6 +40,26 @@ func (c *Curator) ProposeFromTask(ctx context.Context, traj Trajectory) {
 	}
 
 	traj = SanitizeTrajectory(traj)
+	// Cheap pre-LLM filter: skip burning a DraftSkill LLM call when the
+	// trajectory has no usable content at all, or when its goal and tools
+	// already overlap a live registry skill.
+	if strings.TrimSpace(traj.Goal) == "" && len(traj.Tactics) == 0 && len(traj.Observations) == 0 {
+		slog.Info("skillcurator: empty sanitized trajectory, skipping LLM draft", "task_id", traj.TaskID)
+		return
+	}
+	if c.registry != nil && len(traj.Tactics) > 0 {
+		var tools []string
+		for _, t := range traj.Tactics {
+			if t.Tool != "" {
+				tools = append(tools, t.Tool)
+			}
+		}
+		if matched := c.registry.Select(traj.Goal, tools, 1); len(matched) > 0 && shareAny(tools, matched[0].Tools) {
+			slog.Info("skillcurator: trajectory already covered by existing skill, skipping LLM draft", "task_id", traj.TaskID, "existing", matched[0].Name)
+			return
+		}
+	}
+
 	drafted, err := DraftSkill(ctx, c.chat, traj)
 	if err != nil {
 		slog.Warn("skillcurator: draft failed", "error", err, "task_id", traj.TaskID)

@@ -108,11 +108,12 @@ func (r *Runner) drive(ctx context.Context, c claim) error {
 // run is one run of a task, from its start or resume until it ends or pauses.
 type run struct {
 	taskRef
-	cfg    *Config
-	goal   string
-	parts  []string // empty for a goal that asks for one thing
-	budget int
-	brief  string // stands in front of every opening message
+	parentTaskID string
+	cfg          *Config
+	goal         string
+	parts        []string // empty for a goal that asks for one thing
+	budget       int
+	brief        string // stands in front of every opening message
 	// newAgent builds the agent for one attempt that may take steps steps.
 	newAgent func(ctx context.Context, steps int) (*adk.Runner, error)
 
@@ -128,8 +129,9 @@ type run struct {
 func (r *Runner) prepare(ctx context.Context, c claim) (*run, string, error) {
 	task := c.task
 	x := &run{
-		taskRef: taskRef{store: r.store, sessionID: task.SessionID, taskID: task.ID},
-		cfg:     &r.cfg, goal: task.Goal, trace: &runTrace{},
+		taskRef:      taskRef{store: r.store, sessionID: task.SessionID, taskID: task.ID},
+		parentTaskID: task.ParentTaskID,
+		cfg:          &r.cfg, goal: task.Goal, trace: &runTrace{},
 		parts: goalParts(ctx, r.cfg.PlanLLM, task.Goal),
 	}
 	x.budget = task.StepBudget
@@ -218,28 +220,45 @@ func (x *run) remaining() int {
 
 // tools lists what the model can call in this run.
 func (r *Runner) tools(x *run) []tool.BaseTool {
+	origin := "agent"
+	if x.parentTaskID != "" {
+		origin = "subagent"
+	}
 	x.pipe = &pipeline{
 		taskRef: x.taskRef, exec: r.exec, mcpExec: r.cfg.MCPExec, gate: r.gate, validator: r.validator,
 		approvalMode: r.ApprovalMode, approvalTimeout: r.cfg.ApprovalTimeout, trace: x.trace, loop: &loopGuard{},
+		knowledge: r.cfg.Knowledge, origin: origin,
 	}
 	if x.durable() {
 		x.pipe.hold = &hold{}
 	}
 	pipe := x.pipe
-	tools := []tool.BaseTool{
-		newRunCommandTool(pipe),
-		newRememberTool(rememberDeps{taskRef: x.taskRef, knowledge: r.cfg.Knowledge, origin: "agent"}),
+	groups := r.cfg.AllowedToolGroups
+	var tools []tool.BaseTool
+	if hasToolGroup(groups, "shell") {
+		tools = append(tools, newRunCommandTool(pipe))
+	}
+	tools = append(tools,
+		newReadOutputTool(x.trace),
+		newRememberTool(rememberDeps{taskRef: x.taskRef, knowledge: r.cfg.Knowledge, origin: origin}),
 		newSkillViewTool(skillViewDeps{taskRef: x.taskRef, skills: r.cfg.Skills}),
 		newAskOperatorTool(&x.question),
 		newFinishTool(&x.finish),
 		newUpdatePlanTool(r.store, x.taskID),
 		newReportProgressTool(x.taskRef),
+	)
+	if r.cfg.Knowledge != nil {
+		tools = append(tools,
+			newMapRecordTool(x.taskRef, r.cfg.Knowledge, origin),
+			newMapQueryTool(x.taskRef, r.cfg.Knowledge),
+			newMemorySearchTool(x.taskRef, r.cfg.Knowledge),
+		)
 	}
 	if r.cfg.MCPExec != nil {
-		for _, name := range directTools {
+		for _, name := range directToolsForGroups(groups) {
 			tools = append(tools, newPentestTool(name, pipe))
 		}
-		if r.cfg.MCPList != nil {
+		if r.cfg.MCPList != nil && hasToolGroup(groups, "catalog") {
 			tools = append(tools, newSearchPentestToolsTool(r.cfg.MCPList), newRunPentestTool(pipe))
 		}
 	}
@@ -351,9 +370,23 @@ func (x *run) follow(events *adk.AsyncIterator[*adk.AgentEvent], before *schema.
 		}
 		last = event.Output.MessageOutput.Message
 		// One answer of the model is one step, whatever tool it calls. Answers of
-		// tools arrive here too and do not count.
+		// tools arrive here too and do not count. Also accumulate provider token
+		// usage into Task.TokensUsed when reported.
 		if event.Output.MessageOutput.Role == schema.Assistant {
-			x.store.Amend(x.taskID, func(t *agent.Task) { t.StepsUsed++ })
+			tokens := 0
+			if last != nil && last.ResponseMeta != nil && last.ResponseMeta.Usage != nil {
+				u := last.ResponseMeta.Usage
+				tokens = u.TotalTokens
+				if tokens <= 0 {
+					tokens = u.PromptTokens + u.CompletionTokens
+				}
+			}
+			x.store.Amend(x.taskID, func(t *agent.Task) {
+				t.StepsUsed++
+				if tokens > 0 {
+					t.TokensUsed += tokens
+				}
+			})
 		}
 	}
 }
@@ -450,18 +483,29 @@ func (x *run) unfinished(ctx context.Context, summary string) string {
 }
 
 func (x *run) missingParts(ctx context.Context, summary string) []string {
-	if len(x.parts) < 2 || x.nudges >= maxNudges {
+	if x.nudges >= maxNudges {
 		return nil
 	}
-	missing, problem := x.parts, fmt.Sprintf("with ZERO tool calls for a %d-part goal", len(x.parts))
-	// Without any call the model is not asked: it would audit its own invention.
-	if len(x.trace.all()) > 0 {
-		missing = auditFinishCoverage(ctx, x.cfg.PlanLLM, x.parts, summary, x.trace)
-		problem = fmt.Sprintf("with %d/%d goal parts uncovered", len(missing), len(x.parts))
+	// Never accept a finish with zero tool calls when an executor is wired —
+	// even on a single-part goal — so the model cannot fabricate results without
+	// executing at least one real check.
+	hasExecutor := x.pipe != nil && (x.pipe.exec != nil || x.pipe.mcpExec != nil)
+	if len(x.trace.all()) == 0 && (len(x.parts) >= 2 || hasExecutor) {
+		parts := x.parts
+		if len(parts) == 0 {
+			parts = []string{x.goal}
+		}
+		x.nudges++
+		x.emit(agent.ActPlan, fmt.Sprintf("finish reached with ZERO tool calls — continuing (%d/%d nudges)", x.nudges, maxNudges), "")
+		return parts
 	}
+	if len(x.parts) < 2 {
+		return nil
+	}
+	missing := auditFinishCoverage(ctx, x.cfg.PlanLLM, x.parts, summary, x.trace)
 	if len(missing) > 0 {
 		x.nudges++
-		x.emit(agent.ActPlan, fmt.Sprintf("finish reached %s — continuing (%d/%d nudges)", problem, x.nudges, maxNudges), "")
+		x.emit(agent.ActPlan, fmt.Sprintf("finish reached with %d/%d goal parts uncovered — continuing (%d/%d nudges)", len(missing), len(x.parts), x.nudges, maxNudges), "")
 	}
 	return missing
 }
@@ -483,12 +527,20 @@ func (x *run) complete(ctx context.Context, rep report) error {
 	}); err != nil {
 		return err
 	}
-	agent.RecordFindings(ctx, x.cfg.Knowledge, x.sessionID, x.taskID, rep.Findings)
+	origin := "agent"
+	if x.parentTaskID != "" {
+		origin = "subagent"
+	}
+	agent.RecordJudgedFindings(ctx, x.cfg.Knowledge, x.sessionID, x.taskID, origin, rep.Findings, records)
 	for _, rec := range records {
 		x.emit(agent.ActFinding, rec.Title, string(rec.Verdict))
 	}
 	x.emit(agent.ActFinish, rep.Summary, "")
-	x.curate(ctx, rep.Summary)
+	// Only top-level tasks propose auto-skills; specialist subtasks feed the
+	// parent's trace so the curator evaluates the complete engagement trajectory.
+	if x.parentTaskID == "" {
+		x.curate(ctx, rep.Summary)
+	}
 	return nil
 }
 

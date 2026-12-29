@@ -146,7 +146,7 @@ func judge(c FindingClaim, evidence []Evidence) FindingRecord {
 			continue
 		}
 		rec.Verdict, rec.Command = VerdictVerified, e.Command
-		rec.OracleKind = classifyOracle(c.Title, c.Evidence, e.Output)
+		rec.OracleKind = classifyOracle(e.Command, c.Evidence, e.Output)
 		return rec
 	}
 	if failed != "" {
@@ -170,34 +170,31 @@ var scriptExecution = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)<svg[^>]+onload\s*=`),
 	regexp.MustCompile(`(?i)javascript:\s*alert\(`),
 	regexp.MustCompile(`(?i)prompt\(|confirm\(`),
+	regexp.MustCompile(`(?i)\bdialog\s*\(\s*alert`),
 }
 
-// classifyOracle names the kind of proof behind a verified finding.
-func classifyOracle(title, evidence, output string) OracleKind {
-	for _, pattern := range scriptExecution {
-		if pattern.MatchString(evidence) || pattern.MatchString(output) {
-			return OracleDOMExecution
-		}
-	}
-	title = strings.ToLower(title)
-	mentions := func(words ...string) bool {
-		for _, w := range words {
-			if strings.Contains(title, w) {
-				return true
+var activePoCProof = regexp.MustCompile(`(?i)(uid=\d+\(|root:x:0:0:|flag\{|user_flag\{|root_flag\{|sqlmap identified|\[vulnerable\]|vulnerable to)`)
+
+// classifyOracle names the kind of proof behind a verified finding based on
+// the actual tool command and observed evidence — never by guessing from words
+// in the model's self-authored finding title.
+func classifyOracle(command, evidence, output string) OracleKind {
+	cmdLow := strings.ToLower(strings.TrimSpace(command))
+	isBrowserTool := strings.HasPrefix(cmdLow, "browser_eval") ||
+		strings.HasPrefix(cmdLow, "browser_logs") ||
+		strings.HasPrefix(cmdLow, "browser_interact") ||
+		strings.HasPrefix(cmdLow, "browser_open")
+	if isBrowserTool {
+		for _, pattern := range scriptExecution {
+			if pattern.MatchString(evidence) || pattern.MatchString(output) {
+				return OracleDOMExecution
 			}
 		}
-		return false
 	}
-	switch {
-	case mentions("ssrf", "out-of-band", "oob"):
-		return OracleOOBInteraction
-	case mentions("sqli", "timing", "differential"):
-		return OracleDifferential
-	case mentions("poc", "bypass", "cors"):
+	if activePoCProof.MatchString(evidence) {
 		return OracleActivePoC
-	default:
-		return OracleToolEvidence
 	}
+	return OracleToolEvidence
 }
 
 // RecordFindings writes a task's findings to the knowledge store; without a store
@@ -207,10 +204,35 @@ func classifyOracle(title, evidence, output string) OracleKind {
 // put into later prompts of the session. That is the same way in for an injected
 // instruction as a note, so a finding that trips the threat scan is not stored.
 func RecordFindings(ctx context.Context, ks *knowledge.Store, sessionID, taskID string, claims []FindingClaim) {
+	RecordJudgedFindings(ctx, ks, sessionID, taskID, "agent", claims, nil)
+}
+
+// RecordJudgedFindings writes judged findings with their server-verified verdict,
+// oracle kind, and true author origin ("agent" or "subagent"). Findings judged
+// VerdictUnsupported (citing only failed commands) are not stored in memory.
+func RecordJudgedFindings(ctx context.Context, ks *knowledge.Store, sessionID, taskID, source string, claims []FindingClaim, judged []FindingRecord) {
 	if ks == nil {
 		return
 	}
-	for _, c := range claims {
+	if source == "" {
+		source = "agent"
+	}
+	byTitle := make(map[string]FindingRecord, len(judged))
+	for _, r := range judged {
+		byTitle[strings.ToLower(strings.TrimSpace(r.Title))] = r
+	}
+	for i, c := range claims {
+		var rec FindingRecord
+		hasRec := false
+		if i < len(judged) && strings.EqualFold(strings.TrimSpace(judged[i].Title), strings.TrimSpace(c.Title)) {
+			rec, hasRec = judged[i], true
+		} else if r, ok := byTitle[strings.ToLower(strings.TrimSpace(c.Title))]; ok {
+			rec, hasRec = r, true
+		}
+		if hasRec && rec.Verdict == VerdictUnsupported {
+			slog.Info("agent: skipping unsupported finding from session memory", "task", taskID, "title", c.Title)
+			continue
+		}
 		if msg := threatscan.FirstThreatMessage(c.Severity+"\n"+c.Title+"\n"+c.Description+"\n"+c.Evidence, threatscan.ScopeContext); msg != "" {
 			slog.Warn("agent: finding blocked by threat scan", "task", taskID, "reason", msg)
 			continue
@@ -219,9 +241,16 @@ func RecordFindings(ctx context.Context, ks *knowledge.Store, sessionID, taskID 
 		if c.Description == "" && title != c.Title {
 			c.Description = c.Title
 		}
+		verdict := string(VerdictCandidate)
+		oracleKind := ""
+		if hasRec {
+			verdict = string(rec.Verdict)
+			oracleKind = string(rec.OracleKind)
+		}
 		if err := ks.RecordFinding(ctx, knowledge.Finding{
 			SessionID: sessionID, TaskID: taskID, Severity: c.Severity,
-			Title: title, Description: c.Description, Evidence: c.Evidence, Source: "agent",
+			Title: title, Description: c.Description, Evidence: c.Evidence,
+			Source: source, Verdict: verdict, OracleKind: oracleKind,
 		}); err != nil {
 			slog.Warn("agent: record finding failed", "task", taskID, "error", err)
 		}

@@ -792,12 +792,14 @@ export interface components {
             description: string;
             evidence: string;
             id: string;
+            oracle_kind?: string;
             session_id: string;
             severity: string;
             source: string;
             target_id?: string;
             task_id?: string;
             title: string;
+            verdict?: string;
         };
         FindingRecord: {
             command?: string;

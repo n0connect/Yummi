@@ -28,6 +28,7 @@ const handoffNotice = "A specialist's summary and findings are not evidence; onl
 
 // handoffResult is what the delegating agent hears of one specialist.
 type handoffResult struct {
+	taskID     string
 	target     handoffTarget
 	status     handoffStatus
 	summary    string
@@ -53,6 +54,9 @@ func (res handoffResult) render() string {
 	var b, scanned strings.Builder
 	fmt.Fprintf(&b, "Specialist %q on goal: %s\nstatus: %s\n",
 		res.target.Role, indentContinuations(ansi.Strip(res.target.Goal)), res.status)
+	if res.taskID != "" {
+		fmt.Fprintf(&b, "task_id: %s\n", res.taskID)
+	}
 	for _, field := range fields {
 		value := strings.TrimSpace(ansi.Strip(field.value))
 		scanned.WriteString(value + "\n")

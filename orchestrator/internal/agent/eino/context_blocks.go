@@ -52,12 +52,26 @@ var memorySections = []struct{ kind, title, footer string }{
 // it. ran are the commands this task already ran: they name the tools it works
 // with, and are not recalled. It is empty without a strategy or without a result.
 func buildMemoryBlock(ctx context.Context, retrieval knowledge.RetrievalStrategy, sessionID, goal string, ran []string) string {
+	return buildMemoryBlockWithSeedTools(ctx, retrieval, sessionID, goal, ran, nil)
+}
+
+// buildMemoryBlockWithSeedTools merges tools from prior commands with seedTools
+// (e.g. recommended tools of goal-matched playbooks) so StructuredRetrieval can
+// recall proven tactics on a brand-new task before any command has run.
+func buildMemoryBlockWithSeedTools(ctx context.Context, retrieval knowledge.RetrievalStrategy, sessionID, goal string, ran, seedTools []string) string {
 	if retrieval == nil {
 		return ""
 	}
+	tools := commandTools(ran)
+	for _, st := range seedTools {
+		st = strings.ToLower(strings.TrimSpace(st))
+		if st != "" && !slices.Contains(tools, st) {
+			tools = append(tools, st)
+		}
+	}
 	items, err := retrieval.Retrieve(ctx, knowledge.Query{
 		SessionID: sessionID, Goal: goal, Limit: memoryItems,
-		Tools: commandTools(ran), ExcludeCommands: ran,
+		Tools: tools, ExcludeCommands: ran,
 	})
 	if err != nil {
 		return "" // memory helps a task, and must not stop one

@@ -23,11 +23,10 @@ const (
 	// sandbox lets it run, so that it gets the output and the sandbox's own
 	// message instead of giving up at the same moment.
 	commandGrace = 30 * time.Second
-	// subAgentSteps: a HANDOFF delegates one focused subtask, so the specialist
-	// gets more tool calls for it than the generalist loop has for open-ended
-	// work. subAgentTimeout is the wall clock those steps run against; sized for
-	// 15 steps, it and not the step count would become the limiter.
-	subAgentSteps   = 40
+	// subAgentSteps bounds one specialist handoff so delegated subtasks cannot
+	// exceed the parent task's default step budget; if a specialist runs out,
+	// the parent can pass resume_task_id to continue it deliberately.
+	subAgentSteps   = 15
 	subAgentTimeout = 20 * time.Minute
 
 	breakerFailures = 3
@@ -188,12 +187,15 @@ func (p *agentParts) runner() agent.TaskRunner {
 	}
 
 	// Specialists get no SubAgents of their own: handoff depth is exactly 1.
+	// Each role is also scoped to its relevant tool groups (least privilege +
+	// smaller per-turn tool schema overhead).
 	specialists := make(map[string]*eino.Runner, len(p.roles))
 	for _, role := range p.roles {
 		c := base
 		c.Persona = role.Persona()
 		c.Skills = p.loop.skills.Subset(role.Skills)
 		c.StepBudget = subAgentSteps
+		c.AllowedToolGroups = roleToolGroups(role)
 		specialists[role.Role] = p.newRunner(c)
 	}
 
@@ -213,4 +215,27 @@ func (p *agentParts) runner() agent.TaskRunner {
 func (p *agentParts) newRunner(c eino.Config) *eino.Runner {
 	return eino.NewRunner(p.svc.tasks, p.svc.assistant.Validator(),
 		agent.NewStoreExecer(p.svc.executions, p.svc.commandHardCap()), c)
+}
+
+func roleToolGroups(role agent.SubAgentDef) []string {
+	if len(role.ToolGroups) > 0 {
+		return role.ToolGroups
+	}
+	switch role.Role {
+	case "osint":
+		return []string{"research", "browser", "catalog"}
+	case "code-review":
+		return []string{"shell", "research"}
+	case "reversing", "forensics":
+		return []string{"shell", "terminal", "catalog"}
+	case "web", "api", "identity", "ai-redteam":
+		return []string{"shell", "browser", "scan", "research", "catalog"}
+	case "recon":
+		return []string{"shell", "scan", "research", "catalog"}
+	case "cloud":
+		return []string{"shell", "research", "catalog"}
+	default:
+		// active-directory, exploit, post-exploit, services, wireless
+		return []string{"shell", "scan", "terminal", "catalog"}
+	}
 }

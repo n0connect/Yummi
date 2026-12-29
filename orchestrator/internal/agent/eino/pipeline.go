@@ -13,6 +13,7 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
+	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/sandboxmcp"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 	"github.com/n0connect/yummi/shared/ansi"
@@ -32,6 +33,8 @@ type pipeline struct {
 	approvalTimeout time.Duration
 	trace           *runTrace  // nil: nothing is recorded
 	loop            *loopGuard // nil: repetition is allowed
+	knowledge       *knowledge.Store
+	origin          string // "agent" or "subagent"
 	// hold makes an approval end the conversation until it is answered, instead of
 	// waiting inside the call. Nil for a specialist: the call of its parent waits.
 	hold *hold
@@ -192,8 +195,12 @@ func (p *pipeline) release(a approval, verdict agent.Verdict) string {
 
 // answer classifies the result and shows content to the model.
 func (p *pipeline) answer(command string, result agent.ToolResult, content string) string {
+	if p.loop != nil {
+		p.loop.recordResult(command, content)
+	}
 	ended, reason := verify(result)
 	output := compressObservation(content)
+	truncated := len(content) > len(output)
 	if banner := threatscan.Banner(content); banner != "" {
 		output = banner + "\n\n" + output // released, and still marked as untrusted
 	}
@@ -201,10 +208,21 @@ func (p *pipeline) answer(command string, result agent.ToolResult, content strin
 	case outcomeBlocked:
 		return p.unproven(command, "COMMAND_BLOCKED: "+reason)
 	case outcomeFailure:
-		return p.failed(command, fmt.Sprintf("TOOL_FAILED: %s\nreason: %s\n%s", command, reason, output))
+		idx := p.trace.recordRaw(command, output, content, evidenceFailed)
+		msg := fmt.Sprintf("TOOL_FAILED: %s\nreason: %s\n%s", command, reason, output)
+		if truncated && idx > 0 {
+			msg += fmt.Sprintf("\n[output #%d truncated — %d bytes total saved; call read_output(index=%d, query=..., offset=..., limit=...) to inspect any part]", idx, len(content), idx)
+		}
+		return msg
 	default:
 		p.emit(agent.ActCommandDone, "Command result processed", output)
-		p.trace.record(command, output, evidenceProven)
+		idx := p.trace.recordRaw(command, output, content, evidenceProven)
+		if p.knowledge != nil {
+			p.knowledge.IngestToolOutput(context.Background(), p.sessionID, command, content, p.origin)
+		}
+		if truncated && idx > 0 {
+			output += fmt.Sprintf("\n[output #%d truncated — %d bytes total saved; call read_output(index=%d, query=..., offset=..., limit=...) to inspect any part]", idx, len(content), idx)
+		}
 		return output
 	}
 }

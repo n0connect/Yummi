@@ -94,9 +94,26 @@ func prefixBrief(brief, msg string) string {
 // a playbook (NOT the model's own choice — see ActSkillSuggested's doc
 // comment), and ActPlan when the goal was split into parts.
 func (r *Runner) taskBrief(ctx context.Context, ref taskRef, goal string, parts []string) string {
-	memory := buildMemoryBlock(ctx, r.cfg.Retrieval, ref.sessionID, goal, ranCommands(ref))
-	skillIndex := buildSkillsBlock(r.cfg.Skills, goal)
 	playbook, playbookNames := buildPlaybookBlock(r.cfg.Skills, goal)
+	var skillTools []string
+	if r.cfg.Skills != nil {
+		for _, name := range playbookNames {
+			if s, ok := r.cfg.Skills.Lookup(name); ok {
+				skillTools = append(skillTools, s.Tools...)
+			}
+		}
+	}
+	memory := buildMemoryBlockWithSeedTools(ctx, r.cfg.Retrieval, ref.sessionID, goal, ranCommands(ref), skillTools)
+	if r.cfg.Knowledge != nil {
+		if graphSummary := r.cfg.Knowledge.RenderGraphSummary(ref.sessionID, 1400); graphSummary != "" {
+			if memory != "" {
+				memory = strings.TrimRight(memory, "\n") + "\n\n" + graphSummary
+			} else {
+				memory = graphSummary
+			}
+		}
+	}
+	skillIndex := buildSkillsBlock(r.cfg.Skills, goal)
 
 	if memory != "" {
 		ref.emit(agent.ActMemory, "Relevant session context applied", "")

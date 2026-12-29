@@ -2,34 +2,19 @@ package eino
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/cloudwego/eino/components/model"
+	"github.com/cloudwego/eino/schema"
 
 	"github.com/n0connect/yummi/orchestrator/internal/llm"
 )
 
 // defaultCloudMaxTokens caps a single ReAct turn's completion size against a
 // metered cloud provider when the operator hasn't set an explicit override.
-// Leaving max_tokens unset entirely does NOT mean "let the provider pick
-// something reasonable" — OpenRouter defaults it to the model's absolute
-// output ceiling (e.g. 65536 for gpt-4.1) and rejects the call outright if
-// the key's remaining credit can't cover that worst case, even though a
-// real turn's response (a short answer, or a few tool-call JSON lines) never
-// comes close to needing it. Live-observed: gpt-4.1 via OpenRouter failed
-// every task's very first turn with HTTP 402 ("requested up to 65536
-// tokens, but can only afford 32563") purely from this default, with ample
-// balance for what the turn actually would have produced. 8192 comfortably
-// covers any real response this backend produces while staying far under
-// typical per-key credit limits — see resolveMaxTokens.
 const defaultCloudMaxTokens = 8192
 
-// resolveMaxTokens returns the max_tokens value to send, or nil to omit the
-// field entirely. explicit > 0 (an operator-set override, any provider)
-// always wins; otherwise a metered cloud target (OpenRouter/OpenAI) gets
-// defaultCloudMaxTokens, and a local target (Ollama/LM Studio/vLLM/...) is
-// left uncapped — it's already bounded by its own context window and isn't
-// billed per token, so there's nothing this would protect against there.
 func resolveMaxTokens(baseURL string, explicit int) *int {
 	if explicit > 0 {
 		v := explicit
@@ -43,18 +28,15 @@ func resolveMaxTokens(baseURL string, explicit int) *int {
 }
 
 // NewOllamaChatModel builds an Eino ChatModel pointed at an OpenAI-compatible
-// endpoint (Ollama, LM Studio, vLLM, OpenAI, or OpenRouter).
-//
-// timeout bounds every individual model call. maxTokens <=0 uses
-// resolveMaxTokens's own default for a metered cloud target (see its doc
-// comment); pass a positive value to override it for any provider.
+// endpoint (Ollama, LM Studio, vLLM, OpenAI, or OpenRouter), wrapped with
+// transient-error retry resilience (429 / 5xx / network resets) so temporary
+// provider blips do not abort a long pentest task.
 func NewOllamaChatModel(ctx context.Context, baseURL, modelName, apiKey string, timeout time.Duration, numCtx, maxTokens int, reasoning bool) (model.ToolCallingChatModel, error) {
 	if timeout <= 0 {
 		timeout = 5 * time.Minute
 	}
-	// Temperature: 0 for deterministic output.
 	zeroTemp := float32(0)
-	return llm.NewOpenAIChatModel(ctx, llm.OpenAIChatConfig{
+	base, err := llm.NewOpenAIChatModel(ctx, llm.OpenAIChatConfig{
 		BaseURL:     baseURL,
 		Model:       modelName,
 		APIKey:      apiKey,
@@ -64,4 +46,75 @@ func NewOllamaChatModel(ctx context.Context, baseURL, modelName, apiKey string, 
 		Temperature: &zeroTemp,
 		Reasoning:   reasoning,
 	})
+	if err != nil {
+		return nil, err
+	}
+	return &resilientChatModel{inner: base, maxAttempts: 3, baseDelay: time.Second}, nil
+}
+
+type resilientChatModel struct {
+	inner       model.ToolCallingChatModel
+	maxAttempts int
+	baseDelay   time.Duration
+}
+
+func (m *resilientChatModel) Generate(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.Message, error) {
+	var lastErr error
+	for attempt := 0; attempt < m.maxAttempts; attempt++ {
+		msg, err := m.inner.Generate(ctx, input, opts...)
+		if err == nil {
+			return msg, nil
+		}
+		lastErr = err
+		if !isRetryableModelError(ctx, err) || attempt+1 == m.maxAttempts {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(m.baseDelay * time.Duration(1<<attempt)):
+		}
+	}
+	return nil, lastErr
+}
+
+func (m *resilientChatModel) Stream(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+	var lastErr error
+	for attempt := 0; attempt < m.maxAttempts; attempt++ {
+		sr, err := m.inner.Stream(ctx, input, opts...)
+		if err == nil {
+			return sr, nil
+		}
+		lastErr = err
+		if !isRetryableModelError(ctx, err) || attempt+1 == m.maxAttempts {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(m.baseDelay * time.Duration(1<<attempt)):
+		}
+	}
+	return nil, lastErr
+}
+
+func (m *resilientChatModel) WithTools(tools []*schema.ToolInfo) (model.ToolCallingChatModel, error) {
+	next, err := m.inner.WithTools(tools)
+	if err != nil {
+		return nil, err
+	}
+	return &resilientChatModel{inner: next, maxAttempts: m.maxAttempts, baseDelay: m.baseDelay}, nil
+}
+
+func isRetryableModelError(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil || llm.IsContextOverflow(err) || isGarbledToolCall(err) {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, transient := range []string{"429", "rate limit", "too many requests", "502", "503", "504", "bad gateway", "service unavailable", "connection reset"} {
+		if strings.Contains(msg, transient) {
+			return true
+		}
+	}
+	return false
 }

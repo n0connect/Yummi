@@ -50,3 +50,55 @@ func TestLoopGuardAllowsDistinctProgress(t *testing.T) {
 		}
 	}
 }
+
+func TestLoopGuardAllowsStatefulInteractiveWorkflowsAndDistinctURLs(t *testing.T) {
+	g := &loopGuard{}
+	// 1. browser_snapshot -> browser_interact -> browser_snapshot must NOT be blocked.
+	if msg := g.check("browser_snapshot"); msg != "" {
+		t.Fatalf("first snapshot blocked: %s", msg)
+	}
+	g.recordResult("browser_snapshot", "page before click")
+	if msg := g.check("browser_interact click @e3"); msg != "" {
+		t.Fatalf("interact blocked: %s", msg)
+	}
+	g.recordResult("browser_interact click @e3", "clicked")
+	if msg := g.check("browser_snapshot"); msg != "" {
+		t.Fatalf("post-click snapshot must not be blocked: %s", msg)
+	}
+	g.recordResult("browser_snapshot", "page after click")
+
+	// 2. Four distinct term_run commands inside a live shell must NOT be blocked.
+	for _, cmd := range []string{
+		"term_run[rev]: id",
+		"term_run[rev]: ls -la /home",
+		"term_run[rev]: cat /home/user.txt",
+		"term_run[rev]: find / -perm -4000 2>/dev/null",
+	} {
+		if msg := g.check(cmd); msg != "" {
+			t.Fatalf("distinct term_run %q must not be blocked: %s", cmd, msg)
+		}
+		g.recordResult(cmd, "output for "+cmd)
+	}
+
+	// 3. Four curl_probe calls against distinct URLs must NOT trigger tool thrash.
+	for _, url := range []string{
+		"curl_probe http://198.51.100.10/robots.txt",
+		"curl_probe http://198.51.100.10/login",
+		"curl_probe http://198.51.100.10/api/health",
+		"curl_probe http://198.51.100.10/admin",
+	} {
+		if msg := g.check(url); msg != "" {
+			t.Fatalf("distinct curl_probe %q must not be blocked: %s", url, msg)
+		}
+	}
+
+	// 4. Repeating the exact same stateful call with zero state change DOES block.
+	g2 := &loopGuard{}
+	_ = g2.check("browser_snapshot")
+	g2.recordResult("browser_snapshot", "identical DOM")
+	_ = g2.check("browser_snapshot")
+	g2.recordResult("browser_snapshot", "identical DOM")
+	if msg := g2.check("browser_snapshot"); msg == "" {
+		t.Fatal("consecutive identical stateful calls with zero output change should be blocked")
+	}
+}

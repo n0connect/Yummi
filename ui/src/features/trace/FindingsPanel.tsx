@@ -200,8 +200,24 @@ export function FindingsPanel({ findings, targets = [] }: Props): JSX.Element {
   )
 }
 
+function verdictKey(verdict?: string): 'verified' | 'unverified' | 'operator' | 'unsupported' | null {
+  switch ((verdict ?? '').toLowerCase()) {
+    case 'verified':
+      return 'verified'
+    case 'unverified':
+      return 'unverified'
+    case 'operator':
+      return 'operator'
+    case 'unsupported':
+      return 'unsupported'
+    default:
+      return null
+  }
+}
+
 function FindingRow({ finding, targetLabel }: { finding: Finding; targetLabel?: string }): JSX.Element {
   const sev = severityKey(finding.severity)
+  const verdict = verdictKey(finding.verdict)
   const title = sanitizeOperatorText(finding.title, finding.title)
   const description = finding.description ? sanitizeOperatorText(finding.description) : ''
   const evidence = finding.evidence ? sanitizeOperatorText(finding.evidence) : ''
@@ -210,13 +226,19 @@ function FindingRow({ finding, targetLabel }: { finding: Finding; targetLabel?: 
     <li className={`findings-row findings-row-${sev}`}>
       <div className="findings-row-head">
         <span className={`findings-sev-badge findings-sev-badge-${sev}`}>{finding.severity}</span>
+        {verdict && (
+          <span className={`findings-verdict-badge findings-verdict-badge-${verdict}`}>
+            {verdict}
+          </span>
+        )}
         <span className="findings-title">{title}</span>
         <span className="findings-when">{formatWhen(finding.created_at)}</span>
       </div>
-      {(finding.source || targetLabel) && (
+      {(finding.source || targetLabel || finding.oracle_kind) && (
         <div className="findings-meta">
           {finding.source && <span className="findings-meta-item">{finding.source}</span>}
           {targetLabel && <span className="findings-meta-item">{targetLabel}</span>}
+          {finding.oracle_kind && <span className="findings-meta-item">{finding.oracle_kind}</span>}
         </div>
       )}
       {description && <p className="findings-desc">{description}</p>}

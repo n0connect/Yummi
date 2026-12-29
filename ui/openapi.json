@@ -785,6 +785,9 @@
           "id": {
             "type": "string"
           },
+          "oracle_kind": {
+            "type": "string"
+          },
           "session_id": {
             "type": "string"
           },
@@ -801,6 +804,9 @@
             "type": "string"
           },
           "title": {
+            "type": "string"
+          },
+          "verdict": {
             "type": "string"
           }
         },

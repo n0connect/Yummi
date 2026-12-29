@@ -3,6 +3,7 @@ package eino
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/cloudwego/eino/components/tool"
@@ -177,5 +178,72 @@ func newReportProgressTool(ref taskRef) tool.InvokableTool {
 		}
 		ref.emit(agent.ActPlan, modeltext.Clean(args.Status), modeltext.Clean(detail))
 		return "progress reported to the operator; continue with your next step", nil
+	})
+}
+
+// ── read_output ─────────────────────────────────────────────────────────
+//
+// Lets the model search or paginate the full untruncated output of any prior
+// command in this run without re-executing it.
+
+type readOutputArgs struct {
+	Index  int    `json:"index,omitempty" jsonschema_description:"1-based command output number from the truncation notice (0 or omitted reads the latest output)"`
+	Query  string `json:"query,omitempty" jsonschema_description:"Optional case-insensitive substring to filter matching lines (with 1 line of context)"`
+	Offset int    `json:"offset,omitempty" jsonschema_description:"Character offset into the full output (default 0)"`
+	Limit  int    `json:"limit,omitempty" jsonschema_description:"Maximum characters to return (default 4000, max 12000)"`
+}
+
+var readOutputInfo = toolInfo[readOutputArgs]("read_output",
+	"Inspect or search the full untruncated output of a prior command from this task without re-running it. "+
+		"Use query to grep for specific ports, paths, versions, or errors, or offset/limit to paginate.")
+
+func newReadOutputTool(trace *runTrace) tool.InvokableTool {
+	return newTool(readOutputInfo, func(_ context.Context, args readOutputArgs) (string, error) {
+		call, idx, ok := trace.get(args.Index)
+		if !ok {
+			return "no recorded command output available for that index", nil
+		}
+		raw := call.Raw
+		if raw == "" {
+			raw = call.Result
+		}
+		limit := args.Limit
+		if limit <= 0 {
+			limit = 4000
+		}
+		if limit > 12000 {
+			limit = 12000
+		}
+		query := strings.TrimSpace(args.Query)
+		if query != "" {
+			lines := strings.Split(raw, "\n")
+			qLow := strings.ToLower(query)
+			var matched []string
+			for i, line := range lines {
+				if strings.Contains(strings.ToLower(line), qLow) {
+					matched = append(matched, fmt.Sprintf("L%d: %s", i+1, line))
+				}
+			}
+			if len(matched) == 0 {
+				return fmt.Sprintf("output #%d (%s): no lines matched %q (total %d bytes, %d lines)", idx, call.Command, query, len(raw), len(lines)), nil
+			}
+			joined := strings.Join(matched, "\n")
+			if len(joined) > limit {
+				joined = joined[:modeltext.Cut(joined, limit)] + fmt.Sprintf("\n...(%d matching lines total; refine query)", len(matched))
+			}
+			return fmt.Sprintf("output #%d (%s) — %d matching lines:\n%s", idx, call.Command, len(matched), joined), nil
+		}
+		runes := []rune(raw)
+		offset := max(0, args.Offset)
+		if offset >= len(runes) {
+			return fmt.Sprintf("output #%d (%s): offset %d exceeds total length %d chars", idx, call.Command, offset, len(runes)), nil
+		}
+		end := min(offset+limit, len(runes))
+		chunk := string(runes[offset:end])
+		next := ""
+		if end < len(runes) {
+			next = fmt.Sprintf("\n[showing chars %d-%d of %d; pass offset=%d for more]", offset, end, len(runes), end)
+		}
+		return fmt.Sprintf("output #%d (%s):\n%s%s", idx, call.Command, chunk, next), nil
 	})
 }

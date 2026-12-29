@@ -24,15 +24,16 @@ const (
 // gatewayBlockedMarker is what the executor puts in front of an out-of-scope error.
 const gatewayBlockedMarker = "GATEWAY_BLOCKED:"
 
-// failurePatterns turn a zero exit code into a failure: the tool ended well and did
-// nothing useful. They never turn a failure into a success.
+// failurePatterns turn a zero exit code into a failure only when the tool itself
+// clearly failed to run or found zero reachable hosts. Routine pentest stderr
+// messages such as "permission denied" (e.g. `find / -perm -4000 2>&1`),
+// "no such file or directory", or "connection refused" on a single port are
+// deliberately NOT listed here so valid findings from exit-0 outputs are never
+// misclassified as unsupported.
 var failurePatterns = []string{
 	"command not found",
 	"0 hosts up",
-	"no such file or directory",
-	"connection refused",
 	"name or service not known",
-	"permission denied",
 }
 
 // verify tells how a command ended, and why when it did not succeed. It must see

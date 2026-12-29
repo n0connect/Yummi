@@ -90,10 +90,13 @@ type Config struct {
 	// (default 10m).
 	SubAgentTimeout time.Duration
 	// SkillCurator, if set, is invoked asynchronously after a task finishes
-	// successfully, to propose a candidate skill drafted from its trajectory
-	//. Nil disables
-	// auto-skill-creation.
+	// successfully, to propose a candidate skill drafted from its trajectory.
+	// Nil disables auto-skill-creation.
 	SkillCurator func(ctx context.Context, traj skillcurator.Trajectory)
+	// AllowedToolGroups optionally scopes which sandbox tool families this runner
+	// receives ("shell", "scan", "browser", "terminal", "research", "catalog").
+	// Empty grants all tool groups (used for the top-level generalist runner).
+	AllowedToolGroups []string
 }
 
 // Runner drives tasks and answers the operator about them.
@@ -167,16 +170,38 @@ func (r *Runner) create(sessionID, goal, parentTaskID string) (agent.Task, error
 // timeout), the specialist task is returned as it ended, before it was closed, so the
 // caller can transfer its command evidence and say why it stopped.
 func (r *Runner) runSubtask(ctx context.Context, parent taskRef, target handoffTarget, created func(taskID string)) (agent.Task, error) {
-	task, err := r.create(parent.sessionID, target.Goal, parent.taskID)
-	if err != nil {
-		return agent.Task{}, err
+	var (
+		task agent.Task
+		err  error
+	)
+	resuming := false
+	if target.ResumeTaskID != "" {
+		if existing, ok := r.store.Get(target.ResumeTaskID); ok && existing.SessionID == parent.sessionID && existing.ParentTaskID == parent.taskID {
+			task = existing
+			resuming = true
+			// Grant a fresh follow-up slice of steps and move back to paused so
+			// claim() treats this as a genuine continuation with prior history.
+			extra := max(r.cfg.StepBudget, 10)
+			r.store.Move(task.ID, agent.StatusPaused, func(t *agent.Task) {
+				t.StepBudget = t.StepsUsed + extra
+				t.PauseKind = ""
+				t.Question = ""
+			})
+			task, _ = r.store.Get(task.ID)
+		}
+	}
+	if !resuming {
+		task, err = r.create(parent.sessionID, target.Goal, parent.taskID)
+		if err != nil {
+			return agent.Task{}, err
+		}
 	}
 	created(task.ID)
 	runErr := r.runBriefed(ctx, task.ID, specialistBrief(target))
 	task, _ = r.store.Get(task.ID)
-	// A specialist returning to its parent can never be resumed independently;
-	// close any non-terminal state (such as StatusPaused from step budget or
-	// ask_operator) so it does not leave a lingering question or decision card.
+	// A specialist returning to its parent can never be resumed independently by
+	// the UI; close any non-terminal state (such as StatusPaused from step budget
+	// or ask_operator) so it does not leave a lingering question or decision card.
 	if !task.Status.Terminal() {
 		r.store.Move(task.ID, agent.StatusStopped, func(t *agent.Task) {
 			t.Question = ""

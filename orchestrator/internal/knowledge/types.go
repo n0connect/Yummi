@@ -15,7 +15,8 @@ type Target struct {
 }
 
 // Finding is a structured security finding (factual memory layer).
-// Source is one of "manual" | "agent" | "subagent"; TaskID is the agent
+// Source is one of "manual" | "agent" | "subagent"; Verdict is one of
+// "verified" | "candidate" | "unsupported" | "manual"; TaskID is the agent
 // task that produced it (empty for operator-entered findings).
 type Finding struct {
 	ID          string `json:"id"`
@@ -26,6 +27,8 @@ type Finding struct {
 	Description string `json:"description"`
 	Evidence    string `json:"evidence"`
 	Source      string `json:"source"`
+	Verdict     string `json:"verdict,omitempty"`
+	OracleKind  string `json:"oracle_kind,omitempty"`
 	TaskID      string `json:"task_id,omitempty"`
 	CreatedAt   int64  `json:"created_at"`
 }

@@ -34,13 +34,15 @@ type ReportData struct {
 }
 
 type severityCounts struct {
-	Total, Critical, High, Medium, Low, Info int
+	Total, Verified, Unverified, Critical, High, Medium, Low, Info int
 }
 
 type findingView struct {
 	Index       int
 	Title       string
 	Severity    string
+	Verdict     string
+	OracleKind  string
 	CVSS        string
 	CWE         string
 	Priority    int
@@ -81,7 +83,7 @@ var (
 {{end}}
 {{end}}{{.ScopeSection}}## 2. Executive Summary
 
-During the security assessment, a total of **{{.Counts.Total}} findings** were identified across the target scope:
+During the security assessment, a total of **{{.Counts.Total}} findings** were identified across the target scope (**{{.Counts.Verified}} verified / operator-entered**, **{{.Counts.Unverified}} unverified candidates**):
 - **Critical:** {{.Counts.Critical}}
 - **High:** {{.Counts.High}}
 - **Medium:** {{.Counts.Medium}}
@@ -94,6 +96,7 @@ During the security assessment, a total of **{{.Counts.Total}} findings** were i
 
 {{else}}{{range .Findings}}### 3.{{.Index}}. {{.Title}}
 
+- **Verification Status:** ` + "`{{.Verdict}}`" + `{{if .OracleKind}} (` + "`{{.OracleKind}}`" + `){{end}}
 - **Severity:** ` + "`{{.Severity}}`" + ` (CVSS v3.1: {{.CVSS}})
 - **Weakness Classification:** {{.CWE}}
 - **Discovery Source:** {{.Source}}
@@ -123,6 +126,7 @@ During the security assessment, a total of **{{.Counts.Total}} findings** were i
 {{if not .Findings}}No vulnerability submissions recorded during this session.
 
 {{else}}{{range .Findings}}### Finding #{{.Index}}: {{.Title}}
+**Verification:** ` + "`{{.Verdict}}`" + `{{if .OracleKind}} (` + "`{{.OracleKind}}`" + `){{end}}  
 **VRT Category:** {{.CWE}}  
 **Priority:** P{{.Priority}} ({{.Severity}})  
 
@@ -163,7 +167,7 @@ During the security assessment, a total of **{{.Counts.Total}} findings** were i
 
 {{if not .Findings}}No vulnerability findings recorded during this session.
 
-{{else}}{{range .Findings}}### [{{.Severity}}] {{.Title}}
+{{else}}{{range .Findings}}### [{{.Severity}} | {{.Verdict}}] {{.Title}}
 
 {{if .Description}}{{.Description}}
 
@@ -212,12 +216,21 @@ func buildView(d ReportData) reportView {
 		})
 	}
 	findings := make([]findingView, 0, len(d.Findings))
+	verifiedCount, unverifiedCount := 0, 0
 	for i, f := range d.Findings {
 		cvss, cwe := estimateCVSSAndCWE(f.Severity, f.Title)
+		verdictLabel := formatFindingVerdict(f.Verdict, f.Source)
+		if isConfirmedVerdict(f.Verdict, f.Source) {
+			verifiedCount++
+		} else {
+			unverifiedCount++
+		}
 		findings = append(findings, findingView{
 			Index:       i + 1,
 			Title:       f.Title,
 			Severity:    strings.ToUpper(f.Severity),
+			Verdict:     verdictLabel,
+			OracleKind:  f.OracleKind,
 			CVSS:        cvss,
 			CWE:         cwe,
 			Priority:    severityToPriority(f.Severity),
@@ -235,14 +248,45 @@ func buildView(d ReportData) reportView {
 		Assets:       assets,
 		ScopeSection: scopeClassificationSection(d),
 		Counts: severityCounts{
-			Total:    len(d.Findings),
-			Critical: crit,
-			High:     high,
-			Medium:   med,
-			Low:      low,
-			Info:     info,
+			Total:      len(d.Findings),
+			Verified:   verifiedCount,
+			Unverified: unverifiedCount,
+			Critical:   crit,
+			High:       high,
+			Medium:     med,
+			Low:        low,
+			Info:       info,
 		},
 		Findings: findings,
+	}
+}
+
+func isConfirmedVerdict(verdict, source string) bool {
+	switch strings.ToLower(strings.TrimSpace(verdict)) {
+	case "verified", "manual":
+		return true
+	case "":
+		return strings.EqualFold(strings.TrimSpace(source), "manual")
+	default:
+		return false
+	}
+}
+
+func formatFindingVerdict(verdict, source string) string {
+	switch strings.ToLower(strings.TrimSpace(verdict)) {
+	case "verified":
+		return "VERIFIED"
+	case "manual":
+		return "OPERATOR-RECORDED"
+	case "unsupported":
+		return "UNSUPPORTED (FAILED COMMAND)"
+	case "candidate":
+		return "UNVERIFIED CANDIDATE"
+	default:
+		if strings.EqualFold(strings.TrimSpace(source), "manual") {
+			return "OPERATOR-RECORDED"
+		}
+		return "UNVERIFIED CANDIDATE"
 	}
 }
 

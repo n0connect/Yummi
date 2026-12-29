@@ -26,6 +26,7 @@ type SubAgentDef struct {
 	Principles string   `yaml:"principles"`
 	Planning   string   `yaml:"planning"`
 	Skills     []string `yaml:"skills"`
+	ToolGroups []string `yaml:"tool_groups,omitempty"`
 	// Route says when to hand a subtask to this role, from the delegator's point
 	// of view. It is the only text about the role in the handoff tool, which every
 	// model call carries, so it is bounded by MaxRouteChars. Optional: a role

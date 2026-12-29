@@ -28,16 +28,18 @@ type handoffDeps struct {
 
 // handoffTarget is one specialist and what it is told about its subtask.
 type handoffTarget struct {
-	Role     string `json:"role" jsonschema_description:"The specialist role to delegate to"`
-	Goal     string `json:"goal" jsonschema_description:"One clear sentence: the focused subtask"`
-	Known    string `json:"known,omitempty" jsonschema_description:"What is already established and what was ruled out, so it is not repeated"`
-	Expected string `json:"expected,omitempty" jsonschema_description:"What the specialist has to return"`
+	Role         string `json:"role" jsonschema_description:"The specialist role to delegate to"`
+	Goal         string `json:"goal" jsonschema_description:"One clear sentence: the focused subtask"`
+	Known        string `json:"known,omitempty" jsonschema_description:"What is already established and what was ruled out, so it is not repeated"`
+	Expected     string `json:"expected,omitempty" jsonschema_description:"What the specialist has to return"`
+	ResumeTaskID string `json:"resume_task_id,omitempty" jsonschema_description:"Optional task_id from an earlier handoff result to continue that specialist with additional steps"`
 }
 
 func (t handoffTarget) trimmed() handoffTarget {
 	return handoffTarget{
 		Role: strings.TrimSpace(t.Role), Goal: strings.TrimSpace(t.Goal),
 		Known: strings.TrimSpace(t.Known), Expected: strings.TrimSpace(t.Expected),
+		ResumeTaskID: strings.TrimSpace(t.ResumeTaskID),
 	}
 }
 
@@ -121,10 +123,12 @@ func (ht *handoffTool) delegate(ctx context.Context, sub *Runner, id string, tar
 
 	if err != nil {
 		status, reason := stopReason(ctx, ended, err, ht.deps.timeout)
-		return ht.report(unfinished(target, status, reason, calls))
+		res := unfinished(target, status, reason, calls)
+		res.taskID = ended.ID
+		return ht.report(res)
 	}
 	return ht.report(handoffResult{
-		target: target, status: handoffCompleted, summary: ended.Summary, findings: ended.Findings, calls: calls,
+		taskID: ended.ID, target: target, status: handoffCompleted, summary: ended.Summary, findings: ended.Findings, calls: calls,
 	})
 }
 

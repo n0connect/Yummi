@@ -293,9 +293,10 @@ func (r *Registry) Subset(names []string) *Registry {
 }
 
 // Select returns up to max skills relevant to the goal and the given tools,
-// scored by how many of each skill's triggers appear as whole words
-// (case-insensitive, bounded by non-letter/non-digit runes) in "goal + tools".
-// Deterministic: score desc, then name asc. max <= 0 defaults to 3.
+// scored by inverse-document-frequency weighted whole-word trigger matches
+// (rare/specific triggers outrank broad ones; exact skill-name mentions earn a
+// specificity bonus). Deterministic: score desc, then name asc. max <= 0
+// defaults to 3.
 func (r *Registry) Select(goal string, tools []string, max int) []Skill {
 	if r == nil {
 		return nil
@@ -311,6 +312,20 @@ func (r *Registry) Select(goal string, tools []string, max int) []Skill {
 	}
 	hay := strings.ToLower(goal + " " + strings.Join(tools, " "))
 
+	// Count how many skills share each trigger so specific triggers (e.g.
+	// "kerberoast", "adcs", "smuggling") outweigh generic ones ("web", "login").
+	triggerDF := make(map[string]int, len(skills)*4)
+	for _, s := range skills {
+		seen := make(map[string]bool, len(s.Triggers))
+		for _, tr := range s.Triggers {
+			tr = strings.ToLower(strings.TrimSpace(tr))
+			if tr != "" && !seen[tr] {
+				seen[tr] = true
+				triggerDF[tr]++
+			}
+		}
+	}
+
 	type scored struct {
 		s     Skill
 		score int
@@ -318,9 +333,20 @@ func (r *Registry) Select(goal string, tools []string, max int) []Skill {
 	var matches []scored
 	for _, s := range skills {
 		score := 0
+		if name := strings.ToLower(strings.TrimSpace(s.Name)); name != "" && containsWholeWord(hay, name) {
+			score += 3
+		}
 		for _, tr := range s.Triggers {
 			tr = strings.ToLower(strings.TrimSpace(tr))
-			if tr != "" && containsWholeWord(hay, tr) {
+			if tr == "" || !containsWholeWord(hay, tr) {
+				continue
+			}
+			switch df := triggerDF[tr]; {
+			case df <= 1:
+				score += 3
+			case df <= 3:
+				score += 2
+			default:
 				score++
 			}
 		}

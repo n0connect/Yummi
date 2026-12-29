@@ -15,10 +15,13 @@ type runTrace struct {
 	calls []traceCall
 }
 
-// traceCall is one tool call with what the model read as its answer.
+// traceCall is one tool call with both what the model read as its compressed
+// answer (Result) and the full untruncated output (Raw) for evidence checking
+// and on-demand inspection via read_output.
 type traceCall struct {
 	Command string
 	Result  string
+	Raw     string
 	worth   evidenceWorth
 }
 
@@ -35,12 +38,39 @@ const (
 )
 
 func (t *runTrace) record(command, result string, worth evidenceWorth) {
+	t.recordRaw(command, result, result, worth)
+}
+
+// recordRaw stores both the compressed observation shown to the model and the
+// full untruncated output (used by JudgeFindings and read_output). Returns the
+// 1-based call index (0 when trace is nil).
+func (t *runTrace) recordRaw(command, result, raw string, worth evidenceWorth) int {
 	if t == nil {
-		return
+		return 0
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.calls = append(t.calls, traceCall{Command: command, Result: result, worth: worth})
+	t.calls = append(t.calls, traceCall{Command: command, Result: result, Raw: raw, worth: worth})
+	return len(t.calls)
+}
+
+// get returns the 1-based trace entry (or the most recent entry when index <= 0).
+func (t *runTrace) get(index int) (traceCall, int, bool) {
+	if t == nil {
+		return traceCall{}, 0, false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.calls) == 0 {
+		return traceCall{}, 0, false
+	}
+	if index <= 0 {
+		return t.calls[len(t.calls)-1], len(t.calls), true
+	}
+	if index > len(t.calls) {
+		return traceCall{}, 0, false
+	}
+	return t.calls[index-1], index, true
 }
 
 // seed starts the run of a resumed task with the work done before the pause.
@@ -65,12 +95,16 @@ func (t *runTrace) all() []traceCall {
 	return append([]traceCall(nil), t.calls...)
 }
 
-// evidence returns the outputs that a finding may quote.
+// evidence returns the full untruncated outputs that a finding may quote.
 func (t *runTrace) evidence() []agent.Evidence {
 	var out []agent.Evidence
 	for _, c := range t.all() {
 		if c.worth != evidenceNone {
-			out = append(out, agent.Evidence{Command: c.Command, Output: c.Result, Failed: c.worth == evidenceFailed})
+			full := c.Raw
+			if full == "" {
+				full = c.Result
+			}
+			out = append(out, agent.Evidence{Command: c.Command, Output: full, Failed: c.worth == evidenceFailed})
 		}
 	}
 	return out

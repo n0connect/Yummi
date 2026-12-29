@@ -108,8 +108,8 @@ func (r *Runner) instruction(goal string) string {
 		"or when no specific vulnerability is named. A goal that says 'exploit CVE-XXXX-YYYY' already " +
 		"tells you the vulnerability — use your knowledge of that CVE to attempt the exploit immediately."
 	if len(r.cfg.SubAgents) > 0 {
-		instr += " Use handoff to delegate a focused subtask to a specialist — call it more than once in the same " +
-			"turn to delegate to several specialists at once, they run concurrently."
+		instr += " Use handoff to delegate a focused subtask to a specialist. To run several specialists concurrently, " +
+			"pass them in ONE handoff call using the handoffs array (up to 3 run in parallel); pass resume_task_id to continue a specialist that ran out of budget."
 	}
 	return instr
 }

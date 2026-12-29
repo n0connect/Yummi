@@ -7,41 +7,67 @@ import (
 	"log/slog"
 	"math"
 	"sort"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
 
-// SetEmbedder configures the store to embed procedural-memory tactics on
-// write (RecordTactic). Nil (or never calling this) leaves embedding
-// disabled — RecordTactic behaves exactly as before, and SemanticRetrieval
-// degrades to StructuredRetrieval.
+// SetEmbedder configures the store to embed knowledge records synchronously on
+// write. Used by tests and synchronous callers.
 func (s *Store) SetEmbedder(e Embedder, model string) {
 	s.mu.Lock()
 	s.embedder = e
 	s.embedModel = model
+	s.asyncEmbed = false
+	s.mu.Unlock()
+}
+
+// SetAsyncEmbedder configures the store to embed knowledge records in bounded
+// background goroutines so live Ollama HTTP round-trips never block SQLite
+// write paths or agent tool turns.
+func (s *Store) SetAsyncEmbedder(e Embedder, model string) {
+	s.mu.Lock()
+	s.embedder = e
+	s.embedModel = model
+	s.asyncEmbed = true
 	s.mu.Unlock()
 }
 
 // embedAndSave is a best-effort write-path hook: a failure to embed or save
-// is logged and swallowed, never returned to the RecordTactic caller — an
-// embedding gap degrades ranking quality (SemanticRetrieval falls back), it
-// must never fail the agent's procedural-memory write.
+// is logged and swallowed, never returned to the caller.
 func (s *Store) embedAndSave(ctx context.Context, sourceTable, sourceID, text string) {
 	s.mu.RLock()
-	embedder, model := s.embedder, s.embedModel
+	embedder, model, async := s.embedder, s.embedModel, s.asyncEmbed
 	s.mu.RUnlock()
 	if embedder == nil {
 		return
 	}
-	vec, err := embedder.Embed(ctx, text)
-	if err != nil {
-		slog.Warn("knowledge: embed-on-write failed (best-effort)", "error", err)
+	run := func(runCtx context.Context) {
+		vec, err := embedder.Embed(runCtx, text)
+		if err != nil {
+			slog.Warn("knowledge: embed-on-write failed (best-effort)", "error", err)
+			return
+		}
+		if err := s.SaveEmbedding(runCtx, sourceTable, sourceID, model, vec); err != nil {
+			slog.Warn("knowledge: save embedding failed (best-effort)", "error", err)
+		}
+	}
+	if !async {
+		run(ctx)
 		return
 	}
-	if err := s.SaveEmbedding(ctx, sourceTable, sourceID, model, vec); err != nil {
-		slog.Warn("knowledge: save embedding failed (best-effort)", "error", err)
+	select {
+	case s.embedSem <- struct{}{}:
+		go func() {
+			defer func() { <-s.embedSem }()
+			bgCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			run(bgCtx)
+		}()
+	default:
+		// Background embedding queue saturated; skip best-effort embed rather than blocking writes.
 	}
 }
 
@@ -99,7 +125,7 @@ func (v vectorSearch[T]) fromDatabase(ctx context.Context, db *sql.DB, model str
 		query += " AND " + v.where
 	}
 	args := append([]any{v.table, model}, v.whereArgs...)
-	rows, err := db.QueryContext(ctx, query+" LIMIT ?", append(args, procedureCandidateCap)...)
+	rows, err := db.QueryContext(ctx, query+" ORDER BY e.created_at DESC LIMIT ?", append(args, procedureCandidateCap)...)
 	if err != nil {
 		return nil, apperr.Wrap(apperr.StoreRead, err, "%s", v.operation)
 	}

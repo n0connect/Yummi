@@ -117,7 +117,7 @@ func connectModels(cfg *config.Config, m models, svc *services) {
 	// name. If it was never pulled, retrieval degrades to the structured one.
 	if cfg.OllamaURL != "" && cfg.OllamaEmbedModel != "" {
 		svc.embedder = svc.ollama.WithEmbedModel(cfg.OllamaEmbedModel)
-		svc.knowledge.SetEmbedder(svc.embedder, cfg.OllamaEmbedModel)
+		svc.knowledge.SetAsyncEmbedder(svc.embedder, cfg.OllamaEmbedModel)
 	}
 
 	// With a cloud override nothing calls the Ollama chat model any more, and

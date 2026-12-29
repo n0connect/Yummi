@@ -21,20 +21,89 @@ const (
 	loopToolThrashAt = 4
 )
 
-// loopGuard remembers the recent commands of one run. It needs no lock, because the
-// tools of a run are called one after another (ExecuteSequentially).
+// loopGuard remembers the recent commands and output hashes of one run.
+// It needs no lock, because the tools of a run are called one after another
+// (ExecuteSequentially).
 type loopGuard struct {
-	hashes   []string // commandHash fingerprints, most recent last
-	cmds     []string // raw commands, same order, for thrash/display
-	families []string // hypothesis-family keys (host + route), most recent last
+	hashes         []string          // commandHash fingerprints, most recent last
+	cmds           []string          // raw commands, same order, for thrash/display
+	families       []string          // hypothesis-family keys (host + route), most recent last
+	lastResultHash map[string]string // commandHash -> sha256 prefix of its most recent output
+	sameResultRun  map[string]int    // commandHash -> consecutive identical-result repeats
+	lastCmdHash    string            // hash of the immediately preceding command
+}
+
+// isStatefulInteractiveTool returns true for tools that legitimately run
+// repeatedly in normal workflows (e.g. re-snapshotting after a click, reading a
+// live tmux session, sending successive commands inside a persistent shell, or
+// clicking/filling different elements in a browser).
+func isStatefulInteractiveTool(cmd string) bool {
+	fields := strings.Fields(cmd)
+	if len(fields) == 0 {
+		return false
+	}
+	tok := strings.ToLower(fields[0])
+	if idx := strings.IndexAny(tok, "[("); idx > 0 {
+		tok = tok[:idx]
+	}
+	switch tok {
+	case "browser_snapshot", "browser_interact", "browser_logs", "browser_tabs",
+		"browser_storage", "browser_eval", "browser_open", "browser_screenshot",
+		"term_run", "term_read", "term_wait", "term_keys", "term_list", "term_open", "term_close",
+		"read_output":
+		return true
+	default:
+		return false
+	}
+}
+
+// recordResult records the output of command so the guard knows whether a
+// repeated stateful call actually observed new state or made zero progress.
+func (g *loopGuard) recordResult(command, output string) {
+	if g == nil {
+		return
+	}
+	if g.lastResultHash == nil {
+		g.lastResultHash = make(map[string]string)
+		g.sameResultRun = make(map[string]int)
+	}
+	h := loopCommandHash(command)
+	resHash := loopCommandHash(output)
+	if prev, ok := g.lastResultHash[h]; ok && prev == resHash {
+		g.sameResultRun[h]++
+	} else {
+		g.sameResultRun[h] = 0
+	}
+	g.lastResultHash[h] = resHash
 }
 
 // check records command and returns a non-empty block reason if the task
-// looks stuck: recent commands can't be re-run, since re-running the same
-// shell/MCP call exactly reproduces its prior output — this exists to push
-// the model toward a different command, update_plan, or finish instead.
+// looks stuck. Stateful/interactive tools (browser_snapshot, term_read,
+// term_run, etc.) are permitted to re-run whenever another command ran in
+// between or when their output actually changed, blocking only when the same
+// call produces zero new state.
 func (g *loopGuard) check(command string) string {
 	hash := loopCommandHash(command)
+	if isStatefulInteractiveTool(command) {
+		prevCmd := g.lastCmdHash
+		g.lastCmdHash = hash
+		if prevCmd == hash && g.sameResultRun != nil && g.sameResultRun[hash] >= 1 {
+			return "You ran `" + command + "` repeatedly and got the exact same output with no state change. " +
+				"Interact with the session/page first, try a DIFFERENT approach, or call finish."
+		}
+		if fam := loopFamily(command); fam != "" {
+			g.families = loopPushWindow(g.families, fam, loopWindowSize)
+			if loopWindowCount(g.families, fam) >= loopFamilyLimit {
+				g.families = nil
+				return "You have made " + strconv.Itoa(loopFamilyLimit) + " attempts at the same route (" + fam + ") " +
+					"without changing the underlying assumption. Name the assumption that the failed attempts " +
+					"share, and test a DIFFERENT one (another route, another parameter, another technique), or " +
+					"update the plan / finish."
+			}
+		}
+		return ""
+	}
+	g.lastCmdHash = hash
 	g.hashes = loopPushWindow(g.hashes, hash, loopWindowSize)
 	g.cmds = loopPushWindow(g.cmds, command, loopWindowSize)
 
@@ -166,20 +235,44 @@ func loopIsStuck(window []string) bool {
 }
 
 // loopToolThrash reports the tool name a window is thrashing on: the same
-// first token appearing >= loopToolThrashAt times (catches "ps -ef" / "ps
-// -ejH" / "ps aux" rotation, which exact-hash matching misses).
+// first token appearing >= loopToolThrashAt times WITHOUT changing its target,
+// URL, or non-flag operand (catches "ps -ef" / "ps -ejH" / "ps aux" / "ps -el"
+// rotation while permitting 4 distinct curl_probe pages or 4 distinct file reads).
 func loopToolThrash(commands []string) (string, bool) {
-	counts := make(map[string]int, len(commands))
+	type toolStat struct {
+		count    int
+		operands map[string]struct{}
+	}
+	stats := make(map[string]*toolStat, len(commands))
 	for _, c := range commands {
 		fields := strings.Fields(c)
 		if len(fields) == 0 {
 			continue
 		}
 		tool := fields[0]
-		counts[tool]++
-		if counts[tool] >= loopToolThrashAt {
+		st := stats[tool]
+		if st == nil {
+			st = &toolStat{operands: make(map[string]struct{})}
+			stats[tool] = st
+		}
+		st.count++
+		if op := nonFlagOperandSignature(fields[1:]); op != "" {
+			st.operands[op] = struct{}{}
+		}
+		if st.count >= loopToolThrashAt && len(st.operands) <= 1 {
 			return tool, true
 		}
 	}
 	return "", false
+}
+
+func nonFlagOperandSignature(args []string) string {
+	var ops []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		ops = append(ops, a)
+	}
+	return strings.Join(ops, " ")
 }

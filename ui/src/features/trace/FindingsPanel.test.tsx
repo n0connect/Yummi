@@ -111,4 +111,25 @@ describe('FindingsPanel', () => {
     render(<FindingsPanel findings={[]} targets={[]} />)
     expect(screen.getByText('— henüz yok —')).toBeTruthy()
   })
+
+  it('renders evidence verdict and oracle kind badges when present', () => {
+    render(
+      <FindingsPanel
+        findings={[
+          {
+            id: 'f-ver',
+            session_id: 's1',
+            severity: 'high',
+            title: 'Verified SQLi',
+            source: 'agent',
+            verdict: 'verified',
+            oracle_kind: 'response_diff',
+            created_at: 1_700_000_400
+          }
+        ]}
+      />
+    )
+    expect(screen.getByText('verified')).toBeTruthy()
+    expect(screen.getByText('response_diff')).toBeTruthy()
+  })
 })
