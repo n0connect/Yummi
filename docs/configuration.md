@@ -15,7 +15,7 @@ Configuration has separate layers. A variable being read by Go does not mean the
 | [Gateway YAML](../gateway/config/default.yaml) | Startup network scope, policy, IPC, audit, watchdog and fingerprint settings; copied into the gateway image. |
 | `brain/.env` | Independent optional Python Brain settings, loaded by python-dotenv; existing process environment takes precedence. |
 
-Use [Makefile](../Makefile), [orchestrator config loader](../orchestrator/internal/config/config.go) and [startup wiring](../orchestrator/cmd/orchestrator/main.go) together when changing settings. Read executable wiring as well as field comments when checking effective behavior.
+Use [Makefile](../Makefile), [orchestrator config loader](../orchestrator/internal/config/config.go) and the startup wiring under `orchestrator/cmd/orchestrator/` (`main.go`, `services.go`, `models.go`, `agent.go`, `server.go`) together when changing settings. Read executable wiring as well as field comments when checking effective behavior.
 
 ## Make and wizard defaults
 
@@ -60,7 +60,7 @@ These are native-loader defaults. Compose supplies fixed overrides where shown; 
 | `YUMMI_ORCHESTRATOR_HOST` / `_PORT` | `127.0.0.1` / `9080` | `0.0.0.0` / `9080` inside the container; no orchestrator host port publication. |
 | `YUMMI_OPERATOR_ALLOWED_PEERS` | `127.0.0.1/32,::1/128` | Adds exactly UI `172.21.0.4/32`; authorization uses the socket peer, local Host and Origin checks. |
 | `YUMMI_SANDBOX_POLICY_ADDR` | Empty: listener disabled | `172.20.0.3:9081`; read-only hostname and literal-IP policy checks. |
-| `YUMMI_HOME` | User home plus `.yummi` | Native root for default data/TLS/generated skills. |
+| `YUMMI_HOME` | User home plus `.yummi` | Native root for default data and generated skills. |
 | `YUMMI_DB_PATH` | `$YUMMI_HOME/sessions.db` | `/var/lib/yummi/orchestrator/sessions.db` in named volume. |
 | `YUMMI_PERSONA_DIR` | Existing `persona/v0.1` or `../persona/v0.1` | `/persona/v0.1`, mounted read-only. |
 | `YUMMI_AUTO_SKILL_DIR` | `$YUMMI_HOME/skills` | `/var/lib/yummi/orchestrator/skills`, writable approved-skill store. |

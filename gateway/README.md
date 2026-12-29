@@ -33,7 +33,10 @@ The policy/API always-blocked floor (`is_always_blocked`) sits before every egre
 src/
   main.rs       Entry point: CLI flags, config load, tokio runtime
   lib.rs        Public re-exports
+  clock.rs      Time helpers
   config.rs     YAML config loader (scope, policy, watchdog params)
+  error.rs      Registered gateway error codes (GW-*)
+  logging.rs    Structured log sink
   watchdog.rs   RSS memory ceiling + heartbeat writer
   policy/
     mod.rs      PolicyEngine — RwLock-protected allow/block state with TTL expiry
@@ -41,15 +44,18 @@ src/
     hostname.rs Runtime hostname allow/block glob policy
   ipc/
     mod.rs      Unix domain socket server (tokio), connection semaphore
+    handlers.rs IPC request dispatch and SO_PEERCRED authorization
     protocol.rs Length-prefixed JSON request/response framing
   network/
     mod.rs      Traffic metadata types
+    ruleset.rs  Renders complete nftables rulesets from EnforcementPlan
+    mac.rs      MAC address randomization
     nftables.rs Linux/nftables controller — FORWARD chain, egress modes, fingerprint masking
   observer/
     mod.rs      Best-effort /proc/net diagnostic observer for the gateway namespace
-    capture.rs  Packet-metadata value types and TCP flag formatting
   audit/
     mod.rs      SQLite WAL audit log with SHA-256 hash chain
+    schema.sql  Audit database schema
 config/
   default.yaml  Default scope and policy configuration
 ```

@@ -1,8 +1,14 @@
 # CI execution placement
 
-UI validation runs ESLint, Vitest and the production build. The Docker `quality`
-target also runs lint before tests, so local image validation cannot silently
-miss the lint gate used by GitHub Actions.
+UI validation in GitHub Actions runs ESLint (`npm run lint`), dead-code/unused-export
+checking (`npm run knip`), Vitest (`npm test`), and the production build
+(`npm run build`). The Docker `quality` target (`ui/Dockerfile`) runs `npm run lint`,
+`npm run knip`, and Vitest (`npm test -- --run`) for full local/CI parity.
+
+Go CI jobs (`go-root`, `shared`, `go-orchestrator`) run `go test -race ./...`, and the
+weekly live agent eval workflow (`.github/workflows/weekly-agent-eval.yml`) brings up
+`yummi-ui` alongside `orchestrator`, `gateway`, `sandbox`, and `docker-proxy` so host
+port `:9080` is published for the eval runner.
 
 Sandbox-MCP tests launch real commands and Chromium. GitHub Actions first builds
 the real Kali sandbox image, then runs `make _test-sandbox-mcp`. Tests execute as

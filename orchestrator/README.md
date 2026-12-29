@@ -38,17 +38,21 @@ trusted subnet. See [network topology](../docs/architecture.md#network-topology)
 ## Package Layout
 
 ```text
-cmd/orchestrator/        Binary entrypoint — wires every package, starts the HTTP server
+cmd/
+  orchestrator/          Binary entrypoint (main, services, models, agent, server)
+  docker-proxy/          Constrained Docker exec broker (sandbox UID/GID 1000 only)
+  openapi-gen/           Generates ui/openapi.json from Huma OpenAPI 3.1 registrations
 internal/
   agent/                 What a task is: TaskRunner interface, store, gate, evidence
     store.go, task.go      SQLite task store + pub/sub; Task struct & status
-    gate.go                The only place that waits for the operator
+    gate.go, held_run.go   Operator wait gate & durable restart holds (held_runs)
     findings.go            Evidence rule: verdict of every claimed finding
     delegation.go          Bookkeeping of specialist runs
     activity.go            Typed TRACE ActivityEvents
     eino/                  The agent engine (Eino ADK, native tool calling)
       run.go                 One run: attempts, finish audit, recovery
       pipeline.go            Validate, gate, execute, threat scan, verdict
+      hold.go, overflow.go   Durable approval interrupts & proactive summarization
       loop_guard.go          Refuses repetition
       handoff_tool.go        Delegate one or more subtasks concurrently (depth-1)
   knowledge/             World model (LEAF pkg) — single owner of all structured knowledge
@@ -59,27 +63,32 @@ internal/
     retrieval.go           RetrievalStrategy — structured SQL recall (excludes current-task cmds)
     semantic_retrieval.go  Local Ollama embeddings with structured fallback
   report/                Multi-format Pentest & Bug Bounty Report Generator (H1, VRT, Exec, JSON, program-scope warnings)
-  skill/                 Declarative YAML skill registry; threat-scanned on load
-  skillcurator/          Autonomous skill creation from successful trajectories (quarantine store)
+  skill/                 Declarative SKILL.md registry; threat-scanned on load
+  skillcurator/          Autonomous skill creation from successful trajectories (SQLite quarantine store)
   security/              Content-layer fail-closed
     threatscan/            injection/exfil/C2/invisible-unicode scan + ANSI stripping
-    invariants/            architectural fitness tests (exec-path, mcp-dormancy, no-telemetry)
+    invariants/            architectural fitness tests (exec-path, no-agent-exec, no-raw-chat, no-telemetry)
   conductor/             AI engine
-    engine.go              LLM inference, persona, per-session chat history
+    engine.go, tools.go    LLM inference, native tool calling, persona, per-session chat history
     validator.go           RISK CLASSIFICATION ONLY (no scope decisions, no tool allowlist)
+    destructive.go         mvdan.cc/sh/v3 bash AST destructive-command floor
     approval.go            In-memory proposal store with TTL
     tier.go, persona.go    Ollama tier presets (standard / expert), persona YAML loader
     golden.go, policy.go   Deterministic persona boundary fixtures and policy
   scope/                 Single source of truth for ExtractTargets(command) (leaf)
   execution/ executor/   Execution lifecycle store (rationale-aware) and processor (scope check -> sandbox)
-  llm/                   Ollama HTTP client (+ Resilient: circuit breaker + tier-downgrade)
+  llm/                   Ollama client, Resilient breaker, unified eino-ext OpenAI client, provider/context-window resolvers
   sandbox/ gateway/      Docker exec bridge, IPC client to the gateway daemon
-  sandboxmcp/            Persistent Docker MCP client; discover installed tool schemas
+  sandboxmcp/            Persistent Docker MCP client; shares toolspec with sandbox-mcp via ../shared
+  database/              Shared SQLite opener, pre-migration backups, embedded numbered Goose migrations
+  controlaccess/         Exact socket-peer CIDR, Host, and Origin authorization guard
+  dockerproxy/           Constrained Docker exec broker implementation
+  apperr/ logging/       Registered OR-* error codes and structured redacting log sink
+  pubsub/ modeltext/     Generic in-process pub/sub hub and model output normalization
   retention/             Background retention cleaner for aged session data
   session/ health/       SQLite session CRUD, ring-buffer health metrics
-  api/                   REST routes, domain handlers (assets, scope rules, report, proxy), WS events/desktop
-  mcp/                   JSON-RPC MCP client — DORMANT (host-exec; unimported by production)
-  config/                Environment config (UI is a separate deployable)
+  api/                   REST routes, Huma OpenAPI 3.1 (openapi.go), unified decisions (decisions.go), domain handlers, WS events/desktop
+  config/                Typed environment config loader (caarlos0/env/v11)
 ```
 
 ---

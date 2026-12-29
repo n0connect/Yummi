@@ -75,7 +75,7 @@ Direct Yummi using natural language or initiate autonomous red-team tasks:
   - `ask_permission`: Pauses at every command for explicit operator confirmation.
   - Per-task override: Skips `ask_permission` command gates only below high/critical risk; mandatory destructive-command gates remain.
 
-![Agent tab mid-task: the model narrates each step in plain language above the command it dispatches, with live status pills on every row](assets/screenshots/usage-guide/agent-tab.png)
+![Agent tab: the operator goal, the 5-step task tracker card with live feed and findings claims, and plain-language step narration above the command timeline](assets/screenshots/usage-guide/agent-tab.png)
 
 ### 2. Terminals (Agent Tmux Sessions) <a id="tab-terminals"></a>
 Live viewer for persistent background tmux sessions opened and managed by the agent:
@@ -86,7 +86,7 @@ Live viewer for persistent background tmux sessions opened and managed by the ag
 - Shows the agent's commands and their output, and nothing else. Agent sessions start without the sandbox greeting and with a prompt on one line.
 - Output matched against suspicious patterns is flagged with security advisory notices.
 
-![Terminals tab: a reverse shell the agent caught itself, visible to the operator in real time as it browses the filesystem and reads a captured flag — already escalated to root](assets/screenshots/usage-guide/terminals-tab.png)
+![Terminals tab: watch-only view for persistent tmux sessions opened by the agent (empty state when no agent terminal is currently open)](assets/screenshots/usage-guide/terminals-tab.png)
 
 ### 3. Trace <a id="tab-trace"></a>
 Observability, intelligence, and asset management cockpit:
@@ -100,6 +100,8 @@ Observability, intelligence, and asset management cockpit:
 - **Tactics**: Target-scrubbed procedural memories applied to the current session.
 - **Pending Skills**: Quarantine queue for curator-drafted skills awaiting operator sign-off.
 
+![Trace tab: runtime status, activity timeline, findings severity filters, ASM tree, program scope rules with live classifier, learned tactics, persistent memory, skills, and pending skill drafts](assets/screenshots/usage-guide/trace-tab.png)
+
 ### 4. Desktop <a id="tab-desktop"></a>
 Graphical Kali XFCE desktop streamed over noVNC (`/ws/desktop`):
 
@@ -107,13 +109,15 @@ Graphical Kali XFCE desktop streamed over noVNC (`/ws/desktop`):
 - Pre-installed with **Metasploit Console**, **Burp Suite**, **Wireshark**, and **Firefox**.
 - Desktop & home folder shortcuts for **PayloadsAllTheThings**, **SecLists**, **Nishang**, **Wordlists**, **ExploitDB**, and **Workspace**.
 - Shares the sandbox filesystem and network namespace with the agent.
-- Its terminal is the operator's own shell in the sandbox (`UID 1000`), with the helpers `myip`, `ports` and `revshell [PORT]` and the wordlist variables `$ROCKYOU`, `$COMMON_TXT`, `$BIG_TXT`, `$USERNAMES` and `$PASSWORDS_TOP`.
+- Its terminal is the operator's own shell in the sandbox (`UID 1000`), with the helpers `myip`, `ports` and `revshell [PORT]` and the wordlist variables `$ROCKYOU`, `$COMMON_TXT`, `$BIG_TXT`, `$MEDIUM_TXT`, `$USERNAMES` and `$PASSWORDS_TOP`.
 - Resizes cleanly with remote display resolution matching the browser viewport.
 
 ![Desktop tab: the graphical yummi-pwnbox XFCE session, connected, with Burp Suite, Wireshark, SecLists, ExploitDB, and Metasploit Console one click away](assets/screenshots/usage-guide/desktop-tab.png)
 
 ### 5. Logs <a id="tab-logs"></a>
-Live Server-Sent Events (SSE) stream of internal orchestrator debug logs.
+Live Server-Sent Events (SSE) stream of internal orchestrator debug logs with severity filters (`ALL`, `DEBUG`, `INFO`, `WARN`, `ERROR`) and text search.
+
+![Logs tab: live SSE orchestrator debug log stream with severity filters and line counter](assets/screenshots/usage-guide/logs-tab.png)
 
 ### 6. Gateway <a id="tab-gateway"></a>
 Operator control panel for the fail-closed network trust boundary:
@@ -131,6 +135,8 @@ Operator control panel for the fail-closed network trust boundary:
 
 ### 7. Health <a id="tab-health"></a>
 Real-time telemetry showing Go heap, goroutine count, component health, and LLM round-trip latencies.
+
+![Health tab: Go memory, Ollama latency, and goroutine charts alongside live Sandbox, Gateway, Orchestrator, Conductor, and Docker service status](assets/screenshots/usage-guide/health-tab.png)
 
 ### Navigation & Theming
 - **Theme Toggle**: Switch between Dark and Light mode directly from the top status bar (persists locally and supports OS system preference).
@@ -241,7 +247,7 @@ The lab container features:
 
 ## Approval Flows & Decision Moments <a id="approval-flows"></a>
 
-- **Single-command proposals:** medium/high/critical risk sets `requires_approval`.
+- **Single-command proposals:** share the server-side `agent.NeedsApproval` rule with agent tasks (`POST /api/v1/decisions/{id}`): `ask_permission` gates every command, while `auto` queues non-destructive commands directly (audited under actor `auto`) and still gates destructive patterns.
 - **Task command gate:** `ask_permission` pauses each command unless its per-task override applies; `auto` still gates known destructive command forms.
 - **Egress approval:** `ask_every_time` holds new destinations until operator authorization; `block_all` blocks them outright.
 - **Threat hold:** flagged output is quarantined pending the operator's decision before model feedback.

@@ -30,7 +30,7 @@ This boundary does not decide what a command does inside the sandbox or against 
 
 ### A deterministic control: the human approval gate
 
-Agent command approval is mode-driven. In `ask_permission`, every command waits for approval unless the operator has enabled the per-task low/medium-risk override. In `auto`, ordinary command approval is skipped, including for high/critical labels; detected destructive patterns force approval in both modes. Single-command chat proposals use a separate risk-based approval flow. Gateway destination approval is a separate control from command approval.
+Agent command approval and single-command chat proposals share the server-side `agent.NeedsApproval` rule (`POST /api/v1/decisions/{id}`). In `ask_permission`, every command waits for approval unless a task's per-task low/medium-risk override applies. In `auto`, ordinary command approval is skipped, including for high/critical labels (chat proposals are queued directly under actor `auto`); detected destructive patterns and threat-output holds always force approval in both modes. Gateway destination approval is a separate control from command approval.
 
 The gate uses an operator-resolved channel tied to the pending proposal. Structured MCP arguments must match the reviewed request. Content scanning can hold flagged tool output before model feedback; it detects known patterns and cannot guarantee protection against every prompt injection.
 
@@ -49,4 +49,4 @@ If you're evaluating Yummi for use and want more detail before relying on any of
 
 ## Data placement
 
-Default inference uses local Ollama. Explicit compatible-model endpoints (including cloud OpenRouter/OpenAI), optional `brain/` providers, and sandbox `web_search` can send prompts/context or queries to external services. Sandbox-only research means HTTP, DNS, credentials, and parsing execute there under gateway policy; it does not mean the provider receives no data. See [configuration](docs/installation.md) and the [security model](docs/security-model.md).
+Default inference uses local Ollama. Explicit compatible-model endpoints (including cloud OpenRouter/OpenAI), optional `brain/` providers, and sandbox `web_search` can send prompts/context or queries to external services. Sandbox-only research means HTTP, DNS, credentials, and parsing execute there under gateway policy; it does not mean the provider receives no data. See [configuration](docs/configuration.md) and the [security model](docs/security-model.md).

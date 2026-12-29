@@ -16,7 +16,7 @@ The `yummi` binary is the root Go module (`go.mod`, `github.com/n0connect/yummi`
 | Package | Owns |
 |---|---|
 | **`cmd/yummi`** | The binary entry point |
-| **`internal/cli`** | Flag parsing (`--start`, `--stop`, `--status`, `--doctor`, `--version`), Docker lifecycle orchestration for `--start`/`--stop` (`cli_unix.go`/`cli_windows.go` split for OS-specific process handling), browser launching for the default no-subcommand behavior (`ui_launch.go` opens the web UI in an app-style Chrome/Edge/Chromium window) |
+| **`internal/cli`** | Flag parsing (`--start`, `--stop`, `--status`, `--doctor`, `--version`), Docker lifecycle orchestration for `--start`/`--stop`, OS-specific free-disk-space diagnostics (`cli_unix.go`/`cli_windows.go` implementing `diskFree` via `syscall.Statfs` / `x/sys/windows`), and browser launching for the default no-subcommand behavior (`ui_launch.go` opens the web UI in an app-style Chrome/Edge/Chromium window) |
 | **`internal/apperr`**, **`internal/console`** | Registered error codes, and the only place that writes to the terminal. See [Errors and Logging](../errors-and-logging.md) |
 | **`internal/config`** | Loads `~/.yummi/config.yaml` |
 | **`internal/version`** | Build metadata — semver/git SHA/build date, injected via `-ldflags` at build time (see the `LDFLAGS` variable in the root `Makefile`) |

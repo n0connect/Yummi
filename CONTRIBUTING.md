@@ -31,7 +31,7 @@ The companion rule: **agent-controlled tools execute inside the sandbox.**
 The agent enqueues work into the execution store, which the executor routes
 through gateway checks to `sandbox.Bridge.Exec`, or to the sandbox-resident
 MCP server through the persistent `sandboxmcp.Client` Docker exec transport.
-The operator terminal also uses Docker exec as UID/GID `1000:1000`. Do not introduce a host-side command path
+The web UI Terminals tab is watch-only over the agent's tmux sessions (via MCP). Do not introduce a host-side command path
 reachable from agent/LLM output. This is enforced in CI by AST-walking
 fitness-function tests (see [below](#security-invariants)), not just by
 convention — a violating change fails the build.
@@ -39,11 +39,12 @@ convention — a violating change fails the build.
 ## Repository layout — four Go modules, one Rust crate, one SPA <a id="repository-layout"></a>
 
 The single most common way to trip up here is treating the repo as one Go
-module. It is **three separate Go modules** plus a Rust crate and a React app:
+module. It is **four separate Go modules** plus a Rust crate and a React app:
 
 | Path | Module / stack | What lives here |
 |------|----------------|-----------------|
 | `./` (root) | Go module `github.com/n0connect/yummi` | CLI entrypoint only (`cmd/yummi`, `internal/cli`, `internal/config`, `internal/version`) |
+| `shared/` | Go module `.../shared` | Shared contracts imported by `orchestrator/` and `sandbox-mcp/` (`toolspec`, `secrets`, `ansi`, `capped`, `publicip`) |
 | `orchestrator/` | Go module `.../orchestrator` | Everything AI/API/execution: conductor, agent engine, REST/WS API, gateway IPC client, execution store |
 | `sandbox-mcp/` | Go module `.../sandbox-mcp` | The MCP server that runs *inside* the Kali container; compiled into `sandbox/Dockerfile` |
 | `gateway/` | Rust crate `yummi-gateway` | The fail-closed nftables trust boundary (Linux/nftables only) |
@@ -60,13 +61,13 @@ module. It is **three separate Go modules** plus a Rust crate and a React app:
 ## Getting set up <a id="getting-set-up"></a>
 
 ```bash
-make conf      # engine/network, language, model; currently selects eino
+make conf      # engine/network, language, model setup
 make install   # bootstrap the dev environment
 make start     # build missing images + run; UI at http://localhost:3000
 make start BUILD=1 # rebuild all five images after source/config changes
 ```
 
-Native development needs Go 1.27.5 (all three modules), a C compiler for
+Native development needs Go 1.27.5 (all four Go modules), a C compiler for
 orchestrator cgo, Rust/Cargo, and Node 22. Container startup alone needs
 a running Linux container engine with Compose, Make/Bash, curl, and the
 selected model backend. Several legacy scripts and the CLI still hardcode
@@ -83,8 +84,8 @@ Run the relevant checks before opening a PR. The aggregate test target includes 
 ```bash
 make _build-cli _build-orchestrator _build-gateway _build-ui
 make docker-build # runtime images, including Docker-built sandbox MCP
-make test      # root/orchestrator Go, Rust, UI, isolated sandbox MCP, optional brain, archived QC
-make lint      # golangci-lint (root + orchestrator + sandbox-mcp)
+make test      # root/shared/orchestrator Go, Rust, UI, isolated sandbox MCP, optional brain, archived QC
+make lint      # golangci-lint (root + shared + orchestrator + sandbox-mcp)
 make vuln      # govulncheck on all four Go modules
 ```
 
@@ -104,7 +105,7 @@ Docker build/test targets above until that aggregate recipe is corrected.
 
 ```bash
 # orchestrator module — must cd (separate go.mod)
-(cd orchestrator && go test ./internal/agent -run '^TestRunnerE2E_ApprovalGate$')
+(cd orchestrator && go test ./internal/agent/eino -run '^TestRun')
 (cd orchestrator && go test -race ./...)
 
 # root module

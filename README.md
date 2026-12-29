@@ -29,7 +29,7 @@ Yummi translates natural language into security workflows with recorded tool evi
 </p>
 
 <p align="center">
-  <img src="docs/assets/screenshots/readme/hero-workspace.png" alt="Yummi's Agent workspace: a target field, two quick-start launchers (Bug Bounty Recon, Web Pentest), and a goal input — operator approval and automation controls" width="860">
+  <img src="docs/assets/screenshots/readme/hero-workspace.png" alt="Yummi's Agent workspace: quick-start launchers (Bug Bounty Recon, Web Pentest), prompt suggestions, and a goal composer with approval mode and web-search controls" width="860">
 </p>
 <p align="center"><sub>Drop a target, state a goal in one sentence, and Yummi plans before it acts. See the <a href="docs/usage-guide.md#ui-tabs">Usage Guide</a> for every tab, including a real completed run.</sub></p>
 
@@ -46,7 +46,7 @@ Yummi translates natural language into security workflows with recorded tool evi
 - **Unified Kali Sandbox (`yummi-pwnbox`)** — Single Kali container; tool execution runs as `1000:1000`, while the entrypoint performs privileged setup. Shares agent execution, its `tmux` terminals, and the graphical desktop (`noVNC`/XFCE).
 - **Sandbox MCP Tool Catalog** — Typed core tools, cataloged offensive utilities, Go recon pipelines, persistent tmux terminals, Chromium browser automation and sandbox-only web research. Discover names and argument schemas through MCP `tools/list`; see [Sandbox Execution](docs/agent/sandbox-execution.md).
 - **Full-Capability Browser Automation** — Native Chromium automation via Rod with compact accessibility tree snapshots (`@eN` refs including semantic content elements `li`, `td`, `th`, `blockquote`, `code`), multi-tab lifecycle, session cookie isolation, and in-sandbox connection proxy for HTTP/S and WS/WSS enforcing gateway hostname policy.
-- **Controlled Sandboxed Web Research** — Privacy-first research tools (`web_search`, `web_fetch`) with OpenRouter/Exa cited sources, direct HTTPS plaintext extraction/pagination/find, RFC 1918/metadata IP rejection, operator-controlled UI toggle button (`btn-web-search`), and prompt-injection defense (`UNTRUSTED_WEB_CONTENT`).
+- **Controlled Sandboxed Web Research** — Privacy-first research tools (`web_search`, `web_fetch`) with OpenRouter/Exa cited sources, direct HTTPS HTML-to-Markdown conversion (`html-to-markdown/v2`) with pagination/find, RFC 1918/metadata IP rejection, operator-controlled UI toggle button (`btn-web-search`), and prompt-injection defense (`UNTRUSTED_WEB_CONTENT`).
 - **Persistent Tmux Terminal Verbs** — Full session lifecycle (`term_open`, `term_run`, `term_read`, `term_wait`, `term_keys`, `term_list`, `term_close`) for long-running listeners, background tunnels, reverse shells, and interactive prompts.
 - **Active Directory & Network Pivoting** — Pre-staged Kerberos (`krb5-user`, `kerbrute`), Impacket, NetExec, Nishang, Metasploit Framework, OpenVPN lab profiles (`/dev/net/tun`), and an automatic reverse shell generator (`revshell`).
 
@@ -145,7 +145,7 @@ Yummi is managed entirely from the web UI at **`http://localhost:3000`**. The op
 
 ### Configuration Matrix (`make conf`)
 
-Running `make conf` writes Make syntax to gitignored `.yummi.conf`. Make command-line assignments override that file; direct `docker compose` does not load it. The wizard selects Eino, offers local/cloud/custom model setup, and can configure the optional Brain. The unconfigured Make/Compose backend default remains `graph`:
+Running `make conf` writes Make syntax to gitignored `.yummi.conf`. Make command-line assignments override that file; direct `docker compose` does not load it. The wizard configures container engine, network mode, UI language, local/cloud/custom Eino model setup, and optionally the Python Brain:
 
 | Setting | Options | Description |
 |---|---|---|
@@ -155,7 +155,7 @@ Running `make conf` writes Make syntax to gitignored `.yummi.conf`. Make command
 | `YUMMI_OLLAMA_MODEL` | `gpt-oss:20b`, `gpt-oss:120b`, `qwen3` | Local model; wizard blank selection is `gpt-oss:120b`, raw default is `gpt-oss:20b`. |
 | `YUMMI_EINO_MODEL_API_KEY` | *(Secret input)* | Optional OpenRouter/OpenAI API key for frontier cloud reasoning models. |
 
-The wizard currently defaults its OpenRouter model to `deepseek/deepseek-chat-v3.1`; this is a configuration default, not a current comparative recommendation. An explicit `YUMMI_EINO_MODEL_BASE_URL` changes the conductor and graph planning/chat client as well as the Eino loop. Hosted models send their input to that provider; use the local path when local-only inference is required.
+The wizard currently defaults its OpenRouter model to `deepseek/deepseek-chat-v3.1`; this is a configuration default, not a current comparative recommendation. An explicit `YUMMI_EINO_MODEL_BASE_URL` changes the conductor chat/planning client as well as the Eino agent loop. Hosted models send their input to that provider; use the local path when local-only inference is required.
 
 After source or UI-language changes, use `make start BUILD=1` (or `make rebase`). Plain `make start` reuses existing images. Both host ports 3000 and 9080 pass through UI nginx; the orchestrator publishes neither port directly.
 
@@ -165,12 +165,12 @@ After source or UI-language changes, use `make start BUILD=1` (or `make rebase`)
 
 ```bash
 make _build-cli _build-orchestrator _build-gateway _build-ui  # Native developer outputs
-make test    # CLI, orchestrator, gateway, UI, Docker sandbox-MCP, Brain and QC tests
+make test    # CLI, shared, orchestrator, gateway, UI, Docker sandbox-MCP, Brain and QC tests
 make lint    # Runs golangci-lint across all four Go modules
 # Use Docker for sandbox-MCP builds/tests: make _test-sandbox-mcp
 ```
 
-> **Note:** The repository consists of **three separate Go modules** (root CLI, `orchestrator/`, and `sandbox-mcp/`). Run orchestrator tests from `orchestrator/`; sandbox-MCP tests must use Docker (`make _test-sandbox-mcp`). The legacy aggregate `make build` still includes a host sandbox-MCP target; use the granular native targets above and the Docker path for sandbox-MCP. See **[docs/development.md](docs/development.md)**.
+> **Note:** The repository consists of **four separate Go modules** (root CLI, `shared/`, `orchestrator/`, and `sandbox-mcp/`). Run orchestrator tests from `orchestrator/` and shared tests from `shared/`; sandbox-MCP tests must use Docker (`make _test-sandbox-mcp`). The legacy aggregate `make build` still includes a host sandbox-MCP target; use the granular native targets above and the Docker path for sandbox-MCP. See **[docs/development.md](docs/development.md)**.
 
 ### Isolated security regressions
 

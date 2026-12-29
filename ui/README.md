@@ -6,24 +6,26 @@ React 18 + Vite single-page application. Served by nginx on port 3000 in Docker;
 
 ## Stack
 
-- **React 18** + **TypeScript**
-- **Vite** (build) + **Vitest** (tests)
+- **React 18** + **TypeScript** (with OpenAPI-generated types via `openapi-typescript`)
+- **Vite** (build) + **Vitest** (tests) + **ESLint** + **knip**
 - **react-router-dom v7** for client-side routing
+- **@tanstack/react-query** for server-state caching and **partysocket** for resilient WebSocket streaming
 - **xterm.js** for the watch-only view of the agent's terminals
-- **Design system**: Graphite & Phosphor — Geist/Geist Mono fonts, phosphor-teal accent (`#2dd4bf`), CSS custom properties
+- **Design system**: Graphite & Phosphor — Geist/Geist Mono fonts, phosphor-teal accent (`#2dd4bf`), CSS custom properties (`light-dark(...)`)
 
 ## Directory layout
 
 ```
 src/
   app/            Global providers, router, App.tsx, app.css (design tokens)
-  entities/       Shared TypeScript types (AgentTask, ExecutionRecord, etc.)
+  entities/       Shared TypeScript types (types.ts + api.generated.ts from ui/openapi.json via `npm run gen:api`)
   features/       Self-contained feature modules
     assistant/    Chat panel — auto-expanding multiline input with file drag-and-drop, web-search toggle button (`btn-web-search`), message rendering with command rationales, TaskSummaryMessage completion cards (flags, copy, CVE badges), cited ResearchSources cards, proposal bar
-    chat/         Chat/event stream hook (useChatStream — WS, jittered backoff)
+    chat/         Chat/event stream hook (useChatStream — partysocket WS, jittered backoff)
+    decisions/    Unified operator decision hooks and DecisionCard (command, output_release, egress, question, step_budget)
     desktop/      Desktop panel — on-demand click-to-activate noVNC/websockify canvas & status (saves RAM/VRAM)
     operator/     Operator status dot
-    tasks/        Agent task tracker (live plan steps, approval gate, TaskSummary styling)
+    tasks/        Agent task tracker (live plan steps, progress, TaskSummary styling)
     trace/        TRACE tab panels:
                   - AssetTreePanel: Attack Surface Management (ASM) hierarchical tree
                   - ScopeRulesPanel: Program-scope rules (include/exclude) & live classifier
@@ -40,8 +42,10 @@ src/
   pages/          Route-level page wrappers
     chat/ agent-terminals/ trace/ desktop/ logs/ gateway/ health/   one page per tab (/, /agent-terminals, /trace, /desktop, …)
   shared/
-    api/          fetchJSON wrapper, WebSocket helpers (runtime.ts, http.ts)
+    api/          fetchJSON wrapper (http.ts), TanStack Query client (queryClient.ts), WebSocket helpers (runtime.ts)
     components/   Generic UI primitives (YummiLogo, DropOverlay, LogLine)
+    errors/       Coded server error message catalog (serverMessages.ts)
+    logging/      Structured logger with credential redaction synced with shared/secrets
     i18n/         Build-time string translation table (strings.ts, driven by YUMMI_LANG)
     lib/          Sanitization, presentation helpers, and useTheme.ts (Light/Dark themes)
   test/setup.ts   jsdom stubs for scrollIntoView and ResizeObserver
@@ -78,11 +82,11 @@ The UI supports both Dark and Light themes with automatic system preference dete
 
 | Token | Dark Value | Light Value | Use |
 |---|---|---|---|
-| `--bg-base` | `#0a0c0e` | `#f4f6f8` | App background |
-| `--bg-primary` / `--bg-secondary` | `#0e1113` / `#14181b` | `#ffffff` / `#eaedf0` | Panel canvases and surfaces |
-| `--border` | `rgba(255,255,255,0.08)` | `rgba(0,0,0,0.1)` | Borders |
-| `--accent` | `#2dd4bf` | `#0d9488` | Phosphor teal — primary interactive |
-| `--text-primary` | `#f4f7f6` | `#111827` | Primary text |
+| `--bg-base` | `#0a0c0e` | `#eef0f2` | App background |
+| `--bg-primary` / `--bg-secondary` | `#0e1113` / `#14181b` | `#f7f8f9` / `#ffffff` | Panel canvases and surfaces |
+| `--border` | `rgba(255,255,255,0.08)` | `rgba(16, 20, 26, 0.10)` | Borders |
+| `--accent` | `#2dd4bf` | `#0f766e` | Phosphor teal — primary interactive |
+| `--text-primary` | `#f4f7f6` | `#10141a` | Primary text |
 | `--text-secondary` / `--text-muted` | translucent | translucent | Secondary and muted text |
 | `--green` / `--yellow` / `--orange` / `--red` | semantic palette | semantic palette | State, risk, and error colors |
 
@@ -112,8 +116,8 @@ The UI communicates with orchestrator via:
 
 ## State management
 
-- **Local React state** (`useState`) for component-local concerns
-- **Custom hooks** for WebSocket subscriptions (see `shared/api/runtime.ts` and feature-specific hooks)
-- No global store library — keep state close to where it's used
+- **@tanstack/react-query** (`QueryClientProvider` in `App.tsx`) for server-state caching, polling, and mutations
+- **partysocket** (`features/chat/useChatStream.ts`) for `/ws/events` subscriptions and cache invalidation
+- **Local React state** (`useState`) for component-local UI concerns — no Redux/Zustand global store
 
 Current JSON shapes and event envelopes are documented in the [API reference](../docs/api-reference.md). Desktop activation connects the viewer; it does not start/stop the container XFCE/VNC processes.

@@ -5,13 +5,13 @@ The optional Python/LangGraph brain drives the operator REST API with an indepen
 ## Architecture and authority
 
 ```text
-LangGraph supervisor + specialist roster
+LangGraph supervisor + specialist roster (langchain.agents.create_agent)
   -> src/yummi_brain/mcp_server.py (stdio MCP)
   -> src/yummi_brain/rest_client.py (operator REST API)
   -> orchestrator scoped shell executor -> Docker broker -> Kali sandbox
 ```
 
-The client does not access the gateway socket or Docker directly. Its MCP tools include `yummi_exec`, `yummi_get_scope`, `yummi_request_egress`, finding list/write, skills/tactics/context reads, gateway audit reads and quarantined skill proposals. Specialist definitions are read from `persona/v0.1/subagents/*.yaml`.
+The client does not access the gateway socket or Docker directly. Its MCP tools include `yummi_exec`, `yummi_get_scope`, `yummi_request_egress`, finding list/write, skills/tactics/context reads, gateway audit reads and quarantined skill proposals. Specialist definitions are read from `persona/v0.1/subagents/*.yaml`. Log output in `src/yummi_brain/log.py` redacts credentials using the same pattern set as `shared/secrets`.
 
 This client requires an operator-authorized API connection. The REST client does not add a bearer token or implement a login protocol: current Compose access is restricted by the actual socket peer and UI ingress policy. Host loopback `http://127.0.0.1:9080` reaches the UI nginx proxy. Do not point an untrusted MCP client at that operator surface.
 
@@ -41,4 +41,4 @@ make brain-mcp  # standalone stdio MCP server for an operator-authorized client
 
 `YUMMI_ORCHESTRATOR_URL` defaults to `http://127.0.0.1:9080`. The independent `YUMMI_BRAIN_MODEL_BASE_URL`, `_NAME` and `_API_KEY` configure inference; a non-empty key is required by `config.load`. `YUMMI_BRAIN_SESSION_ID` defaults to `brain-default`; use a distinct session for each engagement. `YUMMI_BRAIN_CHECKPOINT_DB` selects the LangGraph checkpoint SQLite file, separate from orchestrator storage.
 
-See [agent overview](../docs/agent/overview.md), [architecture](../docs/architecture.md) and [quality/evaluation](../docs/agent/quality-and-evaluation.md) for the Go substrate and its different task lifecycle. Run package tests with `make _test-brain`; historical pass counts are snapshots, not current verification results.
+See [agent overview](../docs/agent/overview.md), [architecture](../docs/architecture.md) and [quality/evaluation](../docs/agent/quality-and-evaluation.md) for the Go substrate and its different task lifecycle. Run package lint and tests with `make _test-brain` (`uv sync`, `ruff check src tests`, and `pytest tests/`); historical pass counts are snapshots, not current verification results.

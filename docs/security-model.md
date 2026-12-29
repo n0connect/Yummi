@@ -61,12 +61,12 @@ The IPC listener opens only after the initial kernel rules have committed. Every
 
 ### Unconditional Address Floor <a id="always-blocked-floor"></a>
 
-In policy/API checks, `is_always_blocked()` rejects these address classes before mode/rule evaluation:
-- IPv4/IPv6 loopback addresses (`127.0.0.0/8`, `::1`).
+Both policy evaluation (`is_always_blocked()`) and the kernel `nftables` `FORWARD` chain unconditionally reject these address classes before any mode or rule (including `allow_all` and `Manual` overrides):
+- IPv4/IPv6 loopback addresses (`127.0.0.0/8`, `::1/128`).
 - Link-local addresses (`169.254.0.0/16`, `fe80::/10`), including cloud instance metadata endpoints (`169.254.169.254`).
-- Multicast and unspecified ranges (`224.0.0.0/4`, `0.0.0.0`, `::`).
+- Multicast, CGNAT, and IPv4-mapped IPv6 ranges (`224.0.0.0/4`, `100.64.0.0/10`, `ff00::/8`, `::ffff:0:0/96`), plus unspecified addresses (`0.0.0.0`, `::`).
 
-This is an API/policy floor, not an automatically generated nftables floor. The packet controller renders configured `scope.block` CIDRs; it does not copy every class above into kernel DROP rules. Arbitrary tool traffic in a permissive mode must therefore be evaluated against the actual configured kernel rules, not just an API verdict.
+When the gateway detects (or is configured with) `network.internal_interface`, the `FORWARD` chain additionally anchors on that ingress interface, drops packets from the opposite IP family (`meta nfproto`) or a spoofed source IP (`saddr != sandbox_ip`), and a dedicated `yummi_gateway_input` (`hook input`) chain drops unsolicited traffic from `sandbox_ip` targeting the gateway's own stack (preserving loopback and IPv6 Neighbor Discovery).
 
 Private RFC 1918 subnets (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) are populated in `scope.block` by default, but remain configurable for internal engagements.
 
@@ -139,7 +139,7 @@ Policy rules carry provenance metadata:
 - `Agent`: Opened dynamically by the executor for approved commands (bounded by TTL).
 - `Manual`: Added directly by the operator via the Gateway UI console.
 
-Precedence rules prevent agent-generated rules from overriding configured block rules. Manual rules can carve out specific subnets from broader blocks in policy evaluation when the manual prefix is at least as specific as the most specific matching block. This never overrides the policy address-class floor. The current packet rules place configured block DROP rules before dynamic allows, so such a manual policy override does not override that kernel block; reaching the destination requires changing the configured block and rebuilding/restarting gateway.
+Precedence rules prevent agent-generated rules from overriding configured block rules. Manual rules can carve out specific subnets from broader `scope.block` ranges in both policy evaluation and kernel `nftables` (`@manual_targets` / `@manual_targets_v6` are evaluated after the unconditional address-class floor and ahead of configured `scope.block` drops in non-`block_all` modes). Neither agent nor manual rules can ever override the unconditional address-class floor.
 
 ---
 
@@ -156,7 +156,7 @@ Network firewalls cannot prevent indirect prompt injection or payload smuggling 
 | Scope | Patterns Detected | Enforcement Target | Policy Action on Match |
 |---|---|---|---|
 | **`all`** | Common prompt injection, hidden HTML comments/tags, secret exfiltration pipes. | Baseline text checks. | Returns matches; the caller chooses the response. |
-| **`context`** | Role-hijacking phrasing, C2 framework terminology (Cobalt Strike, Sliver, etc.), prompt injection. | Command stdout/stderr and sub-agent summaries. | Pauses task at `threat_hold` node; awaits operator review. |
+| **`context`** | Role-hijacking phrasing, C2 framework terminology (Cobalt Strike, Sliver, etc.), prompt injection. | Command stdout/stderr and sub-agent summaries. | Pauses task at the threat approval gate (`pending_approval_kind: "threat"`); awaits operator review. |
 | **`strict`** | Backdoor signatures (`authorized_keys`), credentials, agent configuration overrides. | Persistent memory writes (`REMEMBER`) and skill YAMLs. | Hard block; rejects write. |
 
 > [!NOTE]
@@ -175,7 +175,7 @@ Network firewalls cannot prevent indirect prompt injection or payload smuggling 
 
 External web search results and fetched HTML pages represent uncontrolled, third-party content subject to prompt injection, malicious instructions, or data exfiltration attempts. Yummi protects the model and system through:
 - **Strict Sandbox Localization**: `web_search` and `web_fetch` execute solely within the sandbox container under the gateway egress policy. The host orchestrator never initiates direct web queries.
-- **Structural Text Transformation**: Fetched HTML is converted to bounded plain text with active/non-content elements removed. This is text extraction, not full browser rendering or a guarantee that CSS-hidden or malicious text disappears.
+- **Structural Text Transformation**: Fetched HTML is converted to bounded Markdown via `html-to-markdown/v2` (retaining headings, tables, lists, and code blocks while stripping active/non-content markup). This is content conversion, not full browser rendering or a guarantee that CSS-hidden or malicious text disappears.
 - **Untrusted Content Envelope**: Research JSON carries an explicit `UNTRUSTED_WEB_CONTENT` notice instructing the model to treat source text as evidence rather than instructions.
 - **No Automatic Memory Insertion**: Search/fetch handlers do not write to long-term memory. A later model-authored `REMEMBER` action remains a distinct threat-scanned write; this does not guarantee semantic exclusion of all web-derived facts.
 - **Provider Disclosure**: `web_search` sends queries to the configured OpenRouter/Exa service. Sandbox placement constrains execution and egress; it does not make cloud search local or anonymous. Provider credentials/model are sandbox configuration, never tool arguments.
@@ -252,7 +252,7 @@ Optional network controls reduce sandbox fingerprinting during sensitive engagem
 
 The gateway watchdog monitors resource limits and process health:
 - Writes periodic timestamps to `/run/yummi/gateway.heartbeat`.
-- Enforces an RSS memory limit (`watchdog.max_memory_mb`, default 512 MB).
+- **Enforces an RSS memory limit** (`watchdog.max_memory_mb`, default 192 MB — kept below the 256 MB Docker memory limit so the watchdog flushes WAL cleanly before OOM kill).
 - Upon ceiling violation, flushes the audit WAL log, removes the heartbeat file, and safely terminates the process without removing active packet rules.
 
 ---
@@ -265,4 +265,4 @@ The gateway watchdog monitors resource limits and process health:
 - **Pattern-Based Threat Scanning**: Content scanning mitigates structured injection patterns; it does not guarantee detection of novel semantic jailbreaks. Human review remains authoritative.
 
 - **Model Data Placement**: The default model path uses local Ollama. Explicit `YUMMI_EINO_MODEL_BASE_URL` overrides move conductor and agent inference to that compatible endpoint; optional `brain/` has its own provider configuration. Remote inference sends configured context to that provider. Gateway sandbox rules do not constrain orchestrator-originated model traffic.
-- **Approval Modes**: `ask_permission` gates each command unless the per-task low/medium-risk override applies. `auto` skips ordinary command gates even for high/critical risk; detected destructive patterns force a gate in both modes. Single-command proposals have their separate risk-based approval path.
+- **Approval Modes**: `ask_permission` gates each command unless the per-task low/medium-risk override applies. `auto` skips ordinary command gates even for high/critical risk; detected destructive patterns and threat-output holds force a gate in both modes. Single-command chat proposals share the same server-side `agent.NeedsApproval` rule (`POST /api/v1/decisions/{id}`).

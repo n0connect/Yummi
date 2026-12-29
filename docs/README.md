@@ -54,7 +54,7 @@ The `brain/` directory (located at the repository root) contains an optional Pyt
 ## Key Subsystems & Features
 
 - **Full-Capability Browser Automation**: Native Chromium automation driven by Rod inside the Kali sandbox with compact accessibility tree snapshots (`@eN` refs including semantic content elements `li`, `td`, `th`, `blockquote`, `code`), multi-tab lifecycle, session cookie isolation, and in-sandbox connection proxy for HTTP/S and WS/WSS enforcing gateway hostname policy. See [Browser Automation](agent/browser-automation.md).
-- **Controlled Web Research & Threat Intelligence**: Sandboxed research tools (`web_search`, `web_fetch`) with OpenRouter/Exa cited sources, direct HTTPS plaintext extraction/pagination, RFC 1918/metadata IP rejection, operator-controlled UI toggle button (`btn-web-search`), and prompt-injection defense (`UNTRUSTED_WEB_CONTENT`). See [Web Research](agent/web-research.md) and [Web Research QC](agent/web-research-qc.md).
+- **Controlled Web Research & Threat Intelligence**: Sandboxed research tools (`web_search`, `web_fetch`) with OpenRouter/Exa cited sources, direct HTTPS HTML-to-Markdown conversion (`html-to-markdown/v2`) with pagination/find, RFC 1918/metadata IP rejection, operator-controlled UI toggle button (`btn-web-search`), and prompt-injection defense (`UNTRUSTED_WEB_CONTENT`). See [Web Research](agent/web-research.md) and [Web Research QC](agent/web-research-qc.md).
 - **Attack Surface Management (ASM)**: Automatic discovery and maintenance of hierarchical asset graphs (Domain -> Subdomain -> IP -> Port -> Endpoint -> Parameter, Cloud Buckets, Secrets). See [Memory & Knowledge](agent/memory-and-knowledge.md#asm-matrix) and [API Reference](api-reference.md#assets).
 - **Program Scope Rules & Report Gate**: Session-level bug-bounty scope directives (`include`/`exclude`), live hostname classifier, and report warnings for findings outside program scope; this does not filter them out or grant network access. See [Memory & Knowledge](agent/memory-and-knowledge.md#program-scope) and [API Reference](api-reference.md#scope-rules).
 - **Persistent Tmux Terminal Sessions**: First-class background terminal sessions (`term_open`, `term_run`, `term_read`, `term_wait`, `term_keys`, `term_list`, `term_close`) enabling long-running listeners, VPN connections, and interactive shells. See [Sandbox Execution](agent/sandbox-execution.md#tier-4).
@@ -87,7 +87,7 @@ Use these implementation sources when checking a document:
 |---|---|
 | Commands and wizard defaults | [Makefile](../Makefile), [configuration example](../.yummi.conf.example), `scripts/` |
 | Topology, mounts, ports, image builds | [Compose](../docker-compose.yml), [nginx](../ui/nginx.conf), component Dockerfiles |
-| Runtime environment defaults and model wiring | [config.go](../orchestrator/internal/config/config.go), [main.go](../orchestrator/cmd/orchestrator/main.go) |
+| Runtime environment defaults and model wiring | [config.go](../orchestrator/internal/config/config.go), `orchestrator/cmd/orchestrator/{main,services,models,agent,server}.go` |
 | REST routes and JSON fields | [routes.go](../orchestrator/internal/api/routes.go) and its handler implementations |
 | WebSocket envelope and replay | [event_hub.go](../orchestrator/internal/api/event_hub.go), execution/task stores |
 | Gateway policy and kernel enforcement | [policy](../gateway/src/policy/mod.rs), [nftables](../gateway/src/network/nftables.rs); inspect both |

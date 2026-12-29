@@ -47,8 +47,8 @@ Core Invariant: **The LLM proposes actions; deterministic software controls appr
 |   |                     orchestrator (Go Service :9080)                       |   |
 |   |                                                                           |   |
 |   |   +-------------------+  +--------------------+  +--------------------+   |   |
-|   |   | Conductor Engine  |  | Graph / Eino Agent |  | Knowledge Store    |   |   |
-|   |   | (Chat & Personas) |  | (State Machine)    |  | (Memory, ASM, PoC) |   |   |
+|   |   | Conductor Engine  |  | Eino Agent Engine  |  | Knowledge Store    |   |   |
+|   |   | (Chat & Personas) |  | (Native Tool Loop) |  | (Memory, ASM, PoC) |   |   |
 |   |   +---------+---------+  +---------+----------+  +---------+----------+   |   |
 |   |             |                      |                       |              |   |
 |   |             +----------------------+-----------------------+              |   |
@@ -129,7 +129,7 @@ Yummi includes a dedicated offensive security and bug bounty substrate:
 ### Key Subsystems
 
 - **Sandbox-resident MCP tools (`sandbox-mcp`)**: typed pentest wrappers, cataloged tools, recon utilities, persistent tmux terminals, Chromium automation, and sandbox-only `web_search` / `web_fetch`. Discover actual schemas through MCP `tools/list`; see [the tool reference](agent/sandbox-execution.md).
-- **In-sandbox browser connection proxy (`sandbox-mcp/browser_proxy.go`)**: Chromium uses an ephemeral loopback HTTP proxy. It checks non-loopback destination hostname policy before DNS/dial, supports CONNECT and WebSocket upgrades, and leaves IP packet enforcement to gateway. This guard applies to managed Chromium, not every arbitrary shell tool.
+- **In-sandbox browser connection proxy (`sandbox-mcp/browser_proxy.go`)**: Chromium uses an ephemeral loopback HTTP proxy (standard `httputil.ReverseProxy` for HTTP/WS plus CONNECT tunneling for HTTPS). It checks non-loopback destination hostname policy before DNS/dial, and `browser_tabs` also scope-checks `url` when opening a new tab; gateway enforces IP packet policy. This guard applies to managed Chromium, not every arbitrary shell tool.
 - **Evidence rule (`orchestrator/internal/agent/findings.go`)**: a finding is `verified` only when its quote stands in the output of a command that succeeded. Labels such as `dom_execution` or `oob_interaction` are guesses from words and patterns; Yummi does not run an independent callback collector.
 - **Hierarchical Asset Tree Store**: SQLite-persisted graph indexing domains, subdomains, IPs, ports, endpoints, parameters, and metadata.
 - **Program Scope Rules & Report Gate**: Session-level scope definitions (`program_scope_rules`) classify assets for reporting. They are distinct from gateway packet scope and do not themselves grant or revoke network access.
@@ -229,14 +229,15 @@ proposals wait for explicit operator approval through `/api/v1/decisions/{id}`.
 ### Autonomous Agent Task Execution <a id="flow-agentic-task"></a>
 
 ```text
-step -> tool -> approval (when required) -> execute/verify -> step
-  |       |                 |
-  |       +-> consult       +-> threat_hold (flagged output)
-  +-> handoff / remember / skill_view / summarize / retry
-  +-> finish / ask (terminal nodes)
+model turn (Eino ADK native tool calling)
+  +-> run_command / MCP tool -> pipeline (validate -> approve/hold -> execute -> threatscan -> observe)
+  +-> handoff / remember / skill_view / update_plan / report_progress
+  +-> ask_operator (pauses task) / finish (audited against goal parts + evidence verification)
 ```
 
-`verify` is processing performed during tool/result handling, not a graph node.
+Proactive Eino summarization compacts long runs at 80% of a known `ModelNumCtx`,
+and top-level approval holds checkpoint via `tool.StatefulInterrupt` + `held_runs`
+so pending decisions survive orchestrator restarts.
 In `ask_permission` mode every command gates unless the per-task
 `auto_approve_non_critical` override permits a low/medium-risk command. `auto`
 skips normal command gates; destructive-command floors and threat-output holds
@@ -285,6 +286,7 @@ Parent Agent Task (Top-Level)
 | Ecosystem | Component | Path | Entry Point |
 |---|---|---|---|
 | **Go Module (CLI)** | `yummi` | `./` | `cmd/yummi/main.go` |
+| **Go Module (Shared)** | `github.com/n0connect/yummi/shared` | `shared/` | library (`toolspec`, `secrets`, `ansi`, `capped`, `publicip`) |
 | **Go Module (Orchestrator)** | `yummi-orchestrator` | `orchestrator/` | `cmd/orchestrator/main.go` |
 | **Go Module (Sandbox MCP)** | `yummi-sandbox-mcp` | `sandbox-mcp/` | `main.go` |
 | **Rust Crate** | `yummi-gateway` | `gateway/` | `src/main.rs` |

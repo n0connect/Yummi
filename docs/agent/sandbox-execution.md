@@ -21,13 +21,13 @@ The shell bridge invokes `/bin/bash -lc` inside the configured sandbox. The MCP 
 
 For shell targets, `scope.ExtractTargets` feeds hostname-policy checks and IP resolution, then gateway egress checks. Every extracted target has to pass, and so does every address a name resolves to: one address that needs an approval holds the execution, even next to an allowed one. The executor opens no rules; an `allow` verdict means the packet filter already lets the target through. A block returns `ErrOutOfScope`; a `needs_approval` verdict holds the execution in `awaiting_egress_approval`. Operator resolution opens the held addresses for one hour (not extended by use) and requeues the execution. Gateway availability fails closed where a network decision is required.
 
-For MCP, the shared tool table (`shared/toolspec`) names the target field and builds the command line that both the approval shows and the sandbox runs. A target-bearing call goes through the same check (`checkToolScope`); other calls dispatch directly into sandbox-MCP. **No target field does not mean no network activity.** Terminal commands, in-page browser actions, file-driven tools and research may initiate connections without an orchestrator-extracted target. The gateway's packet policy remains authoritative for forwarded egress; the browser proxy and research client also apply their sandbox policy checks. Local/same-subnet traffic is outside that FORWARD boundary.
+For MCP, the shared tool table (`shared/toolspec`) names the target field (required or optional, e.g., `browser_tabs` checks `url` only when supplied on `action=new`) and builds the command line that both the approval shows and the sandbox runs. A target-bearing call goes through the same check (`checkToolScope`); other calls dispatch directly into sandbox-MCP. **No target field does not mean no network activity.** Terminal commands, in-page browser actions, file-driven tools and research may initiate connections without an orchestrator-extracted target. The gateway's packet policy remains authoritative for forwarded egress; the browser proxy and research client also apply their sandbox policy checks. Local/same-subnet traffic is outside that FORWARD boundary.
 
 Research `web_search`/`web_fetch` return typed pinned-IP approval requests from their sandbox policy client. `processMCP` translates these into the same execution egress hold. Research tools never mutate gateway rules themselves.
 
 ## Discover the installed tools <a id="mcp-tools"></a>
 
-Use MCP `tools/list` through the installed sandbox transport for current names, input schemas and descriptions. `sandbox-mcp/tools.go:registerTools` registers typed wrappers, the extended tool catalog, consolidation/passive recon utilities, terminals, browsers and research. A hardcoded tool count can drift from both source and the running image.
+Use MCP `tools/list` through the installed sandbox transport for current names, input schemas and descriptions. `sandbox-mcp/tools.go:registerTools` registers typed wrappers, the extended tool catalog, consolidation/passive recon utilities, terminals, browsers, research, and external MCP bridges (REA and Burp Suite). A hardcoded tool count can drift from both source and the running image.
 
 | Family | Examples / reference |
 |---|---|
@@ -37,12 +37,13 @@ Use MCP `tools/list` through the installed sandbox transport for current names, 
 | Persistent tmux | `term_open`, `term_run`, `term_read`, `term_wait`, `term_keys`, `term_list`, `term_close` |
 | Chromium | [Browser automation](browser-automation.md) |
 | Public research | `web_search`, `web_fetch`; [configuration and limits](web-research.md) |
+| REA & Burp bridges | `rea_list_tools`, `rea_call_tool` (pass-through to `rea --mcp`); `burp_list_tools`, `burp_call_tool` (pass-through to PortSwigger's `mcp-proxy-all.jar` after one-time Desktop Extensions-tab load) |
 
 `search_pentest_tools` and `run_pentest_tool` are Eino-side discovery/dispatch tools, not names to assume the sandbox MCP server registers. Eino can also wrap discovered schemas natively. Its `run_command` fallback is orchestrator-side and still dispatches to the sandbox.
 
 ## Persistent terminals <a id="tier-4"></a>
 
-`term_open` creates a sandbox tmux session, waits for its first prompt and returns an `id`. The shell prints no greeting and uses a prompt on one line. Pass that `id` to subsequent calls. `term_run` defaults to waiting for completion; `wait=false` returns after starting a listener or other long-running command. `term_read` reads screen/scrollback; `term_wait` waits for a pattern or idle interval; `term_keys` sends text/keys; `term_close` kills the selected session. Discover the exact schema and timeout bounds before automating them.
+`term_open` creates a sandbox tmux session, waits for its first prompt and returns an `id`. The shell prints no greeting and uses a prompt on one line. Pass that `id` to subsequent calls. `term_run` defaults to waiting for completion; `wait=false` returns after starting a listener or other long-running command. `term_read` reads screen/scrollback; `term_wait` waits for a pattern or idle interval; `term_keys` sends text/keys; `term_list` returns structured session metadata (`StructuredContent` `{terminals: [{id, label, windows, size, created}]}`) alongside text; `term_close` kills the selected session. Discover the exact schema and timeout bounds before automating them.
 
 Only the command itself is typed into a session, so nothing of Yummi's shows on the screen, in the shell history or on a target. How `term_run` learns that a command is over (`sandbox-mcp/terminal_run.go`):
 
@@ -51,7 +52,7 @@ Only the command itself is typed into a session, so nothing of Yummi's shows on 
 | Its own shell prompts again and has read everything typed. The shell reports this to tmux beside the screen. | `completed (exit=N)` |
 | A program with its own prompt (a REPL, SSH, a caught shell) shows that prompt again. | Output, without an exit status. Ask that shell with `echo $?`. |
 | The cursor stands behind text and nothing moves: a question, a password, an open quote. | Says that input is wanted, after 3 seconds, or 10 when the command itself started the program. |
-| A program without a prompt (a raw connection) goes quiet for 3 seconds. | Output so far, and that the end cannot be seen. |
+| A program without a prompt (a raw connection) goes quiet for 10 seconds (`askWindow`). | Output so far, and that the end cannot be seen. |
 | None of these before `timeout_secs`. | `still running`, with the output so far. |
 
 Terminal-session tools share the execution approval path, but their target-free catalog entry is not a network exemption. Running `term_run` can initiate arbitrary sandbox traffic subject to gateway packet policy.
@@ -68,4 +69,4 @@ Sandbox-MCP requires Linux Docker, UID 1000, the Docker marker and the installed
 
 The unified sandbox provides XFCE/noVNC, tmux, installed engagement tools, a writable workbench and `/workspace` mounts. `/etc/yummi/pwnbox.md` is the on-box inventory and usage reference; source is `sandbox/pwnbox.md`. Wordlist environment variables come from `/etc/profile.d/yummi-pwnbox.sh` for login shells. Exact tools and mounted assets depend on the built image and Compose configuration.
 
-Source: `orchestrator/internal/executor/executor.go`, `internal/sandbox/bridge.go`, `internal/sandboxmcp/client.go`, `catalog.go`, `sandbox-mcp/tools.go`, `capture.go`, `terminal.go` and `confinement.go`.
+Source: `orchestrator/internal/executor/executor.go`, `internal/sandbox/bridge.go`, `internal/sandboxmcp/client.go`, `shared/toolspec/`, `sandbox-mcp/tools.go`, `capture.go`, `terminal.go`, `terminal_run.go`, `rea.go`, `burp_bridge.go` and `confinement.go`.

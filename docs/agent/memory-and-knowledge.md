@@ -41,7 +41,8 @@
 | Type | Go Struct | Target / Scope Value | Lifetime | Description |
 |---|---|---|---|---|
 | **Target** | `Target` | Explicit IP / Hostname | Session-scoped | Declared/discovered target record; not a gateway allow rule. |
-| **Finding** | `Finding` | Linked via `TargetID` | Session-scoped | Recorded security claim, severity, evidence and optional PoC; storage alone does not verify exploitation. |
+| **Finding** | `Finding` | Linked via `TargetID` | Session-scoped (deduplicated per title) | Recorded security claim with severity, `verdict` (`verified`/`unverified`/`operator`/`unsupported`), `oracle_kind`, evidence and optional PoC. |
+| **Attack Graph** | `GraphNode` / `GraphEdge` | Canonical key (`host:`, `port:`, `endpoint:`, `vuln:`) | Session-scoped | Live attack surface graph populated deterministically from tool output and via `map_record` / `map_query`, tagged with `ScopeRule` status. |
 | **AssetNode** | `AssetNode` | Domain / Endpoint / IP | Session-scoped | Node in hierarchical attack surface tree. |
 | **ScopeRule** | `ScopeRule` | Hostname glob pattern | Session-scoped | Bug bounty include/exclude directives for report gating. |
 | **PersistentContext** | `PersistentContext` | Session-specific | Session-scoped | Contextual facts persisted across prompt compaction. |
@@ -73,7 +74,13 @@ AssetDomain (example.com)
 ```
 
 ### Supported Asset Types (`AssetType`):
-- `domain`, `subdomain`, `ip`, `port`, `endpoint`, `parameter`, `technology`, `cloud_bucket`, `secret`.
+- `domain`, `subdomain`, `ip`, `port`, `service`, `endpoint`, `parameter`, `cloud_bucket`, `secret`.
+
+### Live Attack Graph & On-Demand Memory Recall
+
+Alongside the hierarchical `assets` tree, `graph_nodes` and `graph_edges` store a live attack surface graph (`orchestrator/internal/knowledge/attack_graph.go`). Successful outputs from common recon/scanning tools (`nmap`, `nuclei`, `httpx`, `whatweb`, `gobuster`, `ffuf`, `katana`, `browser_open`) are deterministically parsed into nodes/edges (and mirrored into `assets`), automatically tagged with `ClassifyScope` status. The opening task brief includes a compact Attack Surface digest, and the agent can query or update the map at any step using `map_query` (including BFS attack-path queries) and `map_record`.
+
+For recall beyond the opening brief's bounded slice, `memory_search` searches session notes, findings (including cross-session prior findings when a target filter is supplied), and worked procedural tactics. On new tasks, opening `StructuredRetrieval` is also seeded with tools from goal-matched skills.
 
 ### API Retrieval:
 - `GET /api/v1/sessions/{sessionID}/assets?format=tree` -> Returns nested JSON hierarchy.
@@ -107,7 +114,7 @@ type ScopeRule struct {
 
 ## Target-Scrubbing & Procedural Memory <a id="target-scrubbing"></a>
 
-Procedural tactics record what tool invocations succeed or fail. To prevent cross-client data leakage:
+Procedural tactics record tool invocations that succeeded (`outcome = "worked"`; failed commands are not newly recorded or recalled into prompts). To prevent cross-client data leakage:
 
 ```text
 Raw Command:          nmap -sV -p 443 192.168.1.50
@@ -115,7 +122,7 @@ Target Scrubbing:     nmap -sV -p 443 <TARGET>
 Storage on Disk:      Tactic{CommandPattern: "nmap -sV -p 443 <TARGET>", Outcome: "worked"}
 ```
 
-Before saving procedural memory, `scrubTarget()` replaces every target with `<TARGET>`: all arguments that `scope.ExtractTargets` recognizes, hosts after `@` or `//` (`root@host`, `//host/share`) and every IPv4 address in the text. A command is skipped if an extracted target cannot be removed. In doubt it removes too much: a bare file name such as `words.txt` has the shape of a host name. Stored patterns are scrubbed again when they are read, because older versions removed only the first target; the rows on disk stay as they were written. Credentials become `<SECRET>` with the option or key kept (`knowledge/secrets.go`): values of password, user, hash, token and key options, URL and `user:pass@host` logins, secret headers and assignments, JSON keys named like them, known token shapes (including JWTs and crypt and Kerberos hashes) and hex strings of 32 characters or more. `-p` stays for port tools such as nmap and ssh. A few positional forms are covered (`knowledge/secretargs.go`): `echo`/`printf` piped into `sudo -S`, `su`, `passwd` or `chpasswd`, here-strings, `net user NAME PASSWORD` and the `onesixtyone` community. A command is not stored when such a form cannot be followed: a password prompt fed by a here-document or by a pipe with any stage but a direct `echo` or `printf`, a credential JSON key holding an object or a list, or a nested command with an open quote in which a credential shows once its quotes are read as spaces. Other plain arguments (`smbclient //host/share pass`), secrets inside a file and shapes not listed are not recognized. Opening the store rewrites rows of earlier releases, merges those that become equal and drops their vectors. File paths, single-label host names and IPv6 addresses inside a longer word are not recognized. Foreign template placeholders and threat patterns are rejected. Reuse across sessions must not be described as a blanket guarantee against engagement-data leakage. See `knowledge/procedural.go`.
+Before saving procedural memory, `scrubTarget()` replaces every target with `<TARGET>`: all arguments that `scope.ExtractTargets` recognizes, hosts after `@` or `//` (`root@host`, `//host/share`) and every IPv4 address in the text. A command is skipped if an extracted target cannot be removed. In doubt it removes too much: a bare file name such as `words.txt` has the shape of a host name. Opening the store rewrites rows of earlier releases on disk, merges rows that become equal, and drops their stale vectors; stored patterns are additionally scrubbed again on read as defense in depth. Credentials become `<SECRET>` with the option or key kept (`knowledge/secrets.go`): values of password, user, hash, token and key options, URL and `user:pass@host` logins, secret headers and assignments, JSON keys named like them, known token shapes (including JWTs and crypt and Kerberos hashes) and hex strings of 32 characters or more. `-p` stays for port tools such as nmap and ssh. A few positional forms are covered (`knowledge/secretargs.go`): `echo`/`printf` piped into `sudo -S`, `su`, `passwd` or `chpasswd`, here-strings, `net user NAME PASSWORD` and the `onesixtyone` community. A command is not stored when such a form cannot be followed: a password prompt fed by a here-document or by a pipe with any stage but a direct `echo` or `printf`, a credential JSON key holding an object or a list, or a nested command with an open quote in which a credential shows once its quotes are read as spaces. Other plain arguments (`smbclient //host/share pass`), secrets inside a file and shapes not listed are not recognized. File paths, single-label host names and IPv6 addresses inside a longer word are not recognized. Foreign template placeholders and threat patterns are rejected. Reuse across sessions must not be described as a blanket guarantee against engagement-data leakage. See `knowledge/procedural.go`.
 
 ---
 
@@ -167,11 +174,11 @@ The similarity score between goal embedding $\mathbf{u}$ and stored tactic embed
 
 $$\text{sim}(\mathbf{u}, \mathbf{v}) = \frac{\mathbf{u} \cdot \mathbf{v}}{\|\mathbf{u}\| \|\mathbf{v}\|} = \frac{\sum_{i=1}^d u_i v_i}{\sqrt{\sum_{i=1}^d u_i^2} \sqrt{\sum_{i=1}^d v_i^2}}$$
 
-When ranking tactics, the system applies an outcome multiplier (successful tactics are weighted higher than failed ones at equivalent similarity). Notes, findings and tactics are ranked by one search (`nearest` in `knowledge/embeddings.go`); notes and findings need a similarity of 0.35, tactics a weighted score of 0.5.
+Only `worked` tactics are recalled into prompts (`retrievableTactic`); legacy failed rows remain in SQLite for Trace visibility only. Notes, findings and tactics are ranked by one search (`nearest` in `knowledge/embeddings.go`); notes and findings need a similarity of 0.35, tactics a weighted score of 0.5 (with a 1.5× outcome weight on `worked` tactics).
 
 The commands a task already ran are not recalled, and their tools are the ones `StructuredRetrieval` looks tactics up for. So a first run gets no tactics from it, and a resumed run does.
 
-In the MEMORY block each note and finding carries its age and writer (`operator`, `agent`, `subagent`; the role of a specialist is not stored), and the header says that an old one may be outdated.
+In the MEMORY block each note and finding carries its age and writer (`operator`, `agent`, or `subagent` in the schema — note that the current runtime records both main-agent and specialist writes under `agent`, and specialist role names are not stored), and the header says that an old one may be outdated.
 
 ---
 

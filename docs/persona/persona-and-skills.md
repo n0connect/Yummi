@@ -64,7 +64,7 @@ It points the agent at the `yummi-pwnbox` Kali environment's on-box manifest (`/
 
 ## Golden Persona Boundary Tests <a id="golden-tests"></a>
 
-`persona/v0.1/golden_tests/*.yaml` provide regression fixtures mapping user inputs to expected conductor intents (`suggest_command`, `start_task`, `ask_clarification`, `decline`).
+`persona/v0.1/golden_tests/*.yaml` provide regression fixtures for deterministic boundary decisions (`conductor.EvaluateGoldenFixtures`), verifying inputs that must resolve to `ask_clarification` or `decline` without invoking an LLM.
 
 Run golden boundary tests via:
 ```bash
@@ -82,4 +82,4 @@ cd orchestrator && go test ./internal/conductor -run TestPersonaGoldenFixtures
 ## Degradation on Load Failures <a id="load-failure"></a>
 
 - **Conductor Failure**: If conductor persona files fail to parse, `conductor.NewEngine` logs a warning and initializes with an empty fallback persona, keeping chat operational.
-- **Agent Failure**: If `agent.yaml` fails to load in `cmd/orchestrator/main.go`, production startup leaves the task loop disabled. This is startup wiring, not a claim that every low-level `Runner` constructor loads or validates that file.
+- **Agent Failure**: If `agent.yaml` fails to load in `cmd/orchestrator/agent.go` (`buildAgent`), production startup leaves the task loop disabled. This is startup wiring, not a claim that every low-level `Runner` constructor loads or validates that file.

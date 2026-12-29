@@ -14,7 +14,7 @@ Local inference uses Ollama. An explicitly configured OpenAI-compatible base URL
 
 The tier registry defaults to `gpt-oss:20b` for `standard` and `gpt-oss:120b` for `expert`; an explicit model overrides the preset. These are configuration defaults, not guarantees about model competence. Historical lab observations in `conductor/tier.go` do not establish a universal parameter-count floor or current provider recommendation.
 
-The model acts through native tools such as `run_command`, `handoff`, `remember`, `skill_view`, `update_plan`, `ask_operator` and `finish`. The sandbox tool schemas come from MCP discovery; use the installed server's `tools/list`, rather than a fixed count in documentation.
+The model acts through native tools including `run_command`, `handoff`, `remember`, `skill_view`, `update_plan`, `report_progress`, `ask_operator`, `finish`, `search_pentest_tools`, `run_pentest_tool`, and directly wrapped sandbox MCP tools (core scanners, persistent tmux terminals, Chromium automation, and web research). Sandbox tool schemas come from MCP discovery; use the installed server's `tools/list`, rather than a fixed count in documentation.
 
 Shell and MCP calls of a task enqueue into `execution.Store`. The executor either runs a scoped shell through `sandbox.Bridge` or dispatches to the installed sandbox MCP server through a persistent Docker exec transport. Both run as UID/GID `1000:1000`. Agent code does not spawn host processes. The separate operator `/sandbox/exec` endpoint reuses the scoped shell path directly; it is not an agent task or an execution-store enqueue.
 
@@ -37,6 +37,8 @@ Shell executions support incremental `execution.output` chunks as well as runnin
 
 Finding verdicts check whether quoted evidence is traceable to successful tool output. The labels of verified findings are heuristics, not independent proof of exploitation. See [quality and evaluation](quality-and-evaluation.md) and [execution provenance](execution-provenance.md).
 
+![Completed Task Summary card in the Agent tab showing status pill, step counter, executive summary, CVE tag, and copyable captured flags](../assets/screenshots/readme/hero-agent-tab.png)
+
 ## References
 
 | Area | Reference |
@@ -50,4 +52,4 @@ Finding verdicts check whether quoted evidence is traceable to successful tool o
 | Runtime placement | [Sandbox confinement](sandbox-confinement.md) |
 | Dated verification evidence | [QC history](web-research-qc.md) · [17 October deployment snapshot](live-deployment-2026-10-17.md) |
 
-Source: `orchestrator/internal/agent/task_runner.go`, `eino/run.go`, `eino/pipeline.go`, `orchestrator/cmd/orchestrator/main.go`, `internal/api/event_hub.go` and `handlers_system.go`.
+Source: `orchestrator/internal/agent/task_runner.go`, `eino/run.go`, `eino/pipeline.go`, `orchestrator/cmd/orchestrator/{agent,models}.go`, `internal/api/event_hub.go` and `handlers_system.go`.

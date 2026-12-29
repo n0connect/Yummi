@@ -17,12 +17,11 @@ or policy bypass is used. Chromium preferences are documented by the
 ## Setup & Operator Control
 
 Web research is disabled by default. Operators can toggle it at runtime:
-- **Interactive UI Toggle**: Click the globe button (`btn-web-search`) directly in the chat composer bar. When active, it pulses with phosphor-teal (`aria-pressed="true"`). If disabled or write fails, it rolls back gracefully and research tools immediately fail closed.
-- **REST API Control**: `GET /api/v1/system/web-search` queries the state; `POST /api/v1/system/web-search` updates state atomically (`{"enabled": true|false}`) via `/tmp/yummi_web_search_state`.
+- **Interactive UI Toggle**: Click the globe button (`btn-web-search`) directly in the chat composer bar. When active, it highlights in accent teal (`aria-pressed="true"`). If disabled or write fails, it rolls back gracefully and research tools immediately fail closed.
+- **REST API Control**: `GET /api/v1/system/web-search` and `POST /api/v1/system/web-search` (`{"enabled": true|false}`) read and update an orchestrator-owned atomic toggle exposed to `sandbox-mcp` via the read-only policy endpoint (`GET http://172.20.0.3:9081/v1/web-search-policy`). Sandbox commands can no longer tamper with the toggle state via `/tmp` files.
 - **Environment Configuration**: Set `YUMMI_WEB_SEARCH_ENABLED=true`,
 `YUMMI_WEB_SEARCH_MODEL` to an operator-selected OpenRouter model, and
-`YUMMI_WEB_SEARCH_API_KEY` to its credential in the sandbox service. `web_fetch` needs the enabled state but does not require a search-provider model/key. Credentials are never arguments, output, or provider error bodies.
-A dedicated restricted research key limits exposure: other commands running with the same sandbox user's authority can read sandbox environment credentials. Enabling research is separate from granting egress and does not configure a provider key/model by itself.
+`YUMMI_WEB_SEARCH_API_KEY` to its credential in the sandbox service. `web_fetch` needs the enabled state but does not require a search-provider model/key. Credentials are never arguments, output, or provider error bodies. `sandbox-mcp` captures `YUMMI_WEB_SEARCH_API_KEY` at startup and unsets it from its process environment; `sandbox/entrypoint.sh` unsets it before starting `supervisord` and `sandbox.Bridge.Exec` invokes shell commands via `env -u YUMMI_WEB_SEARCH_API_KEY` so ordinary sandbox commands and desktop terminals do not inherit the key. Enabling research is separate from granting egress and does not configure a provider key/model by itself.
 
 Search sends the public query to OpenRouter/Exa and incurs provider charges.
 Only send public information; do not include private engagement data.
@@ -36,8 +35,10 @@ port 443, and rejects private/link-local/loopback/reserved DNS destinations.
   `exclude_domains`, and `depth` (`standard` or `deep`). Returns provider
   excerpts with actual citation URLs. No usable citations is an error.
 - `web_fetch`: `url`, `offset`, `max_chars` (256–12000), `find`. Fetches original
-  HTML/plain text, strips executable markup, returns a source digest and text
-  window with `next_offset`. Bodies are bounded at 1 MiB; redirects at three.
+  HTML/plain text, converts HTML to Markdown via `html-to-markdown/v2`
+  (preserving headings, tables, lists, and code blocks while stripping executable
+  markup), and returns a source digest and text window with `next_offset`.
+  Bodies are bounded at 1 MiB; redirects at three.
 - `browser_session`: `status` reports actual mode and isolated session labels;
   `reset` closes every browser session before changing modes.
 - Existing browser tools cover navigation, accessible snapshots and refs,
@@ -79,4 +80,5 @@ The Docker regressions use real Chromium/tools; provider-backed claims require s
 
 Primary integration references: [OpenRouter web search annotations and filters](https://openrouter.ai/docs/guides/features/plugins/web-search),
 [Rod browser contexts](https://pkg.go.dev/github.com/go-rod/rod#Browser.Incognito),
+[html-to-markdown/v2](https://pkg.go.dev/github.com/JohannesKaufmann/html-to-markdown/v2) and
 [Go HTML tokenizer](https://pkg.go.dev/golang.org/x/net/html).

@@ -24,10 +24,10 @@
   <text x="490" y="145" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="12" fill="#9fb0c3">conductor + agent loop</text>
   <text x="490" y="164" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="12" fill="#9fb0c3">never touches nftables</text>
 
-  <!-- Ollama (side box) -->
+  <!-- LLM (side box) -->
   <rect x="700" y="90" width="200" height="90" rx="10" fill="#0f1a14" stroke="#2a4536" stroke-width="1.5" stroke-dasharray="4 3"/>
-  <text x="800" y="128" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="16" fill="#e8edf5" font-weight="600">Ollama</text>
-  <text x="800" y="150" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="12" fill="#7fd9ac">local LLM — zero cloud calls</text>
+  <text x="800" y="128" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="16" fill="#e8edf5" font-weight="600">LLM Provider</text>
+  <text x="800" y="150" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="12" fill="#7fd9ac">Ollama local · opt-in cloud</text>
 
   <!-- Sandbox -->
   <rect x="380" y="320" width="220" height="110" rx="10" fill="#111a2c" stroke="#3a4a63" stroke-width="1.5"/>
@@ -58,8 +58,8 @@
 
   <!-- Orchestrator -> Sandbox (exec, accent — the real command path) -->
   <line x1="490" y1="200" x2="490" y2="315" stroke="#3ddc97" stroke-width="2" marker-end="url(#arrowAccent)"/>
-  <text x="500" y="240" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#7fd9ac">docker exec</text>
-  <text x="500" y="256" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#7fd9ac">(approved commands only)</text>
+  <text x="500" y="240" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#7fd9ac">docker exec (via docker-proxy)</text>
+  <text x="500" y="256" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#7fd9ac">approved commands · UID 1000</text>
 
   <!-- Orchestrator -> Gateway (IPC control plane) -->
   <path d="M 380 160 C 300 200, 220 260, 175 315" fill="none" stroke="#9fb0c3" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrow)"/>

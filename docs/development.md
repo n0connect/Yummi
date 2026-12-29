@@ -6,7 +6,7 @@ This page assumes you've already completed [Installation](installation.md) - a w
 
 ## Table of contents
 
-- [Three Go modules — the mistake almost everyone makes once](#two-go-modules)
+- [Four Go modules — the mistake almost everyone makes once](#two-go-modules)
 - [Fast rebuild after a source change](#rebase)
 - [Fast feedback loops per component](#fast-loops)
 - [Running a single test](#single-test)
@@ -74,7 +74,7 @@ make dev-ui                # cd ui && npm run dev — Vite HMR dev server on :30
 
 ```bash
 # orchestrator module — must cd or prefix, it's a separate go.mod (see above)
-(cd orchestrator && go test ./internal/agent -run '^TestRunnerE2E_ApprovalGate$')
+(cd orchestrator && go test ./internal/agent/eino -run '^TestRun')
 (cd orchestrator && go test ./internal/conductor -run '^TestValidatorApprovalRequired$')
 (cd orchestrator && go test -race ./...)
 
@@ -88,7 +88,7 @@ go test ./internal/cli -run '^TestParseTopLevelOptionsDefaultUI$'
 make _test-sandbox-mcp
 ```
 
-Use real components and in-memory SQLite where appropriate. New tests must not introduce mock components, fake providers, injected resolvers, or replacement transports. Existing unit suites also contain scripted/local-server fixtures; their presence is not permission to add new replacements for the real execution boundary. `ui/src/test/setup.ts` only supplies missing jsdom browser APIs (`scrollIntoView`, `ResizeObserver`). Use `-race` for concurrency-sensitive Go packages such as the graph, gate, and execution store.
+Use real components and in-memory SQLite where appropriate. New tests must not introduce mock components, fake providers, injected resolvers, or replacement transports. Existing unit suites also contain scripted/local-server fixtures; their presence is not permission to add new replacements for the real execution boundary. `ui/src/test/setup.ts` only supplies missing jsdom browser APIs (`scrollIntoView`, `ResizeObserver`). Use `-race` for concurrency-sensitive Go packages such as `agent`, `agent/eino`, `gate`, and `execution`.
 
 `make test-agent-live` deserves a special mention: it enables the real-model/real-sandbox test with `LIVE_TEST_MODEL` (default `qwen3:8b`). Start the stack first; missing Ollama, model, or sandbox dependencies are test failures once `YUMMI_LIVE=1` is enabled by the Make target:
 
@@ -157,7 +157,9 @@ The live suite is assertion-bearing: plan failure, non-termination, missing succ
 
 ## Complete suites and boundary verification
 
-`make test` includes root Go, orchestrator Go, gateway Rust, UI Vitest, Docker-contained sandbox-MCP, optional brain tests, and archived QC evidence checks. Brain tests skip when uv is absent; when installed they run `uv sync` and pytest. The QC suite needs Python 3. `make test` is not a live-model or packet-boundary proof.
+`make test` includes root Go, shared Go, orchestrator Go, gateway Rust, UI Vitest, Docker-contained sandbox-MCP, optional brain tests, and archived QC evidence checks. Brain tests skip when uv is absent; when installed they run `uv sync`, `ruff check`, and `pytest`. The QC suite needs Python 3. `make test` is not a live-model or packet-boundary proof.
+
+When changing REST request/response types in `orchestrator/internal/api`, regenerate the OpenAPI 3.1 contract and typed UI definitions with `make _gen-openapi` (runs `orchestrator/cmd/openapi-gen` → `ui/openapi.json` → `npm run gen:api` → `ui/src/entities/api.generated.ts`).
 
 ```bash
 make test

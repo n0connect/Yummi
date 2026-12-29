@@ -32,7 +32,7 @@ sandbox is the unified Dockerized Kali Linux environment where pentest commands 
 
 ## Sandbox MCP Server
 
-The Kali image includes a compiled binary at `/usr/local/bin/yummi-sandbox-mcp` (built from the host's `sandbox-mcp/` Go module via multi-stage build). It registers typed and cataloged pentest wrappers, recon utilities, persistent tmux terminals, managed Chromium tools, and sandbox-only web research (`web_search`, `web_fetch`). Discover schemas with MCP `tools/list`; availability is determined by the current source/catalog and image, rather than a fixed documented count. Chromium's connection guard uses an ephemeral loopback proxy; arbitrary shell/desktop applications do not automatically use it.
+The Kali image includes a compiled binary at `/usr/local/bin/yummi-sandbox-mcp` (built from the host's `sandbox-mcp/` Go module via multi-stage build). It registers typed and cataloged pentest wrappers, recon utilities, persistent tmux terminals, managed Chromium tools, sandbox-only web research (`web_search`, `web_fetch`), and pass-through MCP bridges for REA (`rea_list_tools`, `rea_call_tool`) and Burp Suite (`burp_list_tools`, `burp_call_tool`). Discover schemas with MCP `tools/list`; availability is determined by the current source/catalog and image, rather than a fixed documented count. Chromium's connection guard uses an ephemeral loopback proxy; arbitrary shell/desktop applications do not automatically use it.
 
 Tools are invoked via MCP stdio over persistent `docker exec -i` by the orchestrator.
 
@@ -44,8 +44,7 @@ Compose sets `init: true`, so Docker's init is PID 1 and reaps orphan processes.
 
 1. Replaces the default route with the gateway address (`172.20.0.2`, fail-closed).
 2. Prepares workspace/runtime ownership and attempts `/dev/net/tun` creation. The default capability set omits `MKNOD`; failure is nonfatal, leaving VPN unavailable unless the device/capability is deliberately supplied.
-3. Starts Xtigervnc on `:1` and an XFCE desktop session as `pentester` (UID 1000), with Yummi branding.
-4. Executes `websockify` on container port 6080, bridging to TigerVNC. Orchestrator exposes the operator `/ws/desktop` bridge; no raw VNC/6080 port is published on the host. Websockify remains a child of Docker's init and runs under the entrypoint's root identity.
+3. Execs `/usr/bin/supervisord -n -c /etc/supervisor/conf.d/yummi-desktop.conf`, which supervises `xtigervnc` on `:1`, the XFCE session (`yummi-xfce-session.sh` via `dbus-run-session`), and `websockify` on container port `6080` — all three running as `user=pentester` (UID 1000) with `autorestart=true`. Orchestrator exposes the operator `/ws/desktop` bridge; no raw VNC/6080 port is published on the host.
 
 Agent commands and the agent's terminal sessions reach this same container via separate `docker exec` invocations (`sandbox.Bridge` and `sandboxmcp.Client`), independent of the desktop process tree.
 

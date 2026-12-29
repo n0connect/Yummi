@@ -10,7 +10,10 @@ Loading and failed reads are shown explicitly, with retry. Failed refreshes
 retain previous records; aborted or older requests cannot overwrite newer ones.
 Activity replay is deduplicated and bounded. Long activity descriptions wrap.
 
-QA: run `qa/trace_qc.py` in the Docker sandbox as UID 1000. Default mode
-checks desktop/mobile card height and content scrolling. `--errors` uses an
-actually rejected session URL to verify visible API errors. No replacement
-providers or mocked browser components are used.
+QA: run `qa/trace_qc.py` in the disposable operator-UI QA image
+(`qa/Dockerfile.operator-ui`, sharing the `yummi-ui` network namespace as UID
+1000 with `YUMMI_QC_CONTEXT=operator-ui` — it explicitly refuses to run inside
+`yummi-sandbox`; see `qa/README.md`). Default mode checks desktop/mobile card
+height and content scrolling. `--errors` uses an actually rejected session URL
+to verify visible API errors. No replacement providers or mocked browser
+components are used.

@@ -15,13 +15,13 @@ Tool call of the agent
   -> Chromium (headful DISPLAY=:1 or headless)
 ```
 
-`browser_open` has a URL target in the orchestrator catalog and is checked before dispatch. Later interactions, script execution, new tabs and resources can create additional connections without a new orchestrator target field. The local browser proxy checks hostname policy before opening an upstream socket for HTTP, CONNECT and WebSocket upgrades. It resolves names inside the sandbox. It does not install gateway rules or make every page action an independent operator-approved origin grant.
+`browser_open` has a required URL target in `shared/toolspec` and is checked before dispatch; `browser_tabs` also declares an optional `url` target that is scope-checked before dispatch whenever `action=new` supplies a URL. Later in-page interactions, script execution, `window.open()` tabs, and subresources can create additional connections without an orchestrator target field. The local browser proxy (`sandbox-mcp/browser_proxy.go`, using Go's `httputil.ReverseProxy` for HTTP/WS and CONNECT tunneling for HTTPS) checks hostname policy before opening an upstream socket. It resolves names inside the sandbox. It does not install gateway rules or make every page action an independent operator-approved origin grant.
 
 The proxy reads the fixed, read-only `http://172.20.0.3:9081/v1/hostname-policy` surface. An unavailable/denying hostname policy fails closed for non-loopback destinations. Loopback browser traffic is deliberately local. Gateway nftables remains authoritative for forwarded egress; local/same-subnet traffic is outside that forwarding boundary. CDP request notifications are observations, not the enforcement mechanism.
 
 ## Snapshots and references <a id="snapshot-ref"></a>
 
-`browser_snapshot` produces a compact DOM-derived accessibility-style representation with `@eN` element references. It is not a complete browser accessibility-tree dump or a fixed token size. It supports interactive controls, semantic content, open Shadow DOM and same-origin frame traversal. `interactive_only=false` includes more page text, including visible ARIA status/live regions.
+`browser_snapshot` returns a compact DOM-derived accessibility-style representation (`TreeText`) with `@eN` element references (the driver also collects up to 120 native CDP `Accessibility.getFullAXTree` nodes alongside it in `SnapshotResult.AXNodes`). It is not a full accessibility-tree dump or a fixed token size. It supports interactive controls, semantic content, open Shadow DOM and same-origin frame traversal. `interactive_only=false` includes more page text, including visible ARIA status/live regions.
 
 Refresh snapshots after navigation or DOM changes; references are ephemeral and can become stale. A successful click response is not enough to prove the intended application state. Observe a fresh post-action result before taking the evidence screenshot.
 
@@ -67,7 +67,7 @@ Headful Chromium can be watched and operated in the UI DESKTOP tab. Rod stealth 
 
 ## Tool calls of the agent <a id="tool-calls"></a>
 
-The agent has native wrappers for the common tools and reaches the rest with `search_pentest_tools` and `run_pentest_tool`. All calls use the execution store, command/threat gates and persistent sandbox transport. A command gate and the gateway egress mode are independent. Missing catalog/client configuration must produce an unavailable-tool result, not host execution.
+All nine browser tools are registered as direct native wrappers in Eino (`eino/pentest_tools.go`), while other sandbox tools can also be discovered and invoked via `search_pentest_tools` and `run_pentest_tool`. All calls use the execution store, command/threat gates and persistent sandbox transport. A command gate and the gateway egress mode are independent. Missing catalog/client configuration must produce an unavailable-tool result, not host execution.
 
 See [QC evidence requirements](../../qa/README.md), [dated browser/research QC](web-research-qc.md) and the [17 October deployment snapshot](live-deployment-2026-10-17.md). The latter reports successful direct browser workflows and failed strict autonomous browser sequence cases separately; it is not a certification of every workflow or the current running image.
 

@@ -19,6 +19,7 @@ Routes are defined in [routes.go](../orchestrator/internal/api/routes.go). Opera
 - [Proxy & Traffic Ingestion Bridge API](#proxy)
 - [TRACE Observability & Operator API](#trace)
 - [Chat & Command Proposals API](#chat)
+- [Unified Operator Decisions API](#decisions)
 - [Agent Tasks & Lifecycle API](#agent-tasks)
 - [Command Executions API](#executions)
 - [Gateway Management API](#gateway)
@@ -82,7 +83,7 @@ Routes are defined in [routes.go](../orchestrator/internal/api/routes.go). Opera
 
 ### Asset Types:
 
-- `domain`, `subdomain`, `ip`, `port`, `endpoint`, `parameter`, `technology`, `cloud_bucket`, `secret`.
+- `domain`, `subdomain`, `ip`, `port`, `service`, `endpoint`, `parameter`, `cloud_bucket`, `secret`.
 
 ---
 
@@ -244,6 +245,7 @@ Decision error codes:
 | `POST` | `/api/v1/system/web-search` | Toggle sandbox web research state (`{"enabled": bool}`). Fails closed on error. |
 | `GET` | `/api/v1/system/logs` | Server-Sent Events (SSE) stream of internal debug logs. |
 | `GET` | `/api/v1/llm/status` | Ollama connection and resilient circuit-breaker state. |
+| `GET` | `/api/v1/openapi.json` | Huma-generated OpenAPI 3.1 contract (JSON); also served as YAML at `/api/v1/openapi.yaml`, interactive docs at `/api/v1/docs`, and JSON schemas under `/api/v1/schemas/*`. |
 | `GET` | `/healthz` | Liveness probe; subject to operator peer/Host/Origin checks and not proof that every dependency is ready. |
 
 ---

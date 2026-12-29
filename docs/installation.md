@@ -19,7 +19,7 @@ For native development and the broader Make targets:
 
 | Tool | Checked-in requirement or use |
 |---|---|
-| Go | All three `go.mod` files declare **1.27.5**. |
+| Go | All four `go.mod` files (`./`, `shared/`, `orchestrator/`, `sandbox-mcp/`) declare **1.27.5**. |
 | C compiler | Native orchestrator builds need SQLite cgo bindings. |
 | Rust/Cargo | Stable toolchain for the Edition 2021 gateway crate; the crate needs Rust 1.89 or newer and the container builder uses Rust 1.97. |
 | Node.js/npm | Node 22.22.2 or newer, as in `ui/Dockerfile` and CI. |
@@ -35,7 +35,7 @@ The orchestrator uses `github.com/mattn/go-sqlite3`. Native builds require `CGO_
 
 ### Go version <a id="go-version-skew"></a>
 
-Check `go version` against `go.mod`, `orchestrator/go.mod`, and `sandbox-mcp/go.mod`. Go may download the required toolchain when `GOTOOLCHAIN=auto`; an older installed binary alone is no guarantee that offline builds work. The Go container builders use `golang:1.27.5-bookworm`.
+Check `go version` against `go.mod`, `shared/go.mod`, `orchestrator/go.mod`, and `sandbox-mcp/go.mod`. Go may download the required toolchain when `GOTOOLCHAIN=auto`; an older installed binary alone is no guarantee that offline builds work. The Go container builders use `golang:1.27.5-trixie` (`orchestrator/Dockerfile`) and `golang:1.27.5-bookworm` (`docker-proxy`, `sandbox`, `sandbox-mcp`, `qa`).
 
 ### Node version <a id="node-version"></a>
 
@@ -150,7 +150,7 @@ make start BUILD=1     # rebuilds all five images from source, then starts
 make app               # alias of start
 ```
 
-When all five local images already exist, ordinary `make start` **skips image builds**. Use `BUILD=1` after source changes. `make rebase` also rebuilds, after taking the Compose stack down, and retains image cache and data volumes.
+When all five local images already exist, ordinary `make start` **skips image builds**. Use `BUILD=1` after source changes. `make rebase` builds all images first and then runs `down --remove-orphans` and `up -d` (so a failed build leaves the running stack alone), retaining image cache and data volumes.
 
 Gateway, sandbox, and broker have no startup dependencies on one another. Orchestrator waits for all three to be healthy; `yummi-ui` waits for orchestrator. Health checks confirm service liveness, not packet-policy correctness.
 
@@ -192,7 +192,7 @@ curl -fsS http://127.0.0.1:9080/api/v1/gateway/egress-mode
 ## Troubleshooting <a id="troubleshooting"></a>
 
 - **Old behavior after edits:** use `make start BUILD=1`; existing images are otherwise reused.
-- **Go version error:** all three modules require Go 1.27.5; check toolchain availability.
+- **Go version error:** all four modules require Go 1.27.5; check toolchain availability.
 - **Missing C compiler:** install host build tools for native orchestrator cgo builds.
 - **Ollama unavailable:** verify its daemon, selected model, and container-reachable listener. For native API development, set `YUMMI_OLLAMA_URL` explicitly; its native default is empty. An endpoint override replaces the model backend instead.
 - **External commands blocked:** inspect GATEWAY mode and scope. `block_all` denies forwarded egress including DNS even when allow rules exist, and returns on every gateway restart.
