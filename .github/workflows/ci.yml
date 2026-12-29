@@ -194,23 +194,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: ShellCheck
         run: shellcheck -S warning scripts/*.sh sandbox/*.sh
-      - name: Hadolint (orchestrator)
-        uses: hadolint/hadolint-action@v3.1.0
-        with:
-          dockerfile: orchestrator/Dockerfile
-          failure-threshold: error
-      - name: Hadolint (gateway)
-        uses: hadolint/hadolint-action@v3.1.0
-        with:
-          dockerfile: gateway/Dockerfile
-          failure-threshold: error
-      - name: Hadolint (sandbox)
-        uses: hadolint/hadolint-action@v3.1.0
-        with:
-          dockerfile: sandbox/Dockerfile
-          failure-threshold: error
-      - name: Hadolint (ui)
-        uses: hadolint/hadolint-action@v3.1.0
-        with:
-          dockerfile: ui/Dockerfile
-          failure-threshold: error
+      - name: Hadolint
+        run: |
+          for f in orchestrator/Dockerfile gateway/Dockerfile sandbox/Dockerfile ui/Dockerfile; do
+            echo "::group::Hadolint $f"
+            docker run --rm -i hadolint/hadolint:v2.19.0 hadolint --failure-threshold error - < "$f"
+            echo "::endgroup::"
+          done
