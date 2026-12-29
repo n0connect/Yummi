@@ -101,4 +101,22 @@ func TestLoopGuardAllowsStatefulInteractiveWorkflowsAndDistinctURLs(t *testing.T
 	if msg := g2.check("browser_snapshot"); msg == "" {
 		t.Fatal("consecutive identical stateful calls with zero output change should be blocked")
 	}
+
+	// 5. Four tweaked curl calls against the same host that all return identical
+	// zero-progress output block the 5th attempt even when paths differ.
+	g3 := &loopGuard{}
+	for _, cmd := range []string{
+		"curl -s http://198.51.100.10/a",
+		"curl -s http://198.51.100.10/b",
+		"curl -s http://198.51.100.10/c",
+		"curl -s http://198.51.100.10/d",
+	} {
+		if msg := g3.check(cmd); msg != "" {
+			t.Fatalf("attempt %q should run before zero-progress limit: %s", cmd, msg)
+		}
+		g3.recordResult(cmd, "500 Internal Server Error")
+	}
+	if msg := g3.check("curl -s http://198.51.100.10/e"); msg == "" {
+		t.Fatal("expected zero-progress brake after 4 identical outputs on same tool+host")
+	}
 }

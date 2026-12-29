@@ -16,21 +16,28 @@ import (
 // step budget on repetition.
 
 const (
-	loopWindowSize   = 6
-	loopRepeatLimit  = 3
-	loopToolThrashAt = 4
+	loopWindowSize        = 6
+	loopRepeatLimit       = 3
+	loopToolThrashAt      = 4
+	loopZeroProgressLimit = 4
 )
+
+type resultStreak struct {
+	resHash string
+	count   int
+}
 
 // loopGuard remembers the recent commands and output hashes of one run.
 // It needs no lock, because the tools of a run are called one after another
 // (ExecuteSequentially).
 type loopGuard struct {
-	hashes         []string          // commandHash fingerprints, most recent last
-	cmds           []string          // raw commands, same order, for thrash/display
-	families       []string          // hypothesis-family keys (host + route), most recent last
-	lastResultHash map[string]string // commandHash -> sha256 prefix of its most recent output
-	sameResultRun  map[string]int    // commandHash -> consecutive identical-result repeats
-	lastCmdHash    string            // hash of the immediately preceding command
+	hashes         []string                // commandHash fingerprints, most recent last
+	cmds           []string                // raw commands, same order, for thrash/display
+	families       []string                // hypothesis-family keys (host + route), most recent last
+	lastResultHash map[string]string       // commandHash -> sha256 prefix of its most recent output
+	sameResultRun  map[string]int          // commandHash -> consecutive identical-result repeats
+	hostToolStreak map[string]resultStreak // "tool|host" -> consecutive identical output streak
+	lastCmdHash    string                  // hash of the immediately preceding command
 }
 
 // isStatefulInteractiveTool returns true for tools that legitimately run
@@ -58,7 +65,8 @@ func isStatefulInteractiveTool(cmd string) bool {
 }
 
 // recordResult records the output of command so the guard knows whether a
-// repeated stateful call actually observed new state or made zero progress.
+// repeated stateful call or tweaked tool invocation against the same host
+// actually observed new state or made zero progress.
 func (g *loopGuard) recordResult(command, output string) {
 	if g == nil {
 		return
@@ -66,6 +74,7 @@ func (g *loopGuard) recordResult(command, output string) {
 	if g.lastResultHash == nil {
 		g.lastResultHash = make(map[string]string)
 		g.sameResultRun = make(map[string]int)
+		g.hostToolStreak = make(map[string]resultStreak)
 	}
 	h := loopCommandHash(command)
 	resHash := loopCommandHash(output)
@@ -75,6 +84,46 @@ func (g *loopGuard) recordResult(command, output string) {
 		g.sameResultRun[h] = 0
 	}
 	g.lastResultHash[h] = resHash
+
+	if !isStatefulInteractiveTool(command) {
+		if key := loopHostToolKey(command); key != "" {
+			st := g.hostToolStreak[key]
+			if st.resHash == resHash {
+				st.count++
+			} else {
+				st = resultStreak{resHash: resHash, count: 1}
+			}
+			g.hostToolStreak[key] = st
+		}
+	}
+}
+
+func loopHostToolKey(cmd string) string {
+	fields := strings.Fields(cmd)
+	if len(fields) == 0 {
+		return ""
+	}
+	host := scope.ExtractTarget(cmd)
+	if host == "" {
+		return ""
+	}
+	return strings.ToLower(fields[0]) + "|" + strings.ToLower(host)
+}
+
+func (g *loopGuard) checkZeroProgress(command string) string {
+	key := loopHostToolKey(command)
+	if key == "" || g.hostToolStreak == nil {
+		return ""
+	}
+	st := g.hostToolStreak[key]
+	if st.count < loopZeroProgressLimit {
+		return ""
+	}
+	delete(g.hostToolStreak, key)
+	parts := strings.SplitN(key, "|", 2)
+	return "Your last " + strconv.Itoa(loopZeroProgressLimit) + " `" + parts[0] + "` calls against " + parts[1] +
+		" returned the exact same output with zero progress. Stop tweaking the same request — inspect the response headers/errors, " +
+		"switch to a fundamentally different technique or tool, load a relevant skill via `skill_view`, or delegate via `handoff`."
 }
 
 // check records command and returns a non-empty block reason if the task
@@ -126,6 +175,9 @@ func (g *loopGuard) check(command string) string {
 		return "You have run `" + tool + "` several times with only trivially-different flags. These produce the SAME class of " +
 			"information you already have — you are not learning anything new. STOP re-querying with `" + tool +
 			"`: analyze the output you already collected, switch to a DIFFERENT tool/approach, update the plan, or finish if the goal is met."
+	}
+	if msg := g.checkZeroProgress(command); msg != "" {
+		return msg
 	}
 	// Hypothesis-level repetition: different tools and encodings can still be
 	// one idea retried (e.g. printf/curl/for-loops all probing /cgi-bin/ on the

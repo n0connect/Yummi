@@ -50,12 +50,26 @@ type AssetDelta struct {
 	NewAssets   []AssetNode `json:"new_assets,omitempty"`
 }
 
-// SaveAsset upserts an asset record for a session.
+// SaveAsset upserts an asset record for a session, deduplicating by
+// (session_id, parent_id, type, value) when ID is omitted so repeated scans
+// refresh existing nodes instead of duplicating the ASM tree.
 func (s *Store) SaveAsset(ctx context.Context, a AssetNode) (AssetNode, error) {
 	now := time.Now().Unix()
 	if a.ID == "" {
-		a.ID = uuid.New().String()
-		a.CreatedAt = now
+		var existingID string
+		var existingCreated int64
+		err := s.db.QueryRowContext(ctx, `
+			SELECT id, created_at FROM assets
+			WHERE session_id = ? AND COALESCE(parent_id, '') = ? AND type = ? AND LOWER(TRIM(value)) = LOWER(TRIM(?))
+			LIMIT 1
+		`, a.SessionID, a.ParentID, string(a.Type), a.Value).Scan(&existingID, &existingCreated)
+		if err == nil && existingID != "" {
+			a.ID = existingID
+			a.CreatedAt = existingCreated
+		} else {
+			a.ID = uuid.New().String()
+			a.CreatedAt = now
+		}
 	}
 	a.UpdatedAt = now
 	if a.Metadata == nil {

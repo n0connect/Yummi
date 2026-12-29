@@ -125,11 +125,21 @@ describe('FindingsPanel', () => {
             verdict: 'verified',
             oracle_kind: 'response_diff',
             created_at: 1_700_000_400
+          },
+          {
+            id: 'f-cand',
+            session_id: 's1',
+            severity: 'medium',
+            title: 'Candidate CVE match',
+            source: 'agent',
+            verdict: 'candidate',
+            created_at: 1_700_000_350
           }
         ]}
       />
     )
     expect(screen.getByText('verified')).toBeTruthy()
+    expect(screen.getByText('candidate')).toBeTruthy()
     expect(screen.getByText('response_diff')).toBeTruthy()
   })
 })

@@ -86,3 +86,21 @@ func TestFindingDedupAndCrossSessionTargetSearch(t *testing.T) {
 		t.Fatalf("expected prior-session target finding in cross-session search, got %+v", items)
 	}
 }
+
+func TestSaveAssetDeduplicatesRepeatedIngest(t *testing.T) {
+	ctx := context.Background()
+	s := memStore(t)
+
+	nmapOut := "80/tcp open  http    Apache httpd 2.4.49 ((Unix))\n"
+	s.IngestToolOutput(ctx, "s1", "nmap -sV -sC -p - 198.51.100.10", nmapOut, "agent")
+	s.IngestToolOutput(ctx, "s1", "nmap -sV --script=http-vuln* -p 80 198.51.100.10", nmapOut, "agent")
+	s.IngestToolOutput(ctx, "s1", "nmap -sV --script 'http-vuln*' -p 80 198.51.100.10", nmapOut, "agent")
+
+	assets, err := s.ListAssets(ctx, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(assets) != 2 {
+		t.Fatalf("expected 2 deduplicated assets (1 IP + 1 port), got %d: %+v", len(assets), assets)
+	}
+}

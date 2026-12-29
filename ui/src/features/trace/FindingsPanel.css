@@ -144,6 +144,7 @@
 }
 .findings-verdict-badge-verified    { color: var(--green);  border-color: rgba(48,209,88,0.4);  background: var(--green-bg); }
 .findings-verdict-badge-operator    { color: var(--info, var(--cyan)); border-color: rgba(56,189,248,0.4); background: var(--cyan-glow, rgba(56,189,248,0.12)); }
+.findings-verdict-badge-candidate,
 .findings-verdict-badge-unverified  { color: var(--yellow); border-color: rgba(255,214,10,0.4); background: var(--yellow-bg); }
 .findings-verdict-badge-unsupported { color: var(--red);    border-color: rgba(255,69,58,0.4);  background: var(--red-bg); }
 

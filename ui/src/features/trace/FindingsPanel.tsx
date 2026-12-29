@@ -200,10 +200,12 @@ export function FindingsPanel({ findings, targets = [] }: Props): JSX.Element {
   )
 }
 
-function verdictKey(verdict?: string): 'verified' | 'unverified' | 'operator' | 'unsupported' | null {
+function verdictKey(verdict?: string): 'verified' | 'candidate' | 'unverified' | 'operator' | 'unsupported' | null {
   switch ((verdict ?? '').toLowerCase()) {
     case 'verified':
       return 'verified'
+    case 'candidate':
+      return 'candidate'
     case 'unverified':
       return 'unverified'
     case 'operator':
