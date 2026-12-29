@@ -51,8 +51,21 @@ pub struct NftablesController {
 
 impl NftablesController {
     pub fn new(cfg: &GatewayConfig) -> Self {
+        let mut ruleset = Ruleset::new(cfg);
+        if ruleset.internal_interface().is_none() {
+            if let Some(ip) = ruleset.sandbox_ip() {
+                if let Some(iface) = detect_route_interface(ip) {
+                    info!(
+                        sandbox_ip = %ip,
+                        internal_interface = %iface,
+                        "detected sandbox-facing interface for anti-spoofing enforcement"
+                    );
+                    ruleset = ruleset.with_internal_interface(Some(iface));
+                }
+            }
+        }
         Self {
-            ruleset: Ruleset::new(cfg),
+            ruleset,
             ttl_normalize: cfg.network.ttl_normalize,
             mac_randomization: cfg.network.mac_randomization,
             interface: cfg.network.interface.clone(),
@@ -154,6 +167,29 @@ impl NftablesController {
 
 fn nft(args: &[&str]) -> std::io::Result<Output> {
     Command::new(NFT_BIN).args(args).output()
+}
+
+/// Detect the local network interface used to reach `target` (e.g. `eth0` on
+/// `yummi_internal` or `r91` in kernel netns tests) via `ip -o route get`.
+fn detect_route_interface(target: std::net::IpAddr) -> Option<String> {
+    let out = Command::new("ip")
+        .args(["-o", "route", "get", &target.to_string()])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut parts = text.split_whitespace();
+    while let Some(tok) = parts.next() {
+        if tok == "dev" {
+            let iface = parts.next()?.trim();
+            if !iface.is_empty() && iface != "lo" {
+                return Some(iface.to_string());
+            }
+        }
+    }
+    None
 }
 
 /// Feed a ruleset to nft over stdin.

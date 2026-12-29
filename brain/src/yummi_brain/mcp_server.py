@@ -146,7 +146,19 @@ async def yummi_list_skills() -> str:
     anything it recommends.
     """
     result = await _client.list_skills()
-    return _fmt(result)
+    skills = result.get("skills") if isinstance(result, dict) else None
+    if not isinstance(skills, list):
+        return _fmt(result)
+    compact = [
+        {
+            "name": s.get("name", ""),
+            "description": str(s.get("description", ""))[:140],
+            "triggers": s.get("triggers", [])[:6],
+        }
+        for s in skills
+        if isinstance(s, dict)
+    ]
+    return _fmt({"count": len(compact), "skills": compact})
 
 
 @_tool

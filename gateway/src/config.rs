@@ -44,6 +44,12 @@ pub struct NetworkConfig {
     /// Egress interface (optional; empty = any).
     #[serde(default)]
     pub interface: String,
+    /// Internal sandbox-facing interface (optional; auto-detected from
+    /// `sandbox_ip` routing table on Linux when empty). Used to enforce L2/L3
+    /// anti-spoofing in nftables so sandbox cannot bypass filtering with a
+    /// spoofed source IP.
+    #[serde(default)]
+    pub internal_interface: String,
     /// sandbox container IP address (e.g. "172.20.0.10").
     /// When set, only traffic sourced from this IP is filtered; other containers
     /// are unaffected. Leave empty to filter ALL forwarded traffic.
@@ -74,6 +80,7 @@ impl Default for NetworkConfig {
             forward_chain: default_forward_chain(),
             nat_chain: default_nat_chain(),
             interface: String::new(),
+            internal_interface: String::new(),
             sandbox_ip: String::new(),
             dns_resolvers: default_dns_resolvers(),
             ttl_normalize: None,
@@ -161,7 +168,7 @@ fn default_heartbeat_interval() -> u64 {
     5
 }
 fn default_max_memory_mb() -> u64 {
-    512
+    192
 }
 fn default_heartbeat_path() -> String {
     "/run/yummi/gateway.heartbeat".to_string()

@@ -33,6 +33,9 @@ var destructiveRules = []destructiveRule{
 	{"critical", "erasing a block device", all(program("wipefs|blkdiscard"), pattern(`/dev/`))},
 	{"critical", "raw write to a block device (> /dev/...)", pattern(`>\s*/dev/(sd|hd|vd|xvd|nvme|mmcblk|disk|dm-|loop)`)},
 	{"high", "secure erase (shred)", program("shred")},
+	{"high", "zero-length file truncation (truncate -s 0)", all(program("truncate"), pattern(`(^|\s)(-s\s*0|--size(=|\s+)0)(\s|$)`))},
+	{"high", "permission wipe (chmod 000)", all(program("chmod"), pattern(`(^|\s)0?000(\s|$)`))},
+	{"high", "scripted recursive/file delete (python rmtree/remove)", all(program("python|python3"), pattern(`shutil\.rmtree|os\.(remove|unlink|rmdir)`))},
 }
 
 // destructiveFloor returns the least risk cmd has to be shown with and why, or
@@ -110,26 +113,46 @@ func isWriteRedirect(op syntax.RedirOperator) bool {
 }
 
 // nestedShellPayload returns any command string embedded inside an argument
-// (such as bash -c "rm -rf ...", bash -c"rm -rf ...", or eval "...").
+// (such as bash -c "rm -rf ...", bash -ec "rm -rf ...", bash -c"rm -rf ...", or eval "...").
 func nestedShellPayload(args []*syntax.Word, idx int, rendered string) string {
 	if idx == 0 {
 		return ""
 	}
-	// Separate flag and payload: bash -c "rm -rf /"
+	prog := baseProgram(renderDestructiveWord(args[0]))
+	// Separate flag and payload: bash -c "rm -rf /", bash -ec "rm -rf /", sh -e -c "..."
 	prev := renderDestructiveWord(args[idx-1])
-	if prev == "-c" || prev == "-lc" || prev == "-ic" {
+	if isShellCommandFlag(prev) {
 		return rendered
 	}
 	// Attached flag and payload: bash -c"rm -rf /"
 	if strings.HasPrefix(rendered, "-c") && len(rendered) > 2 {
 		return strings.TrimSpace(rendered[2:])
 	}
-	// eval "..." or sh/bash command strings
-	prog := baseProgram(renderDestructiveWord(args[0]))
+	// eval "..."
 	if prog == "eval" {
 		return rendered
 	}
 	return ""
+}
+
+// isShellCommandFlag matches -c as well as combined short flags containing c
+// (e.g. -lc, -ic, -ec, -euc, -xc).
+func isShellCommandFlag(flag string) bool {
+	if len(flag) < 2 || flag[0] != '-' || strings.HasPrefix(flag, "--") {
+		return false
+	}
+	letters := flag[1:]
+	hasC := false
+	for i := 0; i < len(letters); i++ {
+		ch := letters[i]
+		if ch < 'a' || ch > 'z' {
+			return false
+		}
+		if ch == 'c' {
+			hasC = true
+		}
+	}
+	return hasC
 }
 
 func baseProgram(s string) string {

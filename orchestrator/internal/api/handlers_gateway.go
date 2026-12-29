@@ -111,6 +111,7 @@ type addGatewayRuleRequest struct {
 	Network string `json:"network"`
 	TTLSecs uint64 `json:"ttl_secs"`
 	Reason  string `json:"reason"`
+	Source  string `json:"source,omitempty"` // "" / "manual" (operator) or "agent" (autonomous client; cannot override scope.block)
 }
 
 // HandleGatewayAddRule adds an operator-issued temporary rule. The reason
@@ -151,11 +152,24 @@ func HandleGatewayAddRule(c *gateway.Client) http.HandlerFunc {
 			reject(w, apperr.FieldInvalid, "network must be a valid IP or CIDR (e.g. 10.0.0.5 or 10.0.0.0/24)")
 			return
 		}
+		if req.Source != "" && req.Source != "manual" && req.Source != "agent" {
+			reject(w, apperr.FieldInvalid, "source must be 'manual' or 'agent'")
+			return
+		}
 		if c == nil {
 			writeError(w, apperr.GatewayUnavailable, nil)
 			return
 		}
-		ruleID, expiresAt, err := c.AddManualRule(req.Network, req.TTLSecs, req.Reason)
+		var (
+			ruleID    string
+			expiresAt int64
+			err       error
+		)
+		if req.Source == "agent" {
+			ruleID, expiresAt, err = c.AddTemporaryRule(req.Network, req.TTLSecs, req.Reason)
+		} else {
+			ruleID, expiresAt, err = c.AddManualRule(req.Network, req.TTLSecs, req.Reason)
+		}
 		if err != nil {
 			writeError(w, apperr.RuleNotAdded, err)
 			return

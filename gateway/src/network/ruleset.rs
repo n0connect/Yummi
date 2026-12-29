@@ -17,14 +17,38 @@ use crate::policy::EnforcementPlan;
 
 const TARGET_SET_V4: &str = "allowed_targets";
 const TARGET_SET_V6: &str = "allowed_targets_v6";
+const MANUAL_SET_V4: &str = "manual_targets";
+const MANUAL_SET_V6: &str = "manual_targets_v6";
+
+/// Unconditional destination address floor rendered directly into nftables so
+/// kernel enforcement matches `policy::is_always_blocked` in every mode,
+/// including `allow_all` and `manual_targets` overrides.
+const ALWAYS_BLOCKED_V4: &[&str] = &[
+    "127.0.0.0/8",
+    "169.254.0.0/16",
+    "224.0.0.0/4",
+    "100.64.0.0/10",
+];
+const ALWAYS_BLOCKED_V6: &[&str] = &[
+    "::1/128",
+    "fe80::/10",
+    "ff00::/8",
+    "::ffff:0:0/96",
+];
 
 /// The part of the ruleset that is fixed by the configuration.
 pub struct Ruleset {
     table: String,
     forward_chain: String,
+    input_chain: String,
     nat_chain: String,
     /// The only source that is filtered. `None` filters all forwarded traffic.
     sandbox_ip: Option<IpAddr>,
+    /// The gateway interface facing the sandbox subnet (e.g. `eth0` on
+    /// `yummi_internal`, or `r91` in kernel netns tests). When set, filtering
+    /// is anchored on `iifname` with strict anti-spoofing so `CAP_NET_RAW`
+    /// tools inside the sandbox cannot bypass lockdown by spoofing source IP.
+    internal_interface: Option<String>,
     allow: Vec<IpNet>,
     block: Vec<IpNet>,
     /// Resolvers reachable over UDP/53 without an approval.
@@ -42,16 +66,32 @@ impl Ruleset {
                 "invalid sandbox_ip — applying rules to ALL forwarded traffic"
             );
         }
+        let internal_interface = sanitize_iface(&cfg.network.internal_interface);
         Self {
             table: cfg.network.table_name.clone(),
             forward_chain: cfg.network.forward_chain.clone(),
+            input_chain: format!("{}_input", cfg.network.table_name),
             nat_chain: cfg.network.nat_chain.clone(),
             sandbox_ip,
+            internal_interface,
             allow: cfg.scope.allow.clone(),
             block: cfg.scope.block.clone(),
             dns_resolvers: cfg.network.dns_resolvers.clone(),
             ttl_normalize: cfg.network.ttl_normalize,
         }
+    }
+
+    pub fn with_internal_interface(mut self, iface: Option<String>) -> Self {
+        self.internal_interface = iface.and_then(|s| sanitize_iface(&s));
+        self
+    }
+
+    pub fn sandbox_ip(&self) -> Option<IpAddr> {
+        self.sandbox_ip
+    }
+
+    pub fn internal_interface(&self) -> Option<&str> {
+        self.internal_interface.as_deref()
     }
 
     pub fn table(&self) -> &str {
@@ -77,21 +117,29 @@ impl Ruleset {
         let mut s = String::new();
         line(&mut s, format_args!("table inet {} {{", self.table));
         let targets = disjoint(&plan.targets);
+        let manual_targets = disjoint(&plan.manual_targets);
         render_set(&mut s, TARGET_SET_V4, "ipv4_addr", &targets, false);
         render_set(&mut s, TARGET_SET_V6, "ipv6_addr", &targets, true);
+        render_set(&mut s, MANUAL_SET_V4, "ipv4_addr", &manual_targets, false);
+        render_set(&mut s, MANUAL_SET_V6, "ipv6_addr", &manual_targets, true);
         self.render_forward_chain(&mut s, plan);
+        self.render_input_chain(&mut s);
         self.render_nat_chain(&mut s);
         s.push_str("}\n");
         s
     }
 
     /// FORWARD chain, first match wins:
-    ///   1. Pass everything the sandbox did not send (other containers).
-    ///   2. Block list.
-    ///   3. Restricted modes: static allow list and active permits.
-    ///   4. DNS to the configured resolvers, except in hard lockdown.
-    ///   5. Blanket accept, if the plan leaves egress open.
-    ///   6. Rate-limited log, then an unconditional drop.
+    ///   1. Interface & anti-spoofing guard: pass unrelated interfaces; on the
+    ///      sandbox interface, drop any spoofed source IP or unexpected IP family.
+    ///   2. Unconditional `is_always_blocked` address-class floor.
+    ///   3. Operator `Manual` overrides (when not in `block_all`), keeping kernel
+    ///      and policy-engine semantics aligned.
+    ///   4. Configured block list.
+    ///   5. Restricted modes: static allow list and active permits.
+    ///   6. DNS to the configured resolvers, except in hard lockdown.
+    ///   7. Blanket accept, if the plan leaves egress open.
+    ///   8. Rate-limited log, then an unconditional drop.
     ///
     /// Sandbox packets never get a conntrack bypass: every packet re-evaluates
     /// the current scope, so a block, an expiry or a revocation also ends flows
@@ -112,16 +160,61 @@ impl Ruleset {
                 format_args!("    {} saddr {ip} {field} set {ttl}", family(ip)),
             );
         }
-        match self.sandbox_ip {
-            Some(ip) => line(s, format_args!("    {} saddr != {ip} accept", family(ip))),
+        match (self.internal_interface.as_deref(), self.sandbox_ip) {
+            (Some(iface), Some(ip)) => {
+                // Only traffic entering from the sandbox's internal interface
+                // is governed by the sandbox policy; other containers and
+                // return traffic on other interfaces pass unchanged.
+                line(s, format_args!("    iifname != \"{iface}\" accept"));
+                // Anti-spoofing: a sandbox process with CAP_NET_RAW cannot
+                // bypass lockdown by forging a different source IP or using
+                // the other IP family.
+                let other_proto = if ip.is_ipv6() { "ipv4" } else { "ipv6" };
+                line(
+                    s,
+                    format_args!("    iifname \"{iface}\" meta nfproto {other_proto} counter drop"),
+                );
+                line(
+                    s,
+                    format_args!(
+                        "    iifname \"{iface}\" {} saddr != {ip} counter drop",
+                        family(ip)
+                    ),
+                );
+            }
+            (None, Some(ip)) => {
+                line(s, format_args!("    {} saddr != {ip} accept", family(ip)));
+            }
             // Without a source to tell apart, replies have to be let back in.
-            None if plan.mode != EgressMode::BlockAll => {
+            (_, None) if plan.mode != EgressMode::BlockAll => {
                 s.push_str("    ct direction reply ct state established,related accept\n");
             }
-            None => {}
+            (_, None) => {}
+        }
+
+        // Unconditional address-class floor (never overridable by manual or
+        // allow_all modes).
+        for net in ALWAYS_BLOCKED_V4 {
+            line(s, format_args!("    ip daddr {net} drop"));
+        }
+        for net in ALWAYS_BLOCKED_V6 {
+            line(s, format_args!("    ip6 daddr {net} drop"));
+        }
+
+        // Operator Manual overrides sit after the unconditional floor and
+        // ahead of configured `scope.block` ranges, matching PolicyEngine.
+        if plan.mode != EgressMode::BlockAll {
+            line(s, format_args!("    ip daddr @{MANUAL_SET_V4} accept"));
+            line(s, format_args!("    ip6 daddr @{MANUAL_SET_V6} accept"));
         }
 
         for net in &self.block {
+            let rendered = net.to_string();
+            if ALWAYS_BLOCKED_V4.contains(&rendered.as_str())
+                || ALWAYS_BLOCKED_V6.contains(&rendered.as_str())
+            {
+                continue;
+            }
             line(
                 s,
                 format_args!("    {} daddr {net} drop", family(net.addr())),
@@ -155,6 +248,36 @@ impl Ruleset {
         s.push_str("  }\n\n");
     }
 
+    /// Protects the gateway container's own network stack from unsolicited
+    /// connections originating from the sandbox (gateway exposes only a Unix
+    /// domain socket, never a TCP/UDP service to sandbox).
+    fn render_input_chain(&self, s: &mut String) {
+        let Some(ip) = self.sandbox_ip else {
+            return;
+        };
+        line(s, format_args!("  chain {} {{", self.input_chain));
+        s.push_str("    type filter hook input priority 0; policy accept;\n");
+        s.push_str("    iifname \"lo\" accept\n");
+        if ip.is_ipv6() {
+            // Preserve IPv6 Neighbor Discovery so sandbox can resolve the gateway's MAC.
+            s.push_str(
+                "    icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert } accept\n",
+            );
+        }
+        if let Some(iface) = self.internal_interface.as_deref() {
+            let other_proto = if ip.is_ipv6() { "ipv4" } else { "ipv6" };
+            line(
+                s,
+                format_args!("    iifname \"{iface}\" meta nfproto {other_proto} counter drop"),
+            );
+        }
+        line(
+            s,
+            format_args!("    {} saddr {ip} counter drop", family(ip)),
+        );
+        s.push_str("  }\n\n");
+    }
+
     /// Rewrites the sandbox's source address to the gateway's, so that external
     /// hosts answer to the gateway. Needed because the gateway is the sandbox's
     /// default route.
@@ -166,6 +289,19 @@ impl Ruleset {
         }
         s.push_str("  }\n");
     }
+}
+
+fn sanitize_iface(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 15
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
 }
 
 fn line(s: &mut String, text: std::fmt::Arguments<'_>) {
@@ -244,6 +380,7 @@ mod tests {
                 .iter()
                 .map(|(net, expires_at)| (net.parse().unwrap(), *expires_at))
                 .collect(),
+            manual_targets: Vec::new(),
             default_open: false,
         }
     }
@@ -283,6 +420,7 @@ mod tests {
                 forward_chain: "yummi_forward".to_string(),
                 nat_chain: "yummi_nat".to_string(),
                 interface: String::new(),
+                internal_interface: String::new(),
                 dns_resolvers: vec!["1.1.1.1".parse().unwrap()],
                 sandbox_ip: SANDBOX_IP.to_string(),
                 ttl_normalize: None,
@@ -626,5 +764,59 @@ mod tests {
         assert!(ruleset.contains("10.0.0.0/24 accept"));
         assert!(ruleset.contains("@allowed_targets accept"));
         assert!(ruleset.contains("@allowed_targets_v6 accept"));
+    }
+
+    #[test]
+    fn test_internal_interface_enforces_anti_spoofing_and_input_drop() {
+        let mut cfg = test_config();
+        cfg.network.internal_interface = "eth0".to_string();
+        let rules = Ruleset::new(&cfg);
+        let ruleset = render(&rules, EgressMode::BlockAll);
+
+        assert!(ruleset.contains("iifname != \"eth0\" accept"));
+        assert!(ruleset.contains("iifname \"eth0\" meta nfproto ipv6 counter drop"));
+        assert!(ruleset.contains("iifname \"eth0\" ip saddr != 172.20.0.10 counter drop"));
+        assert!(ruleset.contains("chain yummi_gateway_input"));
+        assert!(ruleset.contains("hook input"));
+        assert!(ruleset.contains("ip saddr 172.20.0.10 counter drop"));
+    }
+
+    #[test]
+    fn test_always_blocked_floor_and_manual_override_ordering() {
+        let mut cfg = test_config();
+        cfg.scope.block.push("10.0.0.0/8".parse().unwrap());
+        let rules = Ruleset::new(&cfg);
+        let p = EnforcementPlan {
+            mode: EgressMode::BlockExceptRules,
+            targets: vec![("10.0.0.5/32".parse().unwrap(), clock::unix_secs() + 120)],
+            manual_targets: vec![("10.0.0.5/32".parse().unwrap(), clock::unix_secs() + 120)],
+            default_open: false,
+        };
+        let ruleset = rules.render(&p);
+
+        // Unconditional floor includes CGNAT and IPv6 classes.
+        for must_drop in [
+            "ip daddr 127.0.0.0/8 drop",
+            "ip daddr 169.254.0.0/16 drop",
+            "ip daddr 100.64.0.0/10 drop",
+            "ip6 daddr ::1/128 drop",
+            "ip6 daddr fe80::/10 drop",
+            "ip6 daddr ::ffff:0:0/96 drop",
+        ] {
+            assert!(ruleset.contains(must_drop), "missing floor {must_drop}");
+        }
+
+        // Manual override sits AFTER unconditional floor and BEFORE configured RFC1918 block.
+        let floor_pos = ruleset.find("ip6 daddr ::ffff:0:0/96 drop").unwrap();
+        let manual_pos = ruleset.find("ip daddr @manual_targets accept").unwrap();
+        let block_pos = ruleset.find("ip daddr 10.0.0.0/8 drop").unwrap();
+        assert!(floor_pos < manual_pos && manual_pos < block_pos);
+
+        // BlockAll must never emit @manual_targets accept.
+        let lockdown = rules.render(&EnforcementPlan {
+            mode: EgressMode::BlockAll,
+            ..p
+        });
+        assert!(!lockdown.contains("@manual_targets accept"));
     }
 }

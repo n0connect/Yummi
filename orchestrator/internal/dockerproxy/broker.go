@@ -103,135 +103,128 @@ func denied(w http.ResponseWriter) {
 }
 
 func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !b.peers.Allows(r.RemoteAddr) {
+	path, query, ok := b.admitRequest(r)
+	if !ok {
 		denied(w)
 		return
 	}
-	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && (r.ContentLength != 0 || len(r.TransferEncoding) > 0) {
-		denied(w)
-		return
-	}
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		denied(w)
-		return
-	}
-	// Never normalize ambiguous paths into an allowed Docker operation.
-	path := r.URL.Path
-	if r.URL.EscapedPath() != path || strings.Contains(path, "//") || strings.Contains(path, "..") || strings.Contains(path, "\\") {
-		denied(w)
-		return
-	}
-	if versionPrefix.MatchString(path) {
-		path = versionPrefix.ReplaceAllString(path, "/")
-	}
-	if ((r.Method == http.MethodGet || r.Method == http.MethodHead) && path == "/_ping" || r.Method == http.MethodGet && path == "/version") && r.URL.RawQuery == "" {
-		b.proxy.ServeHTTP(w, r)
-		return
-	}
-	if r.Method == http.MethodGet && path == "/containers/"+b.container+"/json" && validQuery(query, map[string]bool{"size": true}) {
+	if b.isReadOnlyEndpoint(r, path, query) {
 		b.proxy.ServeHTTP(w, r)
 		return
 	}
 	if r.Method == http.MethodPost && path == "/containers/"+b.container+"/exec" && r.URL.RawQuery == "" {
-		data, err := readBody(w, r)
-		if err != nil {
-			denied(w)
-			return
-		}
-		cfg, err := validateCreate(data)
-		if err != nil {
-			denied(w)
-			return
-		}
-		if !b.reserve() {
-			logging.Refusal("sandbox exec refused", apperr.BrokerFull)
-			http.Error(w, "sandbox exec registry is full", http.StatusTooManyRequests)
-			return
-		}
-		defer func() { b.mu.Lock(); b.pending--; b.mu.Unlock() }()
-		replaceBody(r, cfg)
-		proxy := b.proxy
-		proxy.ModifyResponse = func(resp *http.Response) error {
-			if resp.StatusCode != http.StatusCreated {
-				return nil
-			}
-			data, err := io.ReadAll(io.LimitReader(resp.Body, 8193))
-			_ = resp.Body.Close()
-			if err != nil || len(data) > 8192 {
-				return apperr.New(apperr.BrokerUpstream, "invalid Docker exec response")
-			}
-			var result struct {
-				ID string `json:"Id"`
-			}
-			if err := json.Unmarshal(data, &result); err != nil || !execID.MatchString(result.ID) {
-				return apperr.New(apperr.BrokerUpstream, "invalid Docker exec ID")
-			}
-			b.mu.Lock()
-			b.issued[result.ID] = issuedExec{expires: time.Now().Add(execLifetime), tty: cfg.Tty}
-			b.mu.Unlock()
-			resp.Body = io.NopCloser(bytes.NewReader(data))
-			resp.ContentLength = int64(len(data))
-			return nil
-		}
-		proxy.ServeHTTP(w, r)
+		b.handleExecCreate(w, r)
 		return
 	}
+	b.handleExecOperation(w, r, path, query)
+}
+
+func (b *Broker) admitRequest(r *http.Request) (string, url.Values, bool) {
+	if !b.peers.Allows(r.RemoteAddr) {
+		return "", nil, false
+	}
+	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && (r.ContentLength != 0 || len(r.TransferEncoding) > 0) {
+		return "", nil, false
+	}
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return "", nil, false
+	}
+	// Never normalize ambiguous paths into an allowed Docker operation.
+	path := r.URL.Path
+	if r.URL.EscapedPath() != path || strings.Contains(path, "//") || strings.Contains(path, "..") || strings.Contains(path, "\\") {
+		return "", nil, false
+	}
+	if versionPrefix.MatchString(path) {
+		path = versionPrefix.ReplaceAllString(path, "/")
+	}
+	return path, query, true
+}
+
+func (b *Broker) isReadOnlyEndpoint(r *http.Request, path string, query url.Values) bool {
+	isPing := (r.Method == http.MethodGet || r.Method == http.MethodHead) && path == "/_ping"
+	isVersion := r.Method == http.MethodGet && path == "/version"
+	if (isPing || isVersion) && r.URL.RawQuery == "" {
+		return true
+	}
+	return r.Method == http.MethodGet &&
+		path == "/containers/"+b.container+"/json" &&
+		validQuery(query, map[string]bool{"size": true})
+}
+
+func (b *Broker) handleExecCreate(w http.ResponseWriter, r *http.Request) {
+	data, err := readBody(w, r)
+	if err != nil {
+		denied(w)
+		return
+	}
+	cfg, err := validateCreate(data)
+	if err != nil {
+		denied(w)
+		return
+	}
+	if !b.reserve() {
+		logging.Refusal("sandbox exec refused", apperr.BrokerFull)
+		http.Error(w, "sandbox exec registry is full", http.StatusTooManyRequests)
+		return
+	}
+	defer func() { b.mu.Lock(); b.pending--; b.mu.Unlock() }()
+	replaceBody(r, cfg)
+	proxy := b.proxy
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		return b.recordCreatedExec(resp, cfg.Tty)
+	}
+	proxy.ServeHTTP(w, r)
+}
+
+func (b *Broker) recordCreatedExec(resp *http.Response, tty bool) error {
+	if resp.StatusCode != http.StatusCreated {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 8193))
+	_ = resp.Body.Close()
+	if err != nil || len(data) > 8192 {
+		return apperr.New(apperr.BrokerUpstream, "invalid Docker exec response")
+	}
+	var result struct {
+		ID string `json:"Id"`
+	}
+	if err := json.Unmarshal(data, &result); err != nil || !execID.MatchString(result.ID) {
+		return apperr.New(apperr.BrokerUpstream, "invalid Docker exec ID")
+	}
+	b.mu.Lock()
+	b.issued[result.ID] = issuedExec{expires: time.Now().Add(execLifetime), tty: tty}
+	b.mu.Unlock()
+	resp.Body = io.NopCloser(bytes.NewReader(data))
+	resp.ContentLength = int64(len(data))
+	return nil
+}
+
+func (b *Broker) handleExecOperation(w http.ResponseWriter, r *http.Request, path string, query url.Values) {
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	if len(parts) != 3 || parts[0] != "exec" || !execID.MatchString(parts[1]) {
 		denied(w)
 		return
 	}
-	issued, ok := b.lookup(parts[1])
+	id, op := parts[1], parts[2]
+	issued, ok := b.lookup(id)
 	if !ok {
 		denied(w)
 		return
 	}
 	proxy := b.proxy
 	switch {
-	case r.Method == http.MethodGet && parts[2] == "json" && r.URL.RawQuery == "":
+	case r.Method == http.MethodGet && op == "json" && r.URL.RawQuery == "":
 		proxy.ModifyResponse = func(resp *http.Response) error {
-			if resp.StatusCode != http.StatusOK {
-				return nil
-			}
-			data, err := io.ReadAll(io.LimitReader(resp.Body, maxInspectBody+1))
-			_ = resp.Body.Close()
-			if err != nil || len(data) > maxInspectBody {
-				return apperr.New(apperr.BrokerUpstream, "invalid Docker exec inspection")
-			}
-			var state struct {
-				ID      string
-				Running *bool
-			}
-			if err := json.Unmarshal(data, &state); err != nil || state.ID != parts[1] || state.Running == nil {
-				return apperr.New(apperr.BrokerUpstream, "invalid Docker exec inspection state")
-			}
-			if !*state.Running {
-				b.markCompleted(parts[1])
-			}
-			resp.Body = io.NopCloser(bytes.NewReader(data))
-			resp.ContentLength = int64(len(data))
-			return nil
+			return b.inspectExecResponse(resp, id)
 		}
-	case r.Method == http.MethodPost && parts[2] == "start" && r.URL.RawQuery == "":
-		data, err := readBody(w, r)
-		if err != nil {
-			denied(w)
+	case r.Method == http.MethodPost && op == "start" && r.URL.RawQuery == "":
+		if !b.prepareExecStart(w, r, issued.tty) {
 			return
 		}
-		var start struct {
-			Detach      bool
-			Tty         bool
-			ConsoleSize *[2]uint `json:",omitempty"`
-		}
-		if err := strictObject(data, &start, "Detach", "Tty", "ConsoleSize"); err != nil || start.Tty != issued.tty {
-			denied(w)
-			return
-		}
-		replaceBody(r, start)
-		b.pin(parts[1])
-		defer b.unpin(parts[1])
-	case r.Method == http.MethodPost && parts[2] == "resize" && validResize(query):
+		b.pin(id)
+		defer b.unpin(id)
+	case r.Method == http.MethodPost && op == "resize" && validResize(query):
 		if r.ContentLength != 0 || len(r.TransferEncoding) > 0 {
 			denied(w)
 			return
@@ -241,6 +234,49 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	proxy.ServeHTTP(w, r)
+}
+
+func (b *Broker) inspectExecResponse(resp *http.Response, id string) error {
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxInspectBody+1))
+	_ = resp.Body.Close()
+	if err != nil || len(data) > maxInspectBody {
+		return apperr.New(apperr.BrokerUpstream, "invalid Docker exec inspection")
+	}
+	var state struct {
+		ID      string
+		Running *bool
+	}
+	if err := json.Unmarshal(data, &state); err != nil || state.ID != id || state.Running == nil {
+		return apperr.New(apperr.BrokerUpstream, "invalid Docker exec inspection state")
+	}
+	if !*state.Running {
+		b.markCompleted(id)
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(data))
+	resp.ContentLength = int64(len(data))
+	return nil
+}
+
+func (b *Broker) prepareExecStart(w http.ResponseWriter, r *http.Request, expectedTTY bool) bool {
+	data, err := readBody(w, r)
+	if err != nil {
+		denied(w)
+		return false
+	}
+	var start struct {
+		Detach      bool
+		Tty         bool
+		ConsoleSize *[2]uint `json:",omitempty"`
+	}
+	if err := strictObject(data, &start, "Detach", "Tty", "ConsoleSize"); err != nil || start.Tty != expectedTTY {
+		denied(w)
+		return false
+	}
+	replaceBody(r, start)
+	return true
 }
 
 func (b *Broker) pruneLocked() {

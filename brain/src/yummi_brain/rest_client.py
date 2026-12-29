@@ -121,7 +121,7 @@ class YummiClient:
     async def add_temporary_rule(self, network: str, reason: str, ttl_secs: int = 300) -> dict[str, Any]:
         return await self._request(
             "POST", "/api/v1/gateway/rules",
-            json={"network": network, "ttl_secs": ttl_secs, "reason": reason},
+            json={"network": network, "ttl_secs": ttl_secs, "reason": reason, "source": "agent"},
         )
 
     async def read_gateway_audit(self, limit: int = 20) -> dict[str, Any]:

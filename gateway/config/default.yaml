@@ -51,7 +51,9 @@ ipc:
 watchdog:
   heartbeat_path: "/run/yummi/gateway.heartbeat"
   heartbeat_interval_secs: 5
-  max_memory_mb: 512
+  # Keep below docker-compose.yml's 256m container ceiling so the watchdog can
+  # flush the SQLite WAL audit log cleanly before the kernel OOM killer fires.
+  max_memory_mb: 192
 
 network:
   table_name: "yummi_gateway"

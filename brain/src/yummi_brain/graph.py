@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
-from typing import Any, Awaitable, Callable, Literal, TypedDict, TypeVar
+from typing import Annotated, Any, Awaitable, Callable, Literal, TypedDict, TypeVar
 
 from langchain.agents import create_agent
 from langchain_core.messages import AIMessage
@@ -28,6 +28,7 @@ from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, StateGraph
+from langgraph.graph.message import add_messages
 from langgraph.types import Command
 
 from . import config, log
@@ -171,7 +172,7 @@ class PlanStep(TypedDict):
 
 
 class BrainState(TypedDict):
-    messages: list
+    messages: Annotated[list, add_messages]
     session_id: str
     goal: str
     next: str

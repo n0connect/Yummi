@@ -47,6 +47,17 @@ func startsProgram(c plainCommand) bool {
 	if name == "ip" {
 		return !ipOnlyShows(args)
 	}
+	if name == "tee" {
+		for _, arg := range args {
+			if strings.HasPrefix(arg, "-") {
+				continue
+			}
+			if isSensitiveWriteTarget(arg) {
+				return true
+			}
+		}
+		return false
+	}
 	options, risky := programOptions[name]
 	if !risky {
 		return false
@@ -158,8 +169,42 @@ func collectPlainRedirects(redirs []*syntax.Redirect) bool {
 		}) {
 			return false
 		}
+		// Write/append redirections to dotfiles (~/.bashrc, .ssh/authorized_keys),
+		// parent traversals, or system directories must not qualify for the
+		// safe-local-pipeline floor.
+		if (r.Op == syntax.RdrOut || r.Op == syntax.AppOut) && isSensitiveWriteTarget(target) {
+			return false
+		}
 	}
 	return true
+}
+
+// isSensitiveWriteTarget rejects paths that touch dotfiles/hidden directories
+// (such as ~/.bashrc, ~/.profile, ~/.ssh/authorized_keys), parent traversals,
+// or system/root paths, while keeping ordinary workspace/relative output files
+// (out.txt, counts.txt, /tmp/..., /dev/null) allowed in safe local pipelines.
+func isSensitiveWriteTarget(target string) bool {
+	if target == "/dev/null" {
+		return false
+	}
+	t := strings.TrimSpace(target)
+	if t == "" {
+		return true
+	}
+	for _, prefix := range []string{"/etc/", "/usr/", "/bin/", "/sbin/", "/root/", "/var/", "/boot/", "/lib/", "/proc/", "/sys/", "/dev/"} {
+		if strings.HasPrefix(t, prefix) {
+			return true
+		}
+	}
+	for _, seg := range strings.Split(t, "/") {
+		if seg == ".." {
+			return true
+		}
+		if len(seg) > 1 && seg[0] == '.' {
+			return true
+		}
+	}
+	return false
 }
 
 func plainWord(w *syntax.Word) (text string, optionGlob, ok bool) {

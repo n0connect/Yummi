@@ -127,6 +127,7 @@ func (b *Bridge) ExecStream(ctx context.Context, command string, onChunk func(so
 		"exec",
 		"--user", "1000:1000",
 		b.container,
+		"/usr/bin/env", "-u", "YUMMI_WEB_SEARCH_API_KEY",
 		"/bin/bash", "-lc", command,
 	}
 

@@ -61,6 +61,10 @@ pub struct EnforcementPlan {
     /// Networks opened at runtime, with their expiry (Unix seconds). The static
     /// allow list is part of the gateway's configuration and not repeated here.
     pub targets: Vec<(IpNet, i64)>,
+    /// Operator-added manual allow overrides (`RuleSource::Manual`), which may
+    /// carve out configured `scope.block` ranges (never the unconditional
+    /// `is_always_blocked` floor) in non-lockdown modes.
+    pub manual_targets: Vec<(IpNet, i64)>,
     /// `policy.default_allow` with no allow rule in force: every destination
     /// that is not blocked counts as allowed.
     pub default_open: bool,
@@ -72,6 +76,7 @@ impl EnforcementPlan {
         Self {
             mode: EgressMode::BlockAll,
             targets: Vec::new(),
+            manual_targets: Vec::new(),
             default_open: false,
         }
     }
@@ -138,6 +143,12 @@ impl PolicyState {
                 .filter(|r| !r.is_expired(now))
                 .filter_map(|r| Some((r.network, r.expires_at?)))
                 .collect(),
+            manual_targets: self
+                .allow_rules
+                .iter()
+                .filter(|r| !r.is_expired(now) && r.source == RuleSource::Manual)
+                .filter_map(|r| Some((r.network, r.expires_at?)))
+                .collect(),
             default_open: self.default_allow && !self.has_active_allow(now),
         }
     }
@@ -154,13 +165,20 @@ impl PolicyState {
 fn is_always_blocked(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
-            v4.is_loopback() || v4.is_multicast() || v4.is_link_local() || v4.is_unspecified()
+            let octets = v4.octets();
+            let is_cgnat = octets[0] == 100 && (octets[1] & 0xc0) == 64; // 100.64.0.0/10
+            v4.is_loopback()
+                || v4.is_multicast()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || is_cgnat
         }
         IpAddr::V6(v6) => {
             v6.is_loopback()
                 || v6.is_multicast()
                 || v6.is_unspecified()
                 || (v6.segments()[0] & 0xffc0 == 0xfe80) // fe80::/10 link-local
+                || v6.to_ipv4_mapped().is_some() // ::ffff:0:0/96
         }
     }
 }

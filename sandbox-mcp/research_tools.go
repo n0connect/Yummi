@@ -27,22 +27,66 @@ type researchReport struct {
 	TotalChars int                `json:"total_chars,omitempty"`
 }
 
-const webSearchStatePath = "/tmp/yummi_web_search_state"
+// sandboxWebSearchAPIKey is captured once at startup and removed from the
+// process environment so child processes (nmap, tmux, chromium, rea, burp)
+// never inherit provider credentials.
+var sandboxWebSearchAPIKey = func() string {
+	key := os.Getenv("YUMMI_WEB_SEARCH_API_KEY")
+	_ = os.Unsetenv("YUMMI_WEB_SEARCH_API_KEY")
+	return key
+}()
 
-func researchEnabled() bool {
-	if data, err := os.ReadFile(webSearchStatePath); err == nil {
-		val := strings.ToLower(strings.TrimSpace(string(data)))
-		if val == "false" || val == "0" || val == "disabled" || val == "off" {
-			return false
-		}
-		if val == "true" || val == "1" || val == "enabled" || val == "on" {
-			return true
-		}
-		return false // Corrupt explicit state must never fall back to enabled.
-	} else if !os.IsNotExist(err) {
-		return false
+func webSearchAPIKey() string {
+	if key := os.Getenv("YUMMI_WEB_SEARCH_API_KEY"); key != "" {
+		return key
 	}
-	return os.Getenv("YUMMI_WEB_SEARCH_ENABLED") == "true"
+	return sandboxWebSearchAPIKey
+}
+
+// researchEnabled checks the orchestrator's read-only policy listener
+// (172.20.0.3:9081/v1/web-search-policy) first so sandbox UID 1000 processes
+// cannot tamper with a /tmp state file to re-enable web research. If the
+// policy endpoint is unreachable (e.g. networkless unit/Docker tests), it falls
+// back strictly to the startup environment flag (default false).
+func researchEnabled(ctx context.Context) bool {
+	if enabled, ok := getOrchestratorWebSearchPolicy(ctx); ok {
+		return enabled
+	}
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("YUMMI_WEB_SEARCH_ENABLED")))
+	return v == "true" || v == "1" || v == "enabled" || v == "on"
+}
+
+func getOrchestratorWebSearchPolicy(ctx context.Context) (bool, bool) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	client := &http.Client{
+		Timeout:   2 * time.Second,
+		Transport: &http.Transport{Proxy: nil},
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return newFailure(codeResearchSource, "policy redirects refused")
+		},
+	}
+	defer client.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://172.20.0.3:9081/v1/web-search-policy", nil)
+	if err != nil {
+		return false, false
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false, false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return false, false
+	}
+	var payload struct {
+		Enabled bool `json:"enabled"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 1024)).Decode(&payload) != nil {
+		return false, false
+	}
+	return payload.Enabled, true
 }
 
 func researchJSON(report researchReport) (*mcp.CallToolResult, any, error) {
@@ -65,10 +109,10 @@ func webSearchHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec
 	if err := requireSandboxRuntime(); err != nil {
 		return failResult(err)
 	}
-	if !researchEnabled() {
+	if !researchEnabled(ctx) {
 		return failResult(newFailure(codeResearchOff, "Web search is disabled by the operator. Ask the operator for permission to enable web search in chat if research is needed."))
 	}
-	key := os.Getenv("YUMMI_WEB_SEARCH_API_KEY")
+	key := webSearchAPIKey()
 	model := os.Getenv("YUMMI_WEB_SEARCH_MODEL")
 	if key == "" || model == "" {
 		return failResult(newFailure(codeResearchOff, "Web search provider credential/model missing in sandbox configuration."))
@@ -241,7 +285,7 @@ func webFetchHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.
 	if err := requireSandboxRuntime(); err != nil {
 		return failResult(err)
 	}
-	if !researchEnabled() {
+	if !researchEnabled(ctx) {
 		return failResult(newFailure(codeResearchOff, "Web search is disabled by the operator. Ask the operator for permission to enable web search in chat if research is needed."))
 	}
 	u, err := validateResearchURL(args.URL)

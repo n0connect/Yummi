@@ -78,4 +78,8 @@ chown -R 1000:1000 /home/pentester
 echo "[sandbox] starting supervised desktop stack (Xtigervnc + XFCE + websockify)..."
 echo "[sandbox] ready — $(nmap --version 2>&1 | head -1)"
 
+# Strip web-search credentials from the desktop/supervisord process tree so
+# operator desktop shells and GUI apps do not inherit provider keys.
+unset YUMMI_WEB_SEARCH_API_KEY
+
 exec /usr/bin/supervisord -n -c /etc/supervisor/conf.d/yummi-desktop.conf
