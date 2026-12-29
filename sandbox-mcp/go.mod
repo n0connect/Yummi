@@ -3,9 +3,10 @@ module github.com/n0connect/yummi/sandbox-mcp
 go 1.27.5
 
 require (
+	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.3
 	github.com/go-rod/rod v0.116.2
 	github.com/go-rod/stealth v0.4.9
-	github.com/modelcontextprotocol/go-sdk v1.7.0
+	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/n0connect/yummi/shared v0.0.0
 	github.com/ysmood/gson v0.7.3
 	golang.org/x/net v0.65.0
@@ -13,7 +14,6 @@ require (
 
 require (
 	github.com/JohannesKaufmann/dom v0.3.2 // indirect
-	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.3 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/segmentio/asm v1.1.3 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
