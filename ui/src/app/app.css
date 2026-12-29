@@ -995,16 +995,34 @@ select {
 }
 .launch-mode-label { color: var(--text-primary); font-size: var(--text-sm); font-weight: 600; }
 .launch-mode-hint { color: var(--text-tertiary); font-size: var(--text-xs); line-height: 1.45; }
-.launch-mode:hover { background: var(--wash-soft); }
+.launch-mode:hover { background: var(--wash-soft); border-color: var(--border-strong); box-shadow: none; }
+.launch-mode:active { transform: none; }
 .launch-mode.is-active { border-color: var(--accent); background: var(--accent-soft); }
 .chat-starters { display: flex; flex-direction: column; margin-top: var(--space-xl); }
 .chat-starter {
-  padding: 9px 2px;
-  background: transparent; border: none; border-top: 1px solid var(--border-subtle); border-radius: 0;
-  color: var(--text-secondary); font-family: var(--font-sans); font-size: var(--text-sm);
-  text-align: left; cursor: pointer;
+  padding: 9px 10px;
+  margin: 0 -10px;
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--transition-fast), background var(--transition-fast);
 }
-.chat-starter:hover { color: var(--accent); }
+.chat-starter:hover {
+  background: var(--wash-soft);
+  color: var(--text-primary);
+  box-shadow: none;
+}
+.chat-starter:active {
+  background: var(--wash-medium);
+  transform: none;
+}
 @media (max-width: 560px) { .launch-modes { grid-template-columns: 1fr; } }
 
 /* History load state — distinguishes "still loading" / "failed, retry" from
@@ -1094,6 +1112,28 @@ button:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
   flex-wrap: wrap;
   gap: var(--space-md);
   flex-shrink: 0;
+}
+
+.ctx-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 60%;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.ctx-model .dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+}
+
+.ctx-model-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ctx-meter {

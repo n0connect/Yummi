@@ -20,6 +20,7 @@ import type { Message } from './messageTypes'
 import { OperatorDock } from './OperatorDock'
 import { TurnStatusLine } from './TurnStatusLine'
 import { useApprovalMode, useContextWindow, useWebSearch } from './useAgentSettings'
+import { useSystemStatus } from '../system/useSystemStatus'
 import { useChatTurn } from './useChatTurn'
 import { useConversation } from './useConversation'
 import { useCurrentSession } from './useCurrentSession'
@@ -60,6 +61,15 @@ export function AssistantPanel({
   const { isLoading } = turn
   const approval = useApprovalMode(append)
   const contextWindow = useContextWindow()
+  const systemStatus = useSystemStatus()
+  const conductor = systemStatus?.modules?.find(m => m.name === 'conductor')
+  const activeModel = conductor
+    ? {
+        backend: typeof conductor.meta?.backend === 'string' ? conductor.meta.backend : undefined,
+        model: typeof conductor.meta?.model === 'string' ? conductor.meta.model : undefined,
+        status: conductor.status,
+      }
+    : null
   const webSearch = useWebSearch(append)
   const attachments = useAttachments(focusInput)
   const conversation = useConversation({
@@ -247,6 +257,7 @@ export function AssistantPanel({
           charCount={charCount}
           countedTokens={turn.contextTokens}
           contextWindow={contextWindow}
+          activeModel={activeModel}
         >
           {turn.status && !isLoading && <TurnStatusLine status={turn.status} />}
           {actionCount > 0 && (

@@ -78,4 +78,17 @@ describe('ContextBar', () => {
     rerender(select('auto'))
     expect(screen.getByText(t('contextBar.autoHint'))).toBeTruthy()
   })
+
+  it('displays the active backend and model on the left side when provided', () => {
+    const { container } = render(
+      <ContextBar
+        charCount={40}
+        contextWindow={32768}
+        activeModel={{ backend: 'ollama', model: 'gpt-oss:20b', status: 'healthy' }}
+      />
+    )
+
+    expect(container.textContent).toContain('ollama · gpt-oss:20b')
+    expect(container.querySelector('.ctx-model .dot-ok')).toBeTruthy()
+  })
 })

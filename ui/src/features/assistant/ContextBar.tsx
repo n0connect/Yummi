@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { t } from '../../shared/i18n/strings'
+import { dotClass } from '../../shared/lib/statusDot'
 
 function formatContextWindow(tokens: number): string {
   if (tokens >= 1_000_000) {
@@ -11,6 +12,12 @@ function formatContextWindow(tokens: number): string {
   return String(tokens)
 }
 
+type ActiveModelInfo = {
+  backend?: string
+  model?: string
+  status?: string
+}
+
 type Props = {
   /** All message text concatenated (for rough token estimation). */
   charCount: number
@@ -18,11 +25,13 @@ type Props = {
   countedTokens?: number | null
   /** Real resolved context window from the active backend; null when unknown. */
   contextWindow: number | null
-  /** What else belongs on the line, after the context. */
+  /** Active conductor backend/model shown on the left edge of the footer. */
+  activeModel?: ActiveModelInfo | null
+  /** What else belongs on the line, before the context meter. */
   children?: ReactNode
 }
 
-export function ContextBar({ charCount, countedTokens, contextWindow, children }: Props): JSX.Element {
+export function ContextBar({ charCount, countedTokens, contextWindow, activeModel, children }: Props): JSX.Element {
   // ≈4 chars per token until the model has counted (BPE average).
   const exact = countedTokens != null
   const tokens = countedTokens ?? Math.max(0, Math.round(charCount / 4))
@@ -30,6 +39,7 @@ export function ContextBar({ charCount, countedTokens, contextWindow, children }
   const usedLabel = exact ? amount : `~${amount}`
   const knownWindow = contextWindow != null && contextWindow > 0 ? contextWindow : null
   const fillPct = knownWindow !== null ? Math.min(100, (tokens / knownWindow) * 100) : null
+  const modelLabel = [activeModel?.backend, activeModel?.model].filter(Boolean).join(' · ')
 
   const fillColor =
     fillPct !== null && fillPct > 85 ? 'var(--red)' :
@@ -38,6 +48,12 @@ export function ContextBar({ charCount, countedTokens, contextWindow, children }
 
   return (
     <div className="ctx-bar">
+      {modelLabel && (
+        <span className="ctx-model" title={modelLabel}>
+          <span className={`dot ${dotClass(activeModel?.status ?? 'unknown')}`} aria-hidden="true" />
+          <span className="ctx-model-text ctx-mono">{modelLabel}</span>
+        </span>
+      )}
       {children}
       <div className="ctx-meter">
         <span className="ctx-chip">
