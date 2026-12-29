@@ -104,3 +104,16 @@ func TestSaveAssetDeduplicatesRepeatedIngest(t *testing.T) {
 		t.Fatalf("expected 2 deduplicated assets (1 IP + 1 port), got %d: %+v", len(assets), assets)
 	}
 }
+
+func TestIngestToolOutputIgnoresSandboxSelfAddresses(t *testing.T) {
+	ctx := context.Background()
+	s := memStore(t)
+
+	s.IngestToolOutput(ctx, "s1", "nmap -sV 127.0.0.1", "5901/tcp open vnc\n", "agent")
+	s.IngestToolOutput(ctx, "s1", "nmap -sV 172.20.0.10", "5901/tcp open vnc\n", "agent")
+	s.IngestToolOutput(ctx, "s1", "httpx -u http://localhost:6080", "http://localhost:6080/vnc.html\n", "agent")
+
+	if nodes := s.ListGraphNodes("s1", "", ""); len(nodes) != 0 {
+		t.Fatalf("expected sandbox/loopback introspection to be ignored, got %+v", nodes)
+	}
+}

@@ -12,15 +12,21 @@ const WordlistDir = "/wordlists"
 
 // WordlistPath is the file that a wordlist name means in dir. A name that leaves dir
 // is refused, so that no other file of the sandbox can pass for a wordlist.
+// An absolute path already prefixed with dir (e.g. "/wordlists/common.txt") is
+// normalized to its relative portion before the same confinement check runs.
 func WordlistPath(dir, name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", errors.New("wordlist is required")
 	}
-	if clean := filepath.Clean(name); clean != "." && filepath.IsLocal(clean) {
+	candidate := name
+	if prefix := strings.TrimRight(filepath.Clean(dir), "/") + "/"; strings.HasPrefix(candidate, prefix) {
+		candidate = strings.TrimPrefix(candidate, prefix)
+	}
+	if clean := filepath.Clean(candidate); clean != "." && filepath.IsLocal(clean) {
 		return filepath.Join(dir, clean), nil
 	}
-	return "", fmt.Errorf("invalid wordlist path %q", name)
+	return "", fmt.Errorf("invalid wordlist path %q (use a filename under %s, e.g. common.txt)", name, dir)
 }
 
 // builder puts a command line together. Its first error stays, and the command is

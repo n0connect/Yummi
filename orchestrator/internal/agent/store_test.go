@@ -371,3 +371,28 @@ func TestLoadFromDBMigratesLegacyStepBudgetPause(t *testing.T) {
 		t.Fatalf("legacy-question unexpectedly got PauseStepBudget")
 	}
 }
+
+func TestStorePersistsAmendedStepBudgetAcrossReload(t *testing.T) {
+	db := databasetest.New(t)
+	s, err := NewStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk, err := s.Create("sess-budget", "multi-part goal", 15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Amend(tk.ID, func(t *Task) { t.StepBudget = 78 })
+
+	reloaded, err := NewStore(db)
+	if err != nil {
+		t.Fatalf("reload store: %v", err)
+	}
+	got, ok := reloaded.Get(tk.ID)
+	if !ok {
+		t.Fatal("task missing after reload")
+	}
+	if got.StepBudget != 78 {
+		t.Fatalf("StepBudget after reload = %d, want 78", got.StepBudget)
+	}
+}

@@ -411,8 +411,8 @@ func (s *Store) persist(t Task) error {
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 			status=excluded.status, plan=excluded.plan, steps_used=excluded.steps_used,
-			summary=excluded.summary, findings=excluded.findings, question=excluded.question,
-			last_error=excluded.last_error, checkpoint=excluded.checkpoint,
+			step_budget=excluded.step_budget, summary=excluded.summary, findings=excluded.findings,
+			question=excluded.question, last_error=excluded.last_error, checkpoint=excluded.checkpoint,
 			tokens_used=excluded.tokens_used, finding_records=excluded.finding_records, updated_at=excluded.updated_at`,
 		t.ID, t.SessionID, t.Goal, string(t.Status), string(plan), t.StepsUsed,
 		t.StepBudget, t.Summary, string(findings), t.Question, t.LastError,

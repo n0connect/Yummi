@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -305,10 +306,26 @@ func (s *Store) RenderGraphSummary(sessionID string, maxChars int) string {
 }
 
 var (
-	nmapPortRe   = regexp.MustCompile(`(?m)^(\d{1,5})/(tcp|udp)\s+open\s+(\S+)(?:\s+(.*))?$`)
-	nucleiHitRe  = regexp.MustCompile(`(?m)^\[([a-zA-Z0-9._:-]+)\]\s+\[([^\]]+)\]\s+\[(info|low|medium|high|critical)\]\s+(\S+)`)
-	httpURLHitRe = regexp.MustCompile(`https?://[a-zA-Z0-9._-]+(?::\d{1,5})?(?:/[^\s"'<>]*)?`)
+	nmapPortRe           = regexp.MustCompile(`(?m)^(\d{1,5})/(tcp|udp)\s+open\s+(\S+)(?:\s+(.*))?$`)
+	nucleiHitRe          = regexp.MustCompile(`(?m)^\[([a-zA-Z0-9._:-]+)\]\s+\[([^\]]+)\]\s+\[(info|low|medium|high|critical)\]\s+(\S+)`)
+	httpURLHitRe         = regexp.MustCompile(`https?://[a-zA-Z0-9._-]+(?::\d{1,5})?(?:/[^\s"'<>]*)?`)
+	sandboxControlPrefix = netip.MustParsePrefix("172.20.0.0/24")
 )
+
+// isLocalSandboxAddress reports whether host refers to the sandbox's own
+// loopback or Yummi's internal Docker control subnet (172.20.0.0/24) so
+// self-introspection never pollutes the engagement's Attack Graph.
+func isLocalSandboxAddress(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "" || h == "localhost" || h == "localhost.localdomain" {
+		return true
+	}
+	addr, err := netip.ParseAddr(h)
+	if err != nil {
+		return false
+	}
+	return addr.IsLoopback() || addr.IsUnspecified() || sandboxControlPrefix.Contains(addr)
+}
 
 // IngestToolOutput deterministically parses structured discoveries from common
 // pentest tool outputs (nmap, nuclei, httpx/whatweb/gobuster/ffuf) into the
@@ -321,6 +338,9 @@ func (s *Store) IngestToolOutput(ctx context.Context, sessionID, command, output
 		source = "agent"
 	}
 	target := scope.ExtractTarget(command)
+	if isLocalSandboxAddress(target) {
+		target = ""
+	}
 	if target != "" {
 		_ = s.UpsertNode(ctx, GraphNode{
 			SessionID: sessionID, CanonicalKey: "host:" + strings.ToLower(target), Kind: "host", Label: target, Source: source,
@@ -395,7 +415,7 @@ func (s *Store) ingestHTTPEndpoints(ctx context.Context, sessionID, command, out
 	seen := make(map[string]bool)
 	for _, rawURL := range httpURLHitRe.FindAllString(output, 25) {
 		u, err := url.Parse(rawURL)
-		if err != nil || u.Hostname() == "" {
+		if err != nil || u.Hostname() == "" || isLocalSandboxAddress(u.Hostname()) {
 			continue
 		}
 		clean := u.Scheme + "://" + u.Host + u.Path

@@ -22,9 +22,12 @@ import (
 // attempt starts from a summary.
 
 const (
-	// The conversation is summarized when it fills this part of the window. The rest
-	// is for the next answer and for the summary itself.
+	// contextShareNum/contextShareDen is the share of a model's context window at
+	// which proactive summarization triggers; maxProactiveCompactTokens caps that
+	// threshold so very large windows (e.g. 1M tokens) still compact stale history
+	// instead of re-sending hundreds of thousands of tokens every turn.
 	contextShareNum, contextShareDen = 4, 5
+	maxProactiveCompactTokens        = 96_000
 	// minCompactMessages is how long a conversation has to be to gain anything. When
 	// the instructions alone fill a small window, a summary would come every turn.
 	minCompactMessages = 7
@@ -50,11 +53,12 @@ func newCompactor(ctx context.Context, x *run, chat model.BaseChatModel) (adk.Ch
 		return nil, nil
 	}
 	once := 1
+	triggerTokens := min(x.cfg.ModelNumCtx*contextShareNum/contextShareDen, maxProactiveCompactTokens)
 	return summarization.New(ctx, &summarization.Config{
 		Model:           chat,
 		UserInstruction: summaryRequest,
 		TokenCounter:    contextTokens,
-		Trigger:         &summarization.TriggerCondition{ContextTokens: x.cfg.ModelNumCtx * contextShareNum / contextShareDen},
+		Trigger:         &summarization.TriggerCondition{ContextTokens: triggerTokens},
 		// A summary that fails must not end the task: the work log stands in for it.
 		Failover: &summarization.FailoverConfig{
 			MaxRetries: &once,
