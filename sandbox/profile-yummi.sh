@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # yummi-pwnbox workbench environment — copied to /etc/profile.d/yummi-pwnbox.sh.
 #
 # Lives here, not in ~/.bashrc: Kali's stock .bashrc returns early for

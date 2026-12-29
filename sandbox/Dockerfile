@@ -28,9 +28,12 @@ FROM golang:1.27.5-bookworm AS mcpbuilder
 WORKDIR /build
 COPY sandbox-mcp/go.mod sandbox-mcp/go.sum ./
 COPY shared/ /shared/
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
 COPY sandbox-mcp/*.go ./
-RUN CGO_ENABLED=0 go build -trimpath -o /out/yummi-sandbox-mcp .
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -o /out/yummi-sandbox-mcp .
 
 # ── recontools stage: modern bug-bounty recon binaries not in Kali apt ───────
 # ProjectDiscovery's httpx/dnsx/alterx and lc/gau give the senior recon
@@ -57,11 +60,11 @@ RUN go install github.com/PentestPad/subzy@v1.2.1
 # the stage's own CGO_ENABLED=0 default excludes them entirely ("build
 # constraints exclude all Go files"), so this one install needs cgo back
 # on. The golang:*-bookworm builder image ships gcc for exactly this.
-RUN CGO_ENABLED=1 go install github.com/BishopFox/jsluice/cmd/jsluice@v0.0.0-20240110145140-0ddfab153e06
-RUN go install github.com/hahwul/dalfox/v2@v2.13.2
-RUN go install github.com/lc/gau/v2/cmd/gau@v2.2.4
-RUN go install github.com/jpillora/chisel@v1.13.1
-RUN go install github.com/ropnop/kerbrute@v1.0.3
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=1 go install github.com/BishopFox/jsluice/cmd/jsluice@v0.0.0-20240110145140-0ddfab153e06
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build go install github.com/hahwul/dalfox/v2@v2.13.2
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build go install github.com/lc/gau/v2/cmd/gau@v2.2.4
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build go install github.com/jpillora/chisel@v1.13.1
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build go install github.com/ropnop/kerbrute@v1.0.3
 
 # ── burpmcp stage: Burp Suite's own MCP extension, built from source ─────────
 # PortSwigger removed every release and tag of this repository, which turned the

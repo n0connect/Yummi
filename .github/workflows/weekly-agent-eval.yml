@@ -43,11 +43,11 @@ jobs:
           ollama pull qwen3:4b
 
       - name: Build stack images
-        run: docker compose build gateway sandbox orchestrator docker-proxy
+        run: docker compose build gateway sandbox orchestrator docker-proxy yummi-ui
 
-      - name: Start stack (headless, no UI needed for eval)
+      - name: Start stack (UI nginx publishes host :9080)
         run: |
-          docker compose up -d gateway sandbox orchestrator docker-proxy
+          docker compose up -d gateway sandbox orchestrator docker-proxy yummi-ui
           for _ in $(seq 1 60); do curl -sf http://127.0.0.1:9080/api/v1/system/status >/dev/null 2>&1 && break; sleep 2; done
           curl -sf http://127.0.0.1:9080/api/v1/system/status || { echo "orchestrator did not come up"; docker compose logs; exit 1; }
 

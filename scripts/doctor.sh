@@ -64,8 +64,8 @@ done
 
 
 if [[ -f .yummi.conf ]]; then
-  # shellcheck source=/dev/null
   set +u
+  # shellcheck source=/dev/null
   source .yummi.conf
   set -u
 fi

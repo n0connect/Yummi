@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # --- Build stage ---
 # Must track orchestrator/go.mod's own `go` directive exactly — GOTOOLCHAIN
 # defaults to local in this image, so `go mod download` hard-fails instead of
@@ -8,15 +9,19 @@ FROM golang:1.27.5-trixie AS builder
 
 WORKDIR /build
 
-# Cache dependencies separately
+# Cache dependencies separately (BuildKit cache mount makes downloads resumable
+# across transient proxy.golang.org resets and speeds up rebuilds).
 COPY orchestrator/go.mod orchestrator/go.sum ./
 COPY shared/go.mod shared/go.sum /shared/
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
 
 # Build binary (CGO required for go-sqlite3)
 COPY shared/ /shared/
 COPY orchestrator/ ./
-RUN CGO_ENABLED=1 GOOS=linux go build \
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=1 GOOS=linux go build \
     -trimpath \
     -ldflags "-s -w" \
     -o /bin/yummi-orchestrator \

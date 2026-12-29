@@ -23,7 +23,6 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/executor"
 	"github.com/n0connect/yummi/orchestrator/internal/gateway"
-	"github.com/n0connect/yummi/orchestrator/internal/session"
 )
 
 // This adapter only translates method signatures to the real SDK session.

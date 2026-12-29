@@ -56,7 +56,7 @@ OLLAMA_MODEL="${YUMMI_OLLAMA_MODEL:-gpt-oss:20b}"
 # match on "qwen3" would treat qwen3:8b as satisfying a request for
 # qwen3:14b (or vice versa), silently skipping the pull of the tag actually
 # needed and leaving the wrong size on disk.
-if ! ollama list 2>/dev/null | grep -q "^${OLLAMA_MODEL}"; then
+if ! grep -q "^${OLLAMA_MODEL}" < <(ollama list 2>/dev/null); then
   echo "Pulling ${OLLAMA_MODEL} (this may take a few minutes)..."
   ollama pull "${OLLAMA_MODEL}"
 else
@@ -68,7 +68,7 @@ fi
 # fails or is skipped, the orchestrator degrades to StructuredRetrieval —
 # never fatal, so failure here doesn't fail the install.
 OLLAMA_EMBED_MODEL="${YUMMI_OLLAMA_EMBED_MODEL:-nomic-embed-text}"
-if ! ollama list 2>/dev/null | grep -q "${OLLAMA_EMBED_MODEL%%:*}"; then
+if ! grep -q "${OLLAMA_EMBED_MODEL%%:*}" < <(ollama list 2>/dev/null); then
   echo "Pulling ${OLLAMA_EMBED_MODEL} (embedding model for semantic retrieval)..."
   ollama pull "${OLLAMA_EMBED_MODEL}" || echo "Embedding model pull failed; semantic retrieval will degrade to structured retrieval."
 else
