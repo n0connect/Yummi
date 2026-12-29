@@ -11,7 +11,7 @@ This directory holds documentation screenshots. Pages only embed a path once the
 
 ## Captured (2026-12-28)
 
-The nine entries below are real captures from the current 7-tab UI (`[AGENT] [TERMINALS] [TRACE] | [DESKTOP] [LOGS] [GATEWAY] [HEALTH]`, watch-only Terminals tab, no Bash tab), resized to 1280px wide. The task-history captures (`hero-agent-tab.png`, `agent-tab.png`, `trace-tab.png`) show a completed run against the two-stage CVE lab (`198.51.100.10`, CVE-2021-41773 RCE + SUID-python3 privesc, both flags).
+The nine entries below are real captures from the current 7-tab UI (`[AGENT] [TERMINALS] [TRACE] | [DESKTOP] [LOGS] [GATEWAY] [HEALTH]`, watch-only Terminals tab, no Bash tab): `readme/hero-workspace.png` is a high-DPI light-theme capture (2000×1344) and the tab walkthroughs are 1280px wide. The task-history captures (`hero-agent-tab.png`, `agent-tab.png`, `trace-tab.png`) show a completed run against the two-stage CVE lab (`198.51.100.10`, CVE-2021-41773 RCE + SUID-python3 privesc, both flags).
 
 | Path | Referenced from | What's visible |
 |---|---|---|
