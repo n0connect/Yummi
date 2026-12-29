@@ -155,12 +155,12 @@ export function AssistantPanel({
 
   useEffect(focusInput, [focusInput])
 
-  const send = async (message: string) => {
+  const send = async (message: string, fresh: boolean) => {
     const text = message.trim()
     if (!text || isLoading) return
     const sid = sessionID
     setInput('')
-    await conversation.send(text)
+    await conversation.send(text, fresh)
     if (isCurrent(sid)) focusInput()
   }
 
@@ -192,7 +192,7 @@ export function AssistantPanel({
 
   const submit = (message: string) => {
     setLaunchMode(null)
-    void send(armedMode ? launchGoal(armedMode, message) : message)
+    void send(armedMode ? launchGoal(armedMode, message) : message, isFresh)
   }
 
   const placeholder: StringKey =

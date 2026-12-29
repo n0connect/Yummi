@@ -52,10 +52,18 @@ export function useConversation({
     }
   }, [onSessionChange, onSessionsChanged])
 
-  const nameSession = useCallback((sid: string, text: string) => {
-    if (!needsTitle.current || sid === 'default') return
+  const nameSession = useCallback((sid: string, text: string, forceFromEmpty = false) => {
+    if ((!needsTitle.current && !forceFromEmpty) || sid === 'default') return
     needsTitle.current = false
-    const title = text.length > MAX_TITLE ? `${text.slice(0, MAX_TITLE).trimEnd()}…` : text
+    // Collapse whitespace/newlines and strip characters outside the server's
+    // session-name allowlist so auto-titling never silently 400s on prompts
+    // containing markdown, brackets, or multi-line input.
+    const cleaned = text
+      .replace(/\s+/g, ' ')
+      .replace(/[^\p{L}\p{N}\p{M}\s_.,:;!?'"()…@%+#/=-]/gu, '')
+      .trim()
+    if (!cleaned) return
+    const title = cleaned.length > MAX_TITLE ? `${cleaned.slice(0, MAX_TITLE).trimEnd()}…` : cleaned
     chatApi.renameSession(sid, title).then(onSessionsChanged).catch(logger.tolerate('name session'))
   }, [onSessionsChanged])
 
@@ -73,11 +81,11 @@ export function useConversation({
     }
   }, [isCurrent, append, trackTask])
 
-  const send = useCallback(async (text: string) => {
+  const send = useCallback(async (text: string, isFresh = false) => {
     const sid = sessionID
     feedbackCount.current = 0
     append({ role: 'user', content: text })
-    nameSession(sid, text)
+    nameSession(sid, text, isFresh)
     await runTurn(text, {
       failureText: 'assistant.connectionError',
       onReply: async (response: ChatResponse) => {
