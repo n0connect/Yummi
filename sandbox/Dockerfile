@@ -342,7 +342,7 @@ RUN mkdir -p /opt/PayloadsAllTheThings && \
 # IP auto-detection order: tun0 (VPN) → eth0 → any first non-loopback iface.
 # Prints copy-paste payloads for Bash, Python3, Netcat, Socat, PHP, PowerShell,
 # Perl, Ruby, and curl-downloaded meterpreter stager — one command, zero web lookup.
-RUN cat << 'REVSHELL_EOF' > /usr/local/bin/revshell
+RUN cat <<'REVSHELL_EOF' > /usr/local/bin/revshell
 #!/usr/bin/env bash
 # revshell — Yummi reverse shell payload generator
 # Usage: revshell [PORT]   (IP auto-detected from tun0/eth0/first-iface)
@@ -403,7 +403,7 @@ RUN groupadd --gid 1000 pentester && \
     (usermod -aG wireshark pentester || true)
 
 # Enhanced bash configuration with colors, multi-session history sync, pentest aliases, and fzf integration
-RUN cat << 'EOF' >> /home/pentester/.bashrc
+RUN cat <<'EOF' >> /home/pentester/.bashrc
 
 # Yummi Pentest Workbench Environment
 export PS1='\[\033[01;31m\]┌──(\[\033[01;36m\]pentester㉿yummi-pwnbox\[\033[01;31m\])-[\[\033[01;37m\]\w\[\033[01;31m\]]\n\[\033[01;31m\]└─\[\033[01;36m\]\$\[\033[00m\] '
@@ -488,7 +488,7 @@ EOF
 RUN cp /home/pentester/.bashrc /etc/skel/.bashrc
 
 # Ergonomic tmux configuration for the operator's interactive Bash tab
-RUN cat << 'EOF' > /home/pentester/.tmux.conf
+RUN cat <<'EOF' > /home/pentester/.tmux.conf
 # Yummi Pentest Terminal Environment
 set -g default-terminal "screen-256color"
 set -g history-limit 50000
@@ -527,7 +527,7 @@ RUN printf "syntax on\nset number\nset mouse=\nset tabstop=4\nset shiftwidth=4\n
 # One RUN per launcher: a heredoc body must be the LAST line of its RUN,
 # or the Dockerfile parser reads the following text as new instructions.
 RUN mkdir -p /usr/share/yummi/desktop && \
-    ( src=/usr/share/applications/firefox-esr.desktop; [ -f "$src" ] && cp "$src" /usr/share/yummi/desktop/firefox-esr.desktop || cat > /usr/share/yummi/desktop/firefox-esr.desktop ) << 'EOF'
+    ( src=/usr/share/applications/firefox-esr.desktop; [ -f "$src" ] && cp "$src" /usr/share/yummi/desktop/firefox-esr.desktop || cat > /usr/share/yummi/desktop/firefox-esr.desktop ) <<'EOF'
 [Desktop Entry]
 Version=1.0
 Type=Application
@@ -539,7 +539,7 @@ Terminal=false
 Categories=Network;WebBrowser;Security;
 EOF
 RUN mkdir -p /usr/share/yummi/desktop && \
-    ( src=/usr/share/applications/burpsuite.desktop; [ -f "$src" ] || src=/usr/share/applications/kali-burpsuite.desktop; [ -f "$src" ] && cp "$src" /usr/share/yummi/desktop/burpsuite.desktop || cat > /usr/share/yummi/desktop/burpsuite.desktop ) << 'EOF'
+    ( src=/usr/share/applications/burpsuite.desktop; [ -f "$src" ] || src=/usr/share/applications/kali-burpsuite.desktop; [ -f "$src" ] && cp "$src" /usr/share/yummi/desktop/burpsuite.desktop || cat > /usr/share/yummi/desktop/burpsuite.desktop ) <<'EOF'
 [Desktop Entry]
 Version=1.0
 Type=Application
@@ -551,7 +551,7 @@ Terminal=false
 Categories=Network;Security;
 EOF
 RUN mkdir -p /usr/share/yummi/desktop && \
-    ( src=/usr/share/applications/wireshark.desktop; [ -f "$src" ] || src=/usr/share/applications/kali-wireshark.desktop; [ -f "$src" ] && cp "$src" /usr/share/yummi/desktop/wireshark.desktop || cat > /usr/share/yummi/desktop/wireshark.desktop ) << 'EOF'
+    ( src=/usr/share/applications/wireshark.desktop; [ -f "$src" ] || src=/usr/share/applications/kali-wireshark.desktop; [ -f "$src" ] && cp "$src" /usr/share/yummi/desktop/wireshark.desktop || cat > /usr/share/yummi/desktop/wireshark.desktop ) <<'EOF'
 [Desktop Entry]
 Version=1.0
 Type=Application
@@ -563,7 +563,7 @@ Terminal=false
 Categories=Network;Security;
 EOF
 RUN mkdir -p /usr/share/yummi/desktop && \
-    ( src=/usr/share/applications/xfce4-terminal.desktop; [ -f "$src" ] && cp "$src" /usr/share/yummi/desktop/xfce4-terminal.desktop || cat > /usr/share/yummi/desktop/xfce4-terminal.desktop ) << 'EOF'
+    ( src=/usr/share/applications/xfce4-terminal.desktop; [ -f "$src" ] && cp "$src" /usr/share/yummi/desktop/xfce4-terminal.desktop || cat > /usr/share/yummi/desktop/xfce4-terminal.desktop ) <<'EOF'
 [Desktop Entry]
 Version=1.0
 Type=Application
@@ -575,7 +575,7 @@ Terminal=false
 Categories=System;TerminalEmulator;
 EOF
 RUN mkdir -p /usr/share/yummi/desktop && \
-    ( src=/usr/share/applications/thunar.desktop; [ -f "$src" ] && cp "$src" /usr/share/yummi/desktop/thunar.desktop || cat > /usr/share/yummi/desktop/thunar.desktop ) << 'EOF'
+    ( src=/usr/share/applications/thunar.desktop; [ -f "$src" ] && cp "$src" /usr/share/yummi/desktop/thunar.desktop || cat > /usr/share/yummi/desktop/thunar.desktop ) <<'EOF'
 [Desktop Entry]
 Version=1.0
 Type=Application
@@ -587,7 +587,7 @@ Terminal=false
 Categories=System;FileManager;
 EOF
 RUN mkdir -p /usr/share/yummi/desktop && \
-    ( src=/usr/share/applications/kali-msfconsole.desktop; [ -f "$src" ] && cp "$src" /usr/share/yummi/desktop/metasploit.desktop || cat > /usr/share/yummi/desktop/metasploit.desktop ) << 'EOF'
+    ( src=/usr/share/applications/kali-msfconsole.desktop; [ -f "$src" ] && cp "$src" /usr/share/yummi/desktop/metasploit.desktop || cat > /usr/share/yummi/desktop/metasploit.desktop ) <<'EOF'
 [Desktop Entry]
 Version=1.0
 Type=Application
