@@ -33,7 +33,7 @@
     "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
-    "@testing-library/react": "^16.1.0",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^22.10.5",
     "@types/novnc__novnc": "^1.7.0",
     "@types/react": "^18.3.17",
