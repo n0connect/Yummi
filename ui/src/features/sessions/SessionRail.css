@@ -87,7 +87,7 @@
   overflow: hidden;
 }
 .session-rail.open { width: 330px; border-right-color: var(--border-subtle); }
-.session-rail > * { min-width: 330px; }
+.session-rail > * { min-width: 329px; }
 @media (max-width: 720px) {
   .session-rail {
     position: absolute;
@@ -105,7 +105,7 @@
   align-items: center;
   justify-content: space-between;
   height: 52px;
-  padding: 0 var(--space-md) 0 54px; /* 12px right, 54px left leaves a clean lane for 34px toggle at left: 12px */
+  padding: 0 var(--space-md) 0 56px; /* 12px right; 12px left + 34px toggle + 10px gap = 56px */
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-base);
   flex-shrink: 0;
@@ -176,8 +176,8 @@
   color: var(--text-primary) !important;
 }
 .rail-archive-btn.active {
-  background: rgba(45, 212, 191, 0.08) !important;
-  border-color: rgba(45, 212, 191, 0.35) !important;
+  background: var(--accent-soft) !important;
+  border-color: light-dark(rgba(15, 118, 110, 0.34), rgba(45, 212, 191, 0.35)) !important;
   color: var(--accent) !important;
   box-shadow: 0 0 8px -2px var(--accent-glow) !important;
 }
@@ -286,19 +286,13 @@
 .rail-list {
   flex: 1;
   overflow-y: auto;
-  /* Right padding is --space-md MINUS the app's own fixed scrollbar width
-     (app.css's ::-webkit-scrollbar { width: 10px }) — this is the only
-     scrolling container in the rail, so its scrollbar already eats 10px
-     out of clientWidth before any padding is applied. Left at a plain
-     --space-md, every .rail-item ends up 10px narrower than its
-     non-scrolling siblings (.rail-search-section, the archive toggle),
-     which lose nothing to a scrollbar. Subtracting that same fixed 10px
-     here cancels it out so the measured content width matches exactly
-     (verified via getBoundingClientRect: 306px both). Operator-reported:
-     wanted row width visually consistent with the search bar and archive
-     button above it. */
-  padding: 0 calc(var(--space-md) - 10px) var(--space-md) var(--space-md);
+  padding: 0 var(--space-md) var(--space-md);
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: light-dark(rgba(16, 20, 26, 0.22), rgba(255, 255, 255, 0.16)) transparent;
+}
+@supports not (scrollbar-color: auto) {
+  .rail-list { scrollbar-width: auto; }
 }
 .rail-empty { padding: var(--space-lg); color: var(--text-muted); font-size: var(--text-xs); text-align: center; }
 .rail-empty-intro { display: flex; flex-direction: column; align-items: center; gap: var(--space-sm); padding-top: var(--space-2xl); text-align: center; line-height: 1.5; }
@@ -313,8 +307,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-xs);
-  padding: 8px 12px;
-  margin-bottom: 5px;
+  padding: 9px 12px;
+  margin-bottom: 8px;
   background: var(--wash-faint);
   border: 1px solid transparent;
   border-radius: var(--radius-md);
@@ -331,8 +325,8 @@
   color: var(--text-primary);
 }
 .rail-item.active {
-  background: rgba(45, 212, 191, 0.08);
-  border-color: rgba(45, 212, 191, 0.28);
+  background: var(--accent-soft);
+  border-color: light-dark(rgba(15, 118, 110, 0.30), rgba(45, 212, 191, 0.28));
   color: var(--text-primary);
   box-shadow: 0 0 14px -3px var(--accent-soft);
 }

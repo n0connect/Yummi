@@ -202,7 +202,7 @@ export function DesktopPanel(): JSX.Element {
         </div>
       </div>
       <div
-        className={`panel-body desktop-body ${!isUnlocked ? 'desktop-body-locked' : ''}`}
+        className={`panel-body desktop-body ${!isUnlocked ? 'desktop-body-locked' : !unavailable ? 'desktop-body-live' : ''}`}
         style={{ padding: 0, overflow: 'hidden' }}
         onClick={() => {
           if (!isUnlocked) setIsUnlocked(true)

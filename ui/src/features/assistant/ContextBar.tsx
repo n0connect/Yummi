@@ -38,31 +38,33 @@ export function ContextBar({ charCount, countedTokens, contextWindow, children }
 
   return (
     <div className="ctx-bar">
-      <span className="ctx-chip">
-        <span className="ctx-label">{t('contextBar.contextLabel')}</span>
-        <span className="ctx-value ctx-mono">
-          {knownWindow !== null
-            ? `${usedLabel} / ${formatContextWindow(knownWindow)}`
-            : usedLabel}
-        </span>
-      </span>
-      {fillPct !== null && (
-        <div
-          className="ctx-track"
-          title={`${t('contextBar.usageTitleBefore')}${fillPct.toFixed(0)}${t('contextBar.usageTitleAfter')}`}
-          role="progressbar"
-          aria-label={t('contextBar.usageBarAriaLabel')}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(fillPct)}
-        >
-          <div
-            className="ctx-fill"
-            style={{ width: `${fillPct}%`, background: fillColor }}
-          />
-        </div>
-      )}
       {children}
+      <div className="ctx-meter">
+        <span className="ctx-chip">
+          <span className="ctx-label">{t('contextBar.contextLabel')}</span>
+          <span className="ctx-value ctx-mono">
+            {knownWindow !== null
+              ? `${usedLabel} / ${formatContextWindow(knownWindow)}`
+              : usedLabel}
+          </span>
+        </span>
+        {fillPct !== null && (
+          <div
+            className="ctx-track"
+            title={`${t('contextBar.usageTitleBefore')}${fillPct.toFixed(0)}${t('contextBar.usageTitleAfter')}`}
+            role="progressbar"
+            aria-label={t('contextBar.usageBarAriaLabel')}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(fillPct)}
+          >
+            <div
+              className="ctx-fill"
+              style={{ width: `${fillPct}%`, background: fillColor }}
+            />
+          </div>
+        )}
+      </div>
     </div>
   )
 }
