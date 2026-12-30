@@ -5,11 +5,14 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/n0connect/yummi/orchestrator/internal/knowledge"
 	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
+	"github.com/n0connect/yummi/orchestrator/internal/scope"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 	"github.com/n0connect/yummi/shared/ansi"
 )
@@ -248,11 +251,38 @@ func RecordJudgedFindings(ctx context.Context, ks *knowledge.Store, sessionID, t
 			oracleKind = string(rec.OracleKind)
 		}
 		if err := ks.RecordFinding(ctx, knowledge.Finding{
-			SessionID: sessionID, TaskID: taskID, Severity: c.Severity,
+			SessionID: sessionID, TaskID: taskID, Severity: c.Severity, Target: claimTarget(c, rec.Command),
 			Title: title, Description: c.Description, Evidence: c.Evidence,
 			Source: source, Verdict: verdict, OracleKind: oracleKind,
 		}); err != nil {
 			slog.Warn("agent: record finding failed", "task", taskID, "error", err)
 		}
 	}
+}
+
+// claimTarget returns the host a claim is about, or "" when nothing names one. When it
+// cannot be narrowed down it returns all the hosts, so that the claim stays apart from
+// those about others and is never taken for a finding on one of them.
+//
+// The model writes the title and the description, and may refer to other sites there.
+// So a name counts first when the proving command was run against it, and an address
+// at any time; the rest of the text comes last.
+func claimTarget(c FindingClaim, command string) string {
+	named, ran := scope.HostsInText(c.Title+"\n"+c.Description), scope.Hosts(command)
+	var both, addresses []string
+	for _, host := range named {
+		if slices.Contains(ran, host) {
+			both = append(both, host)
+		}
+		if _, err := netip.ParseAddr(host); err == nil {
+			addresses = append(addresses, host)
+		}
+	}
+	for _, hosts := range [][]string{both, addresses, ran, scope.HostsInText(c.Evidence), named} {
+		if len(hosts) > 0 {
+			slices.Sort(hosts)
+			return strings.Join(hosts, " ")
+		}
+	}
+	return ""
 }

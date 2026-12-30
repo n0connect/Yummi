@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -55,28 +56,21 @@ func validTarget(tok string) string {
 // scanning so fail-closed extraction never degrades.
 func ExtractTargets(command string) []string {
 	var targets []string
-	seen := make(map[string]struct{})
-	add := func(target string) {
-		if target == "" {
-			return
+	eachArgument(command, func(tok string) {
+		if target := extractTokenTarget(tok); target != "" && !slices.Contains(targets, target) {
+			targets = append(targets, target)
 		}
-		if _, ok := seen[target]; ok {
-			return
-		}
-		seen[target] = struct{}{}
-		targets = append(targets, target)
-	}
-	addToken := func(tok string) {
-		if target := extractTokenTarget(tok); target != "" {
-			add(target)
-		}
-	}
+	})
+	return targets
+}
 
-	parser := syntax.NewParser(syntax.Variant(syntax.LangBash))
-	file, err := parser.Parse(strings.NewReader(command), "")
+// eachArgument visits every word of command that can name a target: the arguments
+// of each program in it, those of a nested shell, and heredoc bodies.
+func eachArgument(command string, visit func(tok string)) {
+	file, err := parse(command)
 	if err != nil {
-		scanTokens(command, true, addToken)
-		return targets
+		scanTokens(command, true, visit)
+		return
 	}
 	syntax.Walk(file, func(node syntax.Node) bool {
 		switch n := node.(type) {
@@ -86,22 +80,23 @@ func ExtractTargets(command string) []string {
 					continue // command name / binary path
 				}
 				text := wordText(arg)
-				addToken(text)
+				visit(text)
 				// Also inspect nested commands passed via bash -c '...'
 				if isNestedShellArg(n.Args, i) {
-					for _, nested := range ExtractTargets(text) {
-						add(nested)
-					}
+					eachArgument(text, visit)
 				}
 			}
 		case *syntax.Redirect:
 			if n.Hdoc != nil {
-				scanTokens(wordText(n.Hdoc), false, addToken)
+				scanTokens(wordText(n.Hdoc), false, visit)
 			}
 		}
 		return true
 	})
-	return targets
+}
+
+func parse(command string) (*syntax.File, error) {
+	return syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
 }
 
 // ExtractTarget preserves the single-target API for callers that only need a

@@ -182,6 +182,39 @@ func TestDatabasesOfEarlierReleasesKeepTheirData(t *testing.T) {
 	}
 }
 
+// The operator's findings of an earlier release stay the operator's: none of them turns
+// into an unproven claim of the agent.
+func TestOperatorFindingsKeepTheirStanding(t *testing.T) {
+	statements, err := os.ReadFile("testdata/v1.1.0.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "yummi.db")
+	old, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = old.Close() }()
+	if _, err := old.Exec(string(statements)); err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []string{"manual", "agent"} {
+		if _, err := old.Exec(`INSERT INTO findings(id,session_id,severity,title,source,created_at) VALUES(?,'s','high','t',?,1)`, source, source); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	db, err := database.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	got := texts(t, db, "SELECT id || '=' || verdict FROM findings ORDER BY id")
+	if want := []string{"agent=candidate", "manual=manual"}; !slices.Equal(got, want) {
+		t.Errorf("verdicts = %v, want %v", got, want)
+	}
+}
+
 func TestAnUpToDateDatabaseIsNotCopiedAgain(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "yummi.db")
 	for range 3 {

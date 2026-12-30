@@ -42,9 +42,14 @@ func NewStore(db *sql.DB) (*Store, error) {
 	return s, nil
 }
 
-// RecordFinding stores or deduplicates a finding per (session_id, normalized title).
-// If an identical finding already exists in the session, its verdict, oracle kind,
-// severity, description, and evidence are upgraded rather than creating duplicate rows.
+// sourceOperator marks what the operator entered, and the verdict on it.
+const sourceOperator = "manual"
+
+// RecordFinding stores a finding.
+//
+// What the operator enters is a record of its own, and nothing that the agent says
+// changes it. The agent reports one finding several times (a specialist, its parent, a
+// resumed run), so its claims with the same title about the same target share a record.
 func (s *Store) RecordFinding(ctx context.Context, f Finding) error {
 	if f.ID == "" {
 		f.ID = uuid.NewString()
@@ -53,79 +58,100 @@ func (s *Store) RecordFinding(ctx context.Context, f Finding) error {
 		f.CreatedAt = time.Now().Unix()
 	}
 	if f.Source == "" {
-		f.Source = "manual"
+		f.Source = sourceOperator
 	}
 	if f.Verdict == "" {
-		if f.Source == "manual" {
-			f.Verdict = "manual"
-		} else {
-			f.Verdict = "candidate"
+		f.Verdict = "candidate"
+		if f.Source == sourceOperator {
+			f.Verdict = sourceOperator
 		}
 	}
-
-	// Deduplicate by (session_id, lower(trim(title))): upgrade existing row in place.
-	var existingID, existingVerdict, existingEvidence, existingDesc, existingOracle string
-	err := s.db.QueryRowContext(ctx,
-		`SELECT id, COALESCE(verdict,'candidate'), COALESCE(evidence,''), COALESCE(description,''), COALESCE(oracle_kind,'')
-		 FROM findings
-		 WHERE session_id=? AND LOWER(TRIM(title))=LOWER(TRIM(?))
-		 LIMIT 1`, f.SessionID, f.Title).Scan(&existingID, &existingVerdict, &existingEvidence, &existingDesc, &existingOracle)
-	if err == nil && existingID != "" {
-		newVerdict := pickHigherVerdict(existingVerdict, f.Verdict)
-		newEvidence := existingEvidence
-		if len(f.Evidence) > len(newEvidence) || (f.Verdict == "verified" && existingVerdict != "verified" && f.Evidence != "") {
-			newEvidence = f.Evidence
-		}
-		newDesc := existingDesc
-		if len(f.Description) > len(newDesc) {
-			newDesc = f.Description
-		}
-		newOracle := existingOracle
-		if f.OracleKind != "" && (newOracle == "" || f.Verdict == "verified") {
-			newOracle = f.OracleKind
-		}
-		_, err = s.db.ExecContext(ctx,
-			`UPDATE findings
-			 SET severity=?, description=?, evidence=?, verdict=?, oracle_kind=?, source=?
-			 WHERE id=?`,
-			f.Severity, newDesc, newEvidence, newVerdict, newOracle, f.Source, existingID)
-		if err != nil {
-			return apperr.Wrap(apperr.StoreWrite, err, "update finding")
-		}
-		s.embedAndSave(ctx, "findings", existingID, strings.TrimSpace(f.Title+" "+newDesc+" "+newEvidence))
-		return nil
-	}
-
-	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO findings(id,session_id,target_id,severity,title,description,evidence,source,verdict,oracle_kind,task_id,created_at)
-		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-		f.ID, f.SessionID, nullStr(f.TargetID), f.Severity, f.Title, f.Description, f.Evidence, f.Source, f.Verdict, f.OracleKind, nullStr(f.TaskID), f.CreatedAt)
+	stored, changed, err := s.writeFinding(ctx, f)
 	if err != nil {
 		return apperr.Wrap(apperr.StoreWrite, err, "record finding")
 	}
-	s.embedAndSave(ctx, "findings", f.ID, strings.TrimSpace(f.Title+" "+f.Description+" "+f.Evidence))
+	if !changed {
+		return nil
+	}
+	s.embedAndSave(ctx, "findings", stored.ID, strings.TrimSpace(stored.Title+" "+stored.Description+" "+stored.Evidence))
 	return nil
 }
 
-func pickHigherVerdict(a, b string) string {
-	rank := func(v string) int {
-		switch strings.ToLower(strings.TrimSpace(v)) {
-		case "verified":
-			return 4
-		case "manual":
-			return 3
-		case "candidate":
-			return 2
-		case "unsupported":
-			return 1
-		default:
-			return 0
+// writeFinding stores f, or puts it in the place of the claim it repeats, and returns
+// the record as it then stands. changed is false when the earlier claim is the better one.
+func (s *Store) writeFinding(ctx context.Context, f Finding) (stored Finding, changed bool, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Finding{}, false, err
+	}
+	defer func() { _ = tx.Rollback() }() // does nothing after the commit
+
+	known, repeated, err := repeatedClaim(ctx, tx, f)
+	switch {
+	case err != nil:
+		return Finding{}, false, err
+	case repeated && !supersedes(f, known):
+		return known, false, nil
+	case repeated:
+		// The claim is taken over whole: the severity of one never stands with the
+		// proof of another.
+		f.ID, f.CreatedAt = known.ID, known.CreatedAt
+		if f.Description == "" {
+			f.Description = known.Description
 		}
+		_, err = tx.ExecContext(ctx,
+			`UPDATE findings SET severity=?, description=?, evidence=?, source=?, verdict=?, oracle_kind=?, task_id=? WHERE id=?`,
+			f.Severity, f.Description, f.Evidence, f.Source, f.Verdict, f.OracleKind, nullStr(f.TaskID), f.ID)
+	default:
+		_, err = tx.ExecContext(ctx,
+			`INSERT INTO findings(id,session_id,target_id,target,severity,title,description,evidence,source,verdict,oracle_kind,task_id,created_at)
+			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			f.ID, f.SessionID, nullStr(f.TargetID), f.Target, f.Severity, f.Title, f.Description, f.Evidence, f.Source, f.Verdict, f.OracleKind, nullStr(f.TaskID), f.CreatedAt)
 	}
-	if rank(b) >= rank(a) {
-		return b
+	if err != nil {
+		return Finding{}, false, err
 	}
-	return a
+	return f, true, tx.Commit()
+}
+
+// repeatedClaim returns the agent's earlier claim that f repeats.
+func repeatedClaim(ctx context.Context, tx *sql.Tx, f Finding) (Finding, bool, error) {
+	if f.Source == sourceOperator {
+		return Finding{}, false, nil
+	}
+	rows, err := tx.QueryContext(ctx,
+		"SELECT "+findingColumns+` FROM findings p
+		 WHERE p.session_id=? AND LOWER(TRIM(p.title))=LOWER(TRIM(?)) AND p.target=? AND p.source<>?
+		 ORDER BY p.created_at DESC LIMIT 1`, f.SessionID, f.Title, f.Target, sourceOperator)
+	if err != nil {
+		return Finding{}, false, err
+	}
+	found, err := ReadRows(rows, "read repeated finding", scanFinding)
+	if err != nil || len(found) == 0 {
+		return Finding{}, false, err
+	}
+	return found[0], true, nil
+}
+
+// supersedes reports whether claim f may take the place of known: it is better proven,
+// or as well proven and newer. A claim without evidence does not replace one with it.
+func supersedes(f, known Finding) bool {
+	if a, b := proof(f), proof(known); a != b {
+		return a > b
+	}
+	return f.Evidence != "" || known.Evidence == ""
+}
+
+// proof ranks how well a claim of the agent is proven.
+func proof(f Finding) int {
+	switch f.Verdict {
+	case "verified":
+		return 2
+	case "candidate":
+		return 1
+	default:
+		return 0
+	}
 }
 
 // ListFindings returns a session's findings, newest first.

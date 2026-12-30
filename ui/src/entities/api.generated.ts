@@ -796,6 +796,7 @@ export interface components {
             session_id: string;
             severity: string;
             source: string;
+            target?: string;
             target_id?: string;
             task_id?: string;
             title: string;

@@ -17,11 +17,13 @@ type Target struct {
 // Finding is a structured security finding (factual memory layer).
 // Source is one of "manual" | "agent" | "subagent"; Verdict is one of
 // "verified" | "candidate" | "unsupported" | "manual"; TaskID is the agent
-// task that produced it (empty for operator-entered findings).
+// task that produced it (empty for operator-entered findings). Target is the host
+// it is about, several of them when it cannot be told apart, or empty.
 type Finding struct {
 	ID          string `json:"id"`
 	SessionID   string `json:"session_id"`
 	TargetID    string `json:"target_id,omitempty"`
+	Target      string `json:"target,omitempty"`
 	Severity    string `json:"severity"`
 	Title       string `json:"title"`
 	Description string `json:"description"`

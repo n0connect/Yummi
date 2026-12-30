@@ -797,6 +797,9 @@
           "source": {
             "type": "string"
           },
+          "target": {
+            "type": "string"
+          },
           "target_id": {
             "type": "string"
           },

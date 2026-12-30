@@ -86,3 +86,51 @@ func TestCleanClaimsAllowsOnlyKnownSeverities(t *testing.T) {
 		}
 	}
 }
+
+func TestClaimTarget(t *testing.T) {
+	tests := []struct {
+		name    string
+		claim   FindingClaim
+		command string
+		want    string
+	}{
+		{"the claim names it", FindingClaim{Title: "Default credentials on 10.0.0.9"}, "curl http://10.0.0.5/", "10.0.0.9"},
+		{"the command was run against it", FindingClaim{Title: "Default credentials", Evidence: "Location: http://cdn.acme.com/"}, "curl -o a.html http://10.0.0.5/", "10.0.0.5"},
+		{"only the evidence shows it", FindingClaim{Title: "Open port", Evidence: "Nmap scan report for 10.0.0.7"}, "nmap 10.0.0.0/24", "10.0.0.7"},
+		{"a reference is no target", FindingClaim{Title: "Path traversal", Description: "See https://nvd.nist.gov/vuln/detail/CVE-2021-41773"}, "curl http://10.0.0.5/", "10.0.0.5"},
+		{"the title picks one of several", FindingClaim{Title: "SQL injection on shop.acme.com"}, "curl http://shop.acme.com/ http://blog.acme.com/", "shop.acme.com"},
+		{"several stay several", FindingClaim{Title: "Default credentials"}, "curl http://10.0.0.9/ http://10.0.0.5/", "10.0.0.5 10.0.0.9"},
+		{"nothing names one", FindingClaim{Title: "Weak password", Evidence: "admin/admin"}, "id", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := claimTarget(tt.claim, tt.command); got != tt.want {
+				t.Errorf("claimTarget = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// The same weakness on two hosts is two findings, however alike the claims are.
+func TestRecordJudgedFindings_SameTitleOnTwoHosts(t *testing.T) {
+	ks, err := knowledge.NewStore(databasetest.New(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence := []Evidence{
+		{Command: "curl -u admin:admin http://10.0.0.5/", Output: "Welcome admin, build 51"},
+		{Command: "curl -u admin:admin http://10.0.0.9/", Output: "Welcome admin, build 97"},
+	}
+	claims := []FindingClaim{
+		{Title: "Default credentials", Severity: "high", Evidence: "Welcome admin, build 51"},
+		{Title: "Default credentials", Severity: "high", Evidence: "Welcome admin, build 97"},
+	}
+	RecordJudgedFindings(context.Background(), ks, "s", "t", "agent", claims, JudgeFindings(claims, evidence))
+	targets := map[string]string{}
+	for _, f := range ks.ListFindings("s") {
+		targets[f.Target] = f.Verdict
+	}
+	if len(targets) != 2 || targets["10.0.0.5"] != "verified" || targets["10.0.0.9"] != "verified" {
+		t.Fatalf("stored findings by host = %v, want both hosts verified", targets)
+	}
+}

@@ -63,7 +63,7 @@ func decodeColumn(text string, into any, operation string) {
 const (
 	tacticColumns = `p.id,p.tool,p.command_pattern,p.outcome,COALESCE(p.context_tags,''),COALESCE(p.note,''),
 		p.hit_count,p.last_used_at,p.created_at`
-	findingColumns = `p.id,p.session_id,COALESCE(p.target_id,''),p.severity,p.title,COALESCE(p.description,''),
+	findingColumns = `p.id,p.session_id,COALESCE(p.target_id,''),p.target,p.severity,p.title,COALESCE(p.description,''),
 		COALESCE(p.evidence,''),COALESCE(p.source,'manual'),COALESCE(p.verdict,'candidate'),COALESCE(p.oracle_kind,''),
 		COALESCE(p.task_id,''),p.created_at`
 	contextColumns = `p.id,p.session_id,p.key,p.value,COALESCE(p.origin,'agent'),p.created_at,p.updated_at`
@@ -90,7 +90,7 @@ func scanTactic(rows *sql.Rows, extra ...any) (Tactic, error) {
 
 func scanFinding(rows *sql.Rows, extra ...any) (Finding, error) {
 	var f Finding
-	err := rows.Scan(append([]any{&f.ID, &f.SessionID, &f.TargetID, &f.Severity, &f.Title, &f.Description,
+	err := rows.Scan(append([]any{&f.ID, &f.SessionID, &f.TargetID, &f.Target, &f.Severity, &f.Title, &f.Description,
 		&f.Evidence, &f.Source, &f.Verdict, &f.OracleKind, &f.TaskID, &f.CreatedAt}, extra...)...)
 	return f, err
 }

@@ -41,7 +41,7 @@
 | Type | Go Struct | Target / Scope Value | Lifetime | Description |
 |---|---|---|---|---|
 | **Target** | `Target` | Explicit IP / Hostname | Session-scoped | Declared/discovered target record; not a gateway allow rule. |
-| **Finding** | `Finding` | Linked via `TargetID` | Session-scoped (deduplicated per title) | Recorded security claim with severity, `verdict` (`verified`/`unverified`/`operator`/`unsupported`), `oracle_kind`, evidence and optional PoC. |
+| **Finding** | `Finding` | `Target` (the host it is about) | Session-scoped | Recorded security claim with severity, `verdict` (`verified`/`candidate` for the agent, `manual` for the operator), `oracle_kind`, evidence and optional PoC. Claims of the agent with the same title and target share a record, which keeps the better-proven claim whole; what the operator enters is never merged or rewritten. |
 | **Attack Graph** | `GraphNode` / `GraphEdge` | Canonical key (`host:`, `port:`, `endpoint:`, `vuln:`) | Session-scoped | Live attack surface graph populated deterministically from tool output and via `map_record` / `map_query`, tagged with `ScopeRule` status. |
 | **AssetNode** | `AssetNode` | Domain / Endpoint / IP | Session-scoped | Node in hierarchical attack surface tree. |
 | **ScopeRule** | `ScopeRule` | Hostname glob pattern | Session-scoped | Bug bounty include/exclude directives for report gating. |
