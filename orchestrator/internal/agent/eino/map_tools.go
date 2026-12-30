@@ -108,7 +108,7 @@ func newMapQueryTool(ref taskRef, ks *knowledge.Store) tool.InvokableTool {
 
 type memorySearchArgs struct {
 	Query  string `json:"query" jsonschema_description:"Keyword or topic to search across notes, findings, and worked tactics"`
-	Target string `json:"target,omitempty" jsonschema_description:"Optional IP/hostname to also recall verified findings from earlier sessions against this same target"`
+	Target string `json:"target,omitempty" jsonschema_description:"Optional public IP, hostname or URL: also recalls findings of earlier sessions on exactly this host. Private addresses recall nothing from other sessions"`
 	Limit  int    `json:"limit,omitempty" jsonschema_description:"Max results to return (default 8, max 20)"`
 }
 

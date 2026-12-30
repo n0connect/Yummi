@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -437,8 +438,9 @@ func (s *Store) ingestHTTPEndpoints(ctx context.Context, sessionID, command, out
 	}
 }
 
-// SearchMemory searches persistent notes, findings (including cross-session
-// records matching targetFilter), and procedural tactics for on-demand recall.
+// SearchMemory searches persistent notes, findings, and procedural tactics for
+// on-demand recall. Findings of other sessions come only for the one host that
+// targetFilter names, see sharedHost.
 func (s *Store) SearchMemory(ctx context.Context, sessionID, query, targetFilter string, limit int) []MemoryItem {
 	if s == nil {
 		return nil
@@ -447,10 +449,9 @@ func (s *Store) SearchMemory(ctx context.Context, sessionID, query, targetFilter
 		limit = 10
 	}
 	q := strings.ToLower(strings.TrimSpace(query))
-	target := strings.ToLower(strings.TrimSpace(targetFilter))
 	var out []MemoryItem
 	out = s.appendMatchingContexts(out, sessionID, q, limit)
-	out = s.appendMatchingFindings(ctx, out, sessionID, q, target, limit)
+	out = s.appendMatchingFindings(ctx, out, sessionID, q, sharedHost(targetFilter), limit)
 	out = s.appendMatchingTactics(out, q, limit)
 	return out
 }
@@ -471,25 +472,44 @@ func (s *Store) appendMatchingContexts(out []MemoryItem, sessionID, q string, li
 	return out
 }
 
-func (s *Store) appendMatchingFindings(ctx context.Context, out []MemoryItem, sessionID, q, target string, limit int) []MemoryItem {
+// sharedHost returns the host whose findings one session may read from another, or ""
+// when target names none. Sessions belong to different clients, so a word, a pattern
+// or a private address, which is another machine at every client, opens nothing.
+func sharedHost(target string) string {
+	host := scope.Host(target)
+	if !scope.Global(host) {
+		return ""
+	}
+	return host
+}
+
+// about reports whether f is about host and nothing else: its text may name no other
+// host. A finding of an earlier release has no target, so its text has to name host.
+func about(f Finding, host string) bool {
+	text := f.Title + "\n" + f.Description + "\n" + f.Evidence
+	known := f.Target == host || f.Target == "" && slices.Contains(scope.HostsInText(text), host)
+	return known && scope.MentionsOnly(text, host)
+}
+
+func (s *Store) appendMatchingFindings(ctx context.Context, out []MemoryItem, sessionID, q, host string, limit int) []MemoryItem {
 	if len(out) >= limit {
 		return out
 	}
 	findingSQL := "SELECT " + findingColumns + " FROM findings p WHERE (p.session_id=?"
 	args := []any{sessionID}
-	if target != "" {
-		findingSQL += " OR LOWER(p.title || ' ' || COALESCE(p.description,'') || ' ' || COALESCE(p.evidence,'')) LIKE ?"
-		args = append(args, "%"+target+"%")
+	if host != "" {
+		findingSQL += ` OR p.target=? OR (p.target='' AND
+			INSTR(LOWER(p.title || ' ' || COALESCE(p.description,'') || ' ' || COALESCE(p.evidence,'')), ?) > 0)`
+		args = append(args, host, host)
 	}
 	findingSQL += ") ORDER BY p.created_at DESC LIMIT 50"
 	rows, err := s.db.QueryContext(ctx, findingSQL, args...)
-	if err != nil {
-		return out
-	}
-	findings, _ := ReadRows(rows, "search findings", scanFinding)
-	for _, f := range findings {
+	for _, f := range listRows(rows, err, "search findings", scanFinding) {
 		if len(out) >= limit {
 			return out
+		}
+		if f.SessionID != sessionID && !about(f, host) {
+			continue
 		}
 		if q != "" && !strings.Contains(strings.ToLower(f.Title+" "+f.Description+" "+f.Evidence), q) {
 			continue

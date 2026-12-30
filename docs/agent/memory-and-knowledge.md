@@ -80,7 +80,7 @@ AssetDomain (example.com)
 
 Alongside the hierarchical `assets` tree, `graph_nodes` and `graph_edges` store a live attack surface graph (`orchestrator/internal/knowledge/attack_graph.go`). Successful outputs from common recon/scanning tools (`nmap`, `nuclei`, `httpx`, `whatweb`, `gobuster`, `ffuf`, `katana`, `browser_open`) are deterministically parsed into nodes/edges (and mirrored into `assets`), automatically tagged with `ClassifyScope` status. The opening task brief includes a compact Attack Surface digest, and the agent can query or update the map at any step using `map_query` (including BFS attack-path queries) and `map_record`.
 
-For recall beyond the opening brief's bounded slice, `memory_search` searches session notes, findings (including cross-session prior findings when a target filter is supplied), and worked procedural tactics. On new tasks, opening `StructuredRetrieval` is also seeded with tools from goal-matched skills.
+For recall beyond the opening brief's bounded slice, `memory_search` searches the session's notes and findings, and worked procedural tactics. Its `target` also recalls findings of earlier sessions, but only for exactly one public host (address, hostname or URL). Words, patterns, networks, private addresses and names of local networks such as `.local` recall nothing from other sessions, because they do not identify the same machine across engagements. On new tasks, opening `StructuredRetrieval` is also seeded with tools from goal-matched skills.
 
 ### API Retrieval:
 - `GET /api/v1/sessions/{sessionID}/assets?format=tree` -> Returns nested JSON hierarchy.

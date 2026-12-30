@@ -60,13 +60,13 @@ func TestFindingDedupAndCrossSessionTargetSearch(t *testing.T) {
 
 	// First record as candidate, then upgrade to verified with same title.
 	if err := s.RecordFinding(ctx, Finding{
-		SessionID: "s1", Severity: "high", Title: "Apache 2.4.49 Path Traversal",
+		SessionID: "s1", Target: "shop.acme.com", Severity: "high", Title: "Apache 2.4.49 Path Traversal",
 		Evidence: "403", Source: "agent", Verdict: "candidate",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RecordFinding(ctx, Finding{
-		SessionID: "s1", Severity: "critical", Title: "apache 2.4.49 path traversal",
+		SessionID: "s1", Target: "shop.acme.com", Severity: "critical", Title: "apache 2.4.49 path traversal",
 		Evidence: "uid=1(daemon) gid=1(daemon)", Source: "agent", Verdict: "verified", OracleKind: "active_poc",
 	}); err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestFindingDedupAndCrossSessionTargetSearch(t *testing.T) {
 	}
 
 	// Cross-session target search from a brand-new session s2 finds s1's finding.
-	items := s.SearchMemory(ctx, "s2", "apache", "2.4.49", 10)
+	items := s.SearchMemory(ctx, "s2", "apache", "https://Shop.acme.com/login", 10)
 	if len(items) == 0 || !strings.Contains(items[0].Text, "[prior session]") {
 		t.Fatalf("expected prior-session target finding in cross-session search, got %+v", items)
 	}
@@ -115,5 +115,38 @@ func TestIngestToolOutputIgnoresSandboxSelfAddresses(t *testing.T) {
 
 	if nodes := s.ListGraphNodes("s1", "", ""); len(nodes) != 0 {
 		t.Fatalf("expected sandbox/loopback introspection to be ignored, got %+v", nodes)
+	}
+}
+
+// Sessions are engagements of different clients. Only a target that is the same machine
+// for both of them may bring a finding of one into the other.
+func TestMemorySearchDoesNotLeakOtherSessions(t *testing.T) {
+	ctx := context.Background()
+	s := memStore(t)
+	record(t, s,
+		Finding{SessionID: "clientA", Severity: "high", Title: "Password table readable", Target: "shop.acme.com", Evidence: "secret-one", Source: "agent"},
+		Finding{SessionID: "clientA", Severity: "high", Title: "Domain admin", Target: "10.0.0.5", Evidence: "secret-two", Source: "agent"},
+		Finding{SessionID: "clientA", Severity: "high", Title: "Resolver leaks zones", Evidence: "secret-three: 8.8.8.8 answers for 198.51.100.7", Source: "agent"},
+		Finding{SessionID: "clientA", Severity: "high", Title: "Pivot", Target: "198.51.100.20", Evidence: "secret-five: reaches 10.0.0.7", Source: "agent"},
+		Finding{SessionID: "clientA", Severity: "high", Title: "Shared login", Target: "a.acme.com b.acme.com", Evidence: "secret-six", Source: "agent"},
+		Finding{SessionID: "clientA", Severity: "high", Title: "Relay", Evidence: "secret-seven: 198.51.100.30 forwards to vault.bank.com", Source: "agent"},
+		Finding{SessionID: "clientA", Severity: "high", Title: "Admin on dc01.lab", Target: "dc01.lab", Evidence: "secret-eight", Source: "agent"},
+		Finding{SessionID: "clientA", Severity: "high", Title: "Open proxy", Evidence: "secret-four on 198.51.100.100", Source: "agent"},
+	)
+	for _, target := range []string{
+		"", "%", "_", "e", "password", "secret", "acme", "acme.com", "com", "%.acme.com", "*.acme.com",
+		"10.0.0.5", "10.0.0.0/24", "0.0.0.0/0", "8.8.8.8", "198.51.100.7", "198.51.100.10",
+		"198.51.100.20", "a.acme.com", "a.acme.com b.acme.com",
+		"198.51.100.30", "vault.bank.com", "dc01.lab", "router.home.arpa", "git.intra",
+	} {
+		for _, item := range s.SearchMemory(ctx, "clientB", "", target, 20) {
+			t.Errorf("target %q shows client B a finding of client A: %s", target, item.Text)
+		}
+	}
+	for target, want := range map[string]string{"shop.acme.com": "secret-one", "198.51.100.100": "secret-four"} {
+		items := s.SearchMemory(ctx, "clientB", "", target, 20)
+		if len(items) != 1 || !strings.Contains(items[0].Text, want) || !strings.Contains(items[0].Text, "[prior session]") {
+			t.Errorf("target %q = %+v, want the one earlier finding on that host", target, items)
+		}
 	}
 }
