@@ -731,6 +731,7 @@ export interface components {
             guidance?: string[] | null;
             pause_id?: string;
             pause_kind?: string;
+            resumable_as?: string;
             resume_after_restart?: boolean;
         };
         Decision: {

@@ -107,6 +107,9 @@ type Checkpoint struct {
 	ResumeAfterRestart bool   `json:"resume_after_restart,omitempty"`
 	PauseKind          string `json:"pause_kind,omitempty"`
 	PauseID            string `json:"pause_id,omitempty"`
+	// ResumableAs is the role of a specialist that paused and was closed with its
+	// work unfinished. Only the task that delegated it can go on with it.
+	ResumableAs string `json:"resumable_as,omitempty"`
 	// Guidance is what the operator has told the running task so far. It stands in
 	// front of every new conversation of the task: a limit the operator set must not
 	// end with the conversation it was said in.

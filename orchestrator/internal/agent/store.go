@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -231,15 +232,59 @@ func (s *Store) Stop(id string) error {
 // the lock before validation-persisting. Returns ErrInvalidTransition for
 // illegal moves.
 func (s *Store) Transition(id string, to TaskStatus, mutate func(*Task)) error {
+	return s.move(id, to, func(t Task) error {
+		if !ValidTransition(t.Status, to) {
+			return fmt.Errorf("%w: %s → %s", ErrInvalidTransition, t.Status, to)
+		}
+		return nil
+	}, mutate)
+}
+
+// CloseSpecialist ends a specialist's run that returned to its parent without an
+// outcome, so that it leaves no question open. One that paused stays resumable.
+func (s *Store) CloseSpecialist(id, role string) {
+	s.Move(id, StatusStopped, func(t *Task) {
+		t.Question = ""
+		if t.Status == StatusPaused { // still the status it is leaving
+			t.Checkpoint.ResumableAs = role
+		}
+	})
+}
+
+// ReopenSpecialist pauses a closed specialist again with steps more steps, for its
+// parent to resume. It is the only way out of a final status: one that the operator
+// stopped, that timed out or that belongs to another task or role stays closed. What
+// the operator has told the parent in the meantime holds for the specialist too.
+func (s *Store) ReopenSpecialist(id, parentTaskID, role string, steps int) error {
+	guidance := s.guidanceOf(parentTaskID)
+	return s.move(id, StatusPaused, func(t Task) error {
+		if t.Status != StatusStopped || parentTaskID == "" || t.ParentTaskID != parentTaskID || role == "" || t.Checkpoint.ResumableAs != role {
+			return apperr.New(apperr.TaskStateConflict, "task %s is no paused %s specialist of this task", id, role)
+		}
+		return nil
+	}, func(t *Task) {
+		t.StepBudget = t.StepsUsed + steps
+		t.Checkpoint.ResumableAs = ""
+		for _, note := range guidance {
+			if !slices.Contains(t.Checkpoint.Guidance, note) {
+				t.Checkpoint.Guidance = append(t.Checkpoint.Guidance, note)
+			}
+		}
+	})
+}
+
+// move sets the status of a task if allowed agrees, applying mutate (may be nil)
+// before it is saved.
+func (s *Store) move(id string, to TaskStatus, allowed func(Task) error, mutate func(*Task)) error {
 	s.mu.Lock()
 	t, ok := s.items[id]
 	if !ok {
 		s.mu.Unlock()
 		return fmt.Errorf("%w: %s", ErrTaskNotFound, id)
 	}
-	if !ValidTransition(t.Status, to) {
+	if err := allowed(t); err != nil {
 		s.mu.Unlock()
-		return fmt.Errorf("%w: %s → %s", ErrInvalidTransition, t.Status, to)
+		return err
 	}
 	cloneTaskSlices(&t)
 	if mutate != nil {

@@ -26,6 +26,10 @@ const (
 // handoffNotice stands under every result: a summary is a model's text.
 const handoffNotice = "A specialist's summary and findings are not evidence; only what its commands printed is."
 
+// resumeHint stands behind the open points of a specialist that only paused.
+const resumeHint = "; it can be resumed: hand off to the same role with this task_id as resume_task_id " +
+	"and tell it in known what it needs, or handle the rest yourself"
+
 // handoffResult is what the delegating agent hears of one specialist.
 type handoffResult struct {
 	taskID     string
@@ -81,6 +85,8 @@ func unfinished(target handoffTarget, status handoffStatus, reason string, calls
 // as it stood before it was closed.
 func stopReason(ctx context.Context, ended agent.Task, err error, timeout time.Duration) (handoffStatus, string) {
 	switch {
+	case ended.ID == "":
+		return handoffRefused, err.Error()
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return handoffTimedOut, fmt.Sprintf("timed out after %s", timeout)
 	case ended.PauseKind == agent.PauseStepBudget:

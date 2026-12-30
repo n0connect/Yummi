@@ -581,6 +581,9 @@
           "pause_kind": {
             "type": "string"
           },
+          "resumable_as": {
+            "type": "string"
+          },
           "resume_after_restart": {
             "type": "boolean"
           }

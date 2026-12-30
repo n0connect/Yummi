@@ -54,9 +54,11 @@ Example arguments of the `handoff` tool:
 ]}
 ```
 
-`role` and `goal` are required; `known` (what is established or ruled out), `expected` (what to return), and `resume_task_id` (to continue a previously paused or budget-exhausted specialist run) are optional. The specialist's opening message carries these fields; `known` and `expected` are bounded, cleaned, threat-scanned and framed as leads, not instructions.
+`role` and `goal` are required; `known` (what is established or ruled out), `expected` (what to return), and `resume_task_id` (to continue an earlier specialist run) are optional. The specialist's opening message carries these fields; `known` and `expected` are bounded, cleaned, threat-scanned and framed as leads, not instructions.
 
-Every handoff answers with `task_id` (usable for `resume_task_id`), `status` (`completed`, `budget_exhausted`, `timed_out`, `failed` or `refused`), `summary`, `findings`, `commands tried`, and `open points`.
+Every handoff answers with `task_id`, `status` (`completed`, `budget_exhausted`, `timed_out`, `failed` or `refused`), `summary`, `findings`, `commands tried`, and `open points`.
+
+A specialist that ran out of steps, asked a question or waited in vain for an approval is closed when it returns, and its `open points` say that it can be resumed. `resume_task_id` then continues it under the same task with its earlier commands in the brief, a fresh share of steps, and the operator guidance that its parent has received since. Only the task that delegated it can resume it, only in the same role, and only once per pause. A specialist that the operator stopped, that timed out, failed or completed stays closed; such a `resume_task_id` is answered with `refused` and starts nothing.
 
 Each specialist role also carries scoped tool groups (`AllowedToolGroups`) so specialists only see the tool families relevant to their role, and defaults to a 15-step budget (`subAgentSteps = 15`, aligned with the parent's default budget). Notes and findings recorded by specialists are stamped with provenance `origin = "subagent"`. Delegated work creates child tasks with parent identity and separate step budgets; command approvals remain visible to the operator.
 

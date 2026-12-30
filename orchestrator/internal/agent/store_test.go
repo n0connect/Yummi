@@ -396,3 +396,93 @@ func TestStorePersistsAmendedStepBudgetAcrossReload(t *testing.T) {
 		t.Fatalf("StepBudget after reload = %d, want 78", got.StepBudget)
 	}
 }
+
+// closedSpecialist is a specialist that ran, paused if paused is set, and was closed.
+func closedSpecialist(t *testing.T, s *Store, parentTaskID string, paused bool) string {
+	t.Helper()
+	task, err := s.CreateSubtask("sess", "focused subgoal", 15, parentTaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := []TaskStatus{StatusPlanned, StatusRunning}
+	if paused {
+		steps = append(steps, StatusPaused)
+	}
+	for _, status := range steps {
+		if err := s.Transition(task.ID, status, func(t *Task) { t.StepsUsed = 15 }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.CloseSpecialist(task.ID, "recon")
+	return task.ID
+}
+
+func TestReopenSpecialist(t *testing.T) {
+	db := databasetest.New(t)
+	s, err := NewStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err := s.Create("sess", "goal", 15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := closedSpecialist(t, s, parent.ID, true)
+	if task, _ := s.Get(id); task.Status != StatusStopped {
+		t.Fatalf("a specialist that returned to its parent is %s", task.Status)
+	}
+
+	if s, err = NewStore(db); err != nil { // the program restarted in between
+		t.Fatal(err)
+	}
+	if err := s.Update(parent.ID, func(t *Task) { t.PendingGuidance = []string{"leave 10.0.0.5 alone"} }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReopenSpecialist(id, parent.ID, "recon", 10); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := s.Get(id)
+	if task.Status != StatusPaused || task.StepBudget-task.StepsUsed != 10 {
+		t.Errorf("reopened as %s with %d steps left, want paused with 10", task.Status, task.StepBudget-task.StepsUsed)
+	}
+	if len(task.Checkpoint.Guidance) != 1 {
+		t.Errorf("guidance = %q, want what the operator told the parent since", task.Checkpoint.Guidance)
+	}
+	if err := s.ReopenSpecialist(id, parent.ID, "recon", 10); err == nil {
+		t.Error("one pause was resumed twice")
+	}
+}
+
+func TestReopenSpecialistRefusals(t *testing.T) {
+	s, err := NewStore(databasetest.New(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err := s.Create("sess", "goal", 15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.Create("sess", "another goal", 15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paused := closedSpecialist(t, s, parent.ID, true)
+	running := closedSpecialist(t, s, parent.ID, false) // the operator or the deadline stopped it
+	for name, target := range map[string]struct{ id, parent, role string }{
+		"unknown task":         {"no-such-task", parent.ID, "recon"},
+		"the parent itself":    {parent.ID, parent.ID, "recon"},
+		"a top-level task":     {other.ID, "", "recon"},
+		"another task's":       {paused, other.ID, "recon"},
+		"another role's":       {paused, parent.ID, "web"},
+		"no role":              {running, parent.ID, ""},
+		"stopped while it ran": {running, parent.ID, "recon"},
+	} {
+		before, _ := s.Get(target.id)
+		if err := s.ReopenSpecialist(target.id, target.parent, target.role, 10); err == nil {
+			t.Errorf("%s: resumed", name)
+		}
+		if after, _ := s.Get(target.id); after.Status != before.Status || after.StepBudget != before.StepBudget {
+			t.Errorf("%s: a refusal changed the task", name)
+		}
+	}
+}

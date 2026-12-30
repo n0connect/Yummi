@@ -32,7 +32,7 @@ type handoffTarget struct {
 	Goal         string `json:"goal" jsonschema_description:"One clear sentence: the focused subtask"`
 	Known        string `json:"known,omitempty" jsonschema_description:"What is already established and what was ruled out, so it is not repeated"`
 	Expected     string `json:"expected,omitempty" jsonschema_description:"What the specialist has to return"`
-	ResumeTaskID string `json:"resume_task_id,omitempty" jsonschema_description:"Optional task_id from an earlier handoff result to continue that specialist with additional steps"`
+	ResumeTaskID string `json:"resume_task_id,omitempty" jsonschema_description:"task_id of an earlier handoff to the same role whose open points say that it can be resumed; it goes on with its earlier work and gets new steps. Leave it out to start a new specialist"`
 }
 
 func (t handoffTarget) trimmed() handoffTarget {
@@ -125,6 +125,9 @@ func (ht *handoffTool) delegate(ctx context.Context, sub *Runner, id string, tar
 		status, reason := stopReason(ctx, ended, err, ht.deps.timeout)
 		res := unfinished(target, status, reason, calls)
 		res.taskID = ended.ID
+		if ended.Status == agent.StatusPaused {
+			res.openPoints = reason + resumeHint
+		}
 		return ht.report(res)
 	}
 	return ht.report(handoffResult{

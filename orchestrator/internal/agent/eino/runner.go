@@ -165,47 +165,22 @@ func (r *Runner) create(sessionID, goal, parentTaskID string) (agent.Task, error
 	return task, nil
 }
 
-// runSubtask runs one handed-over subtask of parent to its end. created hears the id of the new
-// task before it starts. Even on error or non-completion (step budget exhaustion,
-// timeout), the specialist task is returned as it ended, before it was closed, so the
-// caller can transfer its command evidence and say why it stopped.
+// runSubtask runs one handed-over subtask of parent to its end, or goes on with an
+// earlier one that target names. created hears the id of the task before it starts. Even
+// on error or non-completion (step budget exhaustion, timeout), the specialist task is
+// returned as it ended, before it was closed, so the caller can transfer its command
+// evidence and say why it stopped.
 func (r *Runner) runSubtask(ctx context.Context, parent taskRef, target handoffTarget, created func(taskID string)) (agent.Task, error) {
-	var (
-		task agent.Task
-		err  error
-	)
-	resuming := false
-	if target.ResumeTaskID != "" {
-		if existing, ok := r.store.Get(target.ResumeTaskID); ok && existing.SessionID == parent.sessionID && existing.ParentTaskID == parent.taskID {
-			task = existing
-			resuming = true
-			// Grant a fresh follow-up slice of steps and move back to paused so
-			// claim() treats this as a genuine continuation with prior history.
-			extra := max(r.cfg.StepBudget, 10)
-			r.store.Move(task.ID, agent.StatusPaused, func(t *agent.Task) {
-				t.StepBudget = t.StepsUsed + extra
-				t.PauseKind = ""
-				t.Question = ""
-			})
-			task, _ = r.store.Get(task.ID)
-		}
+	taskID, err := r.openSubtask(parent, target)
+	if err != nil {
+		return agent.Task{}, err
 	}
-	if !resuming {
-		task, err = r.create(parent.sessionID, target.Goal, parent.taskID)
-		if err != nil {
-			return agent.Task{}, err
-		}
-	}
-	created(task.ID)
-	runErr := r.runBriefed(ctx, task.ID, specialistBrief(target))
-	task, _ = r.store.Get(task.ID)
-	// A specialist returning to its parent can never be resumed independently by
-	// the UI; close any non-terminal state (such as StatusPaused from step budget
-	// or ask_operator) so it does not leave a lingering question or decision card.
+	created(taskID)
+	runErr := r.runBriefed(ctx, taskID, specialistBrief(target))
+	task, _ := r.store.Get(taskID)
+	// The UI cannot resume a specialist that has returned to its parent.
 	if !task.Status.Terminal() {
-		r.store.Move(task.ID, agent.StatusStopped, func(t *agent.Task) {
-			t.Question = ""
-		})
+		r.store.CloseSpecialist(taskID, target.Role)
 	}
 	if runErr != nil {
 		return task, runErr
@@ -214,6 +189,16 @@ func (r *Runner) runSubtask(ctx context.Context, parent taskRef, target handoffT
 		return task, apperr.New(apperr.TaskStateConflict, "the specialist ended %s: %s", task.Status, task.Question)
 	}
 	return task, nil
+}
+
+// openSubtask returns the task to run for target: a new one, or the earlier one with a
+// fresh share of steps.
+func (r *Runner) openSubtask(parent taskRef, target handoffTarget) (string, error) {
+	if target.ResumeTaskID != "" {
+		return target.ResumeTaskID, r.store.ReopenSpecialist(target.ResumeTaskID, parent.taskID, target.Role, r.cfg.StepBudget)
+	}
+	task, err := r.create(parent.sessionID, target.Goal, parent.taskID)
+	return task.ID, err
 }
 
 // Stop cancels a task's loop and marks it stopped.

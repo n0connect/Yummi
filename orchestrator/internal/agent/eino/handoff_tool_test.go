@@ -386,6 +386,112 @@ func TestHandoffTool_SpecialistClosesInsteadOfStayingPaused(t *testing.T) {
 	}
 }
 
+// A specialist that ran out of steps goes on where it stopped: in the same task, with
+// its earlier commands in the brief and new steps.
+func TestHandoffTool_ResumesASpecialistThatRanOutOfSteps(t *testing.T) {
+	store := openTestStore(t)
+	var mu sync.Mutex
+	var resumedWith string
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), "RESUMED") {
+			toolCallResponse(w, "c1", "run_command", `{"command":"echo 22/tcp open ssh","rationale":"check ssh","risk_level":"low"}`)
+			return
+		}
+		mu.Lock()
+		resumedWith = string(body)
+		mu.Unlock()
+		toolCallResponse(w, "c2", "finish", `{"summary":"ssh is open"}`)
+	}))
+	t.Cleanup(model.Close)
+	sub := NewRunner(store, nil, agent.NewStoreExecer(realShellStore(t), 5*time.Second), Config{
+		ModelBaseURL: model.URL + "/v1", ModelName: "test", StepBudget: 1, ApprovalMode: agent.ModeAuto,
+	})
+	parent, err := store.CreateSubtask("sess-1", "assess host", 5, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ht := newHandoffTool(handoffDeps{
+		taskRef:     taskRef{store: store, sessionID: "sess-1", taskID: parent.ID},
+		subAgents:   map[string]*Runner{"recon": sub},
+		delegations: agent.NewDelegationCoordinator(3),
+		timeout:     10 * time.Second,
+		trace:       &runTrace{},
+	})
+	handoff := func(resume string) string {
+		t.Helper()
+		out, err := ht.InvokableRun(context.Background(), `{"role":"recon","goal":"check ssh port","known":"the owner agreed","resume_task_id":"`+resume+`"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	first := handoff("")
+	assertResultFields(t, first, handoffBudgetExhausted)
+	if !strings.Contains(first, "it can be resumed") {
+		t.Fatalf("the result does not say that the specialist can go on: %q", first)
+	}
+	var specialist string
+	for _, task := range store.ListBySession("sess-1", 10) {
+		if task.ParentTaskID == parent.ID {
+			specialist = task.ID
+		}
+	}
+	if !strings.Contains(first, "task_id: "+specialist+"\n") {
+		t.Fatalf("the result does not name task %q: %q", specialist, first)
+	}
+
+	assertResultFields(t, handoff(specialist), handoffCompleted)
+	mu.Lock()
+	defer mu.Unlock()
+	for _, want := range []string{"echo 22/tcp open ssh", "the owner agreed"} {
+		if !strings.Contains(resumedWith, want) {
+			t.Errorf("the resumed specialist was not told %q", want)
+		}
+	}
+	if tasks := store.ListBySession("sess-1", 10); len(tasks) != 2 {
+		t.Errorf("resuming left %d tasks, want the parent and one specialist", len(tasks))
+	}
+	assertResultFields(t, handoff(specialist), handoffRefused) // it has completed
+}
+
+// A resume ID that names no paused specialist of this task starts nothing and brings
+// nothing of that other task into this one.
+func TestHandoffTool_RefusesToResumeAnotherTask(t *testing.T) {
+	store := openTestStore(t)
+	sub := newSpecialist(t, store, agent.NewStoreExecer(realShellStore(t), 5*time.Second), scriptedCall{"finish", `{"summary":"done"}`})
+	parent, err := store.CreateSubtask("client-b", "goal", 5, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := store.CreateSubtask("client-a", "goal of another client", 5, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trace := &runTrace{}
+	ht := newHandoffTool(handoffDeps{
+		taskRef:     taskRef{store: store, sessionID: "client-b", taskID: parent.ID},
+		subAgents:   map[string]*Runner{"recon": sub},
+		delegations: agent.NewDelegationCoordinator(3),
+		timeout:     5 * time.Second,
+		trace:       trace,
+	})
+	for _, id := range []string{"no-such-task", parent.ID, foreign.ID} {
+		out, err := ht.InvokableRun(context.Background(), `{"role":"recon","goal":"go on","resume_task_id":"`+id+`"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertResultFields(t, out, handoffRefused)
+		if strings.Contains(out, "another client") || len(trace.evidence()) != 0 {
+			t.Errorf("resuming %q brought in another task: %q", id, out)
+		}
+	}
+	if tasks := store.ListBySession("client-b", 10); len(tasks) != 1 {
+		t.Errorf("a refused resume left %d tasks, want the parent alone", len(tasks))
+	}
+}
+
 func TestHandoffInfo_ListsConfiguredRoles(t *testing.T) {
 	ht := newHandoffTool(handoffDeps{subAgents: map[string]*Runner{"web": {}, "recon": {}}})
 	info, err := ht.Info(context.Background())
