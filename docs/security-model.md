@@ -66,7 +66,7 @@ Both policy evaluation (`is_always_blocked()`) and the kernel `nftables` `FORWAR
 - Link-local addresses (`169.254.0.0/16`, `fe80::/10`), including cloud instance metadata endpoints (`169.254.169.254`).
 - Multicast, CGNAT, and IPv4-mapped IPv6 ranges (`224.0.0.0/4`, `100.64.0.0/10`, `ff00::/8`, `::ffff:0:0/96`), plus unspecified addresses (`0.0.0.0`, `::`).
 
-When the gateway detects (or is configured with) `network.internal_interface`, the `FORWARD` chain additionally anchors on that ingress interface, drops packets from the opposite IP family (`meta nfproto`) or a spoofed source IP (`saddr != sandbox_ip`), and a dedicated `yummi_gateway_input` (`hook input`) chain drops unsolicited traffic from `sandbox_ip` targeting the gateway's own stack (preserving loopback and IPv6 Neighbor Discovery).
+When the gateway detects (or is configured with) `network.internal_interface`, the `FORWARD` chain passes only packets that neither enter from that interface nor carry the sandbox's address, so a renamed interface does not leave the sandbox unfiltered. On that interface it drops packets from the opposite IP family (`meta nfproto`) or a spoofed source IP (`saddr != sandbox_ip`), and a dedicated `yummi_gateway_input` (`hook input`) chain drops unsolicited traffic from `sandbox_ip` targeting the gateway's own stack (preserving loopback and IPv6 Neighbor Discovery).
 
 Private RFC 1918 subnets (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) are populated in `scope.block` by default, but remain configurable for internal engagements.
 

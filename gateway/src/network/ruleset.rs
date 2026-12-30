@@ -130,8 +130,9 @@ impl Ruleset {
     }
 
     /// FORWARD chain, first match wins:
-    ///   1. Interface & anti-spoofing guard: pass unrelated interfaces; on the
-    ///      sandbox interface, drop any spoofed source IP or unexpected IP family.
+    ///   1. Interface & anti-spoofing guard: pass what neither enters from the
+    ///      sandbox interface nor carries the sandbox's address; on the sandbox
+    ///      interface, drop any spoofed source IP or unexpected IP family.
     ///   2. Unconditional `is_always_blocked` address-class floor.
     ///   3. Operator `Manual` overrides (when not in `block_all`), keeping kernel
     ///      and policy-engine semantics aligned.
@@ -162,10 +163,17 @@ impl Ruleset {
         }
         match (self.internal_interface.as_deref(), self.sandbox_ip) {
             (Some(iface), Some(ip)) => {
-                // Only traffic entering from the sandbox's internal interface
-                // is governed by the sandbox policy; other containers and
-                // return traffic on other interfaces pass unchanged.
-                line(s, format_args!("    iifname != \"{iface}\" accept"));
+                // Other containers and return traffic pass unchanged. What
+                // carries the sandbox's address never does, whichever interface
+                // it enters: Docker may name the interfaces anew on a reconnect,
+                // and the interface alone would then leave the sandbox unfiltered.
+                line(
+                    s,
+                    format_args!(
+                        "    iifname != \"{iface}\" {} saddr != {ip} accept",
+                        family(ip)
+                    ),
+                );
                 // Anti-spoofing: a sandbox process with CAP_NET_RAW cannot
                 // bypass lockdown by forging a different source IP or using
                 // the other IP family.
@@ -773,7 +781,11 @@ mod tests {
         let rules = Ruleset::new(&cfg);
         let ruleset = render(&rules, EgressMode::BlockAll);
 
-        assert!(ruleset.contains("iifname != \"eth0\" accept"));
+        assert!(ruleset.contains("iifname != \"eth0\" ip saddr != 172.20.0.10 accept"));
+        assert!(
+            !ruleset.contains("iifname != \"eth0\" accept"),
+            "the interface name alone lets the sandbox pass"
+        );
         assert!(ruleset.contains("iifname \"eth0\" meta nfproto ipv6 counter drop"));
         assert!(ruleset.contains("iifname \"eth0\" ip saddr != 172.20.0.10 counter drop"));
         assert!(ruleset.contains("chain yummi_gateway_input"));

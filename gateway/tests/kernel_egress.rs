@@ -359,6 +359,24 @@ fn exercise(v6: bool) {
         "DNS resolution unavailable in ask mode"
     );
     ctrl.cleanup().unwrap();
+    // The interface that the rules name is the sandbox's, or no longer is.
+    for interface in ["r91", "renamed0"] {
+        cfg.network.internal_interface = interface.into();
+        let anchored = NftablesController::new(&cfg);
+        anchored.install_rules().unwrap();
+        assert_eq!(
+            udp("sb", peer, 5353, 8),
+            0,
+            "block_all leaked with internal_interface {interface}"
+        );
+        assert_eq!(
+            udp("other", peer, 5353, 2),
+            2,
+            "other container was filtered with internal_interface {interface}"
+        );
+        anchored.cleanup().unwrap();
+    }
+    assert_eq!(udp("sb", peer, 5353, 2), 2, "cleanup left rules behind");
     drop(stream);
     drop(ttl_stream);
     drop(revoked_stream);
