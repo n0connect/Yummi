@@ -38,6 +38,7 @@ func TestWalkFindsWhatAShellRuns(t *testing.T) {
 		`{ echo 'echo RAN'; } | bash`, `echo 'echo RAN' | command bash`, `echo 'echo RAN' | { bash; }`, `echo 'echo RAN' | (bash)`,
 		`echo 'echo RAN' | "$BASH"`, `echo 'echo RAN' | bash -c bash`, `echo 'e\cho' RAN | bash`, `printf '%s\n' true 'echo RAN' | sh`,
 		`bash <(echo 'echo RAN')`, `f=$(mktemp); echo 'echo RAN' > "$f"; bash "$f"; rm "$f"`, `env -u eval bash -c 'echo RAN'`,
+		`yes 'echo RAN' | head -n 1 | sh`, `eval "$(echo 'echo RAN')"`,
 		"echo RAN\nif (", "bash -ec 'echo RAN'\n)", "bash <<< $'echo RAN\\nif ('", `printf 'echo RAN\nif (' | bash`,
 	}
 	for _, line := range lines {
@@ -58,7 +59,7 @@ func TestWalkLeavesPlainArgumentsAlone(t *testing.T) {
 		`curl -sc jar -H 'Origin: https://a.example' http://b.example`,
 		`grep -r 'echo RAN' .`,
 		`printf 'echo RAN' | grep x`,
-		`grep 'echo RAN' notes | bash`,
+		`grep 'echo RAN' notes | sort`,
 		`ssh host 'echo RAN'`,
 	} {
 		found, unread := commands(line)
@@ -96,6 +97,7 @@ func TestWalkStaysCheapOnHostileLines(t *testing.T) {
 	for name, line := range map[string]string{
 		"pipes into shells":  "echo 'echo x | sh | sh | sh'" + strings.Repeat(" | sh", size),
 		"prints for a shell": strings.Repeat("echo 'echo a | sh'; ", size/2) + "sh",
+		"groups":             strings.Repeat("a | { ", size/10) + "b" + strings.Repeat("; }", size/10) + "; sh",
 		"words for a shell":  "echo " + strings.Repeat("'eval a' ", size) + " | sh",
 		"evals":              strings.Repeat("eval ", size) + "id",
 		"options":            "bash " + strings.Repeat("-c ", size) + "id",

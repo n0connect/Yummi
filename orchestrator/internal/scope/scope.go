@@ -26,8 +26,10 @@ import (
 var hostnamePattern = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}$`)
 
 var (
-	// addressPattern matches a URL or a file such as /dev/tcp/host/80 inside other text.
-	addressPattern = regexp.MustCompile("(?:[a-zA-Z][a-zA-Z0-9+.-]*:/|/dev/(?:tcp|udp))/[^\\s()<>|;,`]+")
+	// addressPattern finds the host of a URL, or of a file such as /dev/tcp/host/80,
+	// inside other text.
+	addressPattern = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^\s/@"']*@)?(?:\[([0-9a-fA-F:.]+)\]|([a-zA-Z0-9.-]+))` +
+		`|/dev/(?:tcp|udp)/([a-zA-Z0-9.:-]+)`)
 	// shellMarks takes out the quotes and escapes that can stand inside an address.
 	shellMarks = strings.NewReplacer(`"`, "", "'", "", `\`, "")
 )
@@ -94,11 +96,11 @@ func eachArgument(command string, visit func(tok string)) {
 		}
 	}, func(text string) {
 		scanTokens(text, true, visit)
-		for _, address := range addressPattern.FindAllString(shellMarks.Replace(text), -1) {
-			if host, ok := shellcmd.NetworkHost(address); ok {
-				address = host
+		// A quote can end an address, or stand inside it.
+		for _, form := range []string{text, shellMarks.Replace(text)} {
+			for _, match := range addressPattern.FindAllStringSubmatch(form, -1) {
+				visit(strings.TrimRight(strings.Join(match[1:], ""), ".-")) // one of them holds the host
 			}
-			visit(address)
 		}
 	})
 }
