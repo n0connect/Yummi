@@ -46,6 +46,14 @@ func TestExtractTarget(t *testing.T) {
 		{"absolute tool path, url ip", "/usr/bin/nikto -h https://45.33.32.156", "45.33.32.156"},
 		{"url with userinfo and port", "curl http://user:pass@10.0.0.7:8080/x", "10.0.0.7"},
 
+		// Spellings that a client resolves to the same host.
+		{"url with the root dot", "curl http://api.example.com./x", "api.example.com"},
+		{"hostname with the root dot", "nmap api.example.com.", "api.example.com"},
+		{"root dot and port", "nc api.example.com.:443", "api.example.com"},
+		{"percent-encoded host", "curl http://%61pi.example.com/x", "api.example.com"},
+		{"encoded host behind userinfo", "curl http://good.example%2F@%61pi.example.com:80/x", "api.example.com"},
+		{"broken escape in the path", "curl http://api.example.com/%c0%ae%zz", "api.example.com"},
+
 		// Wordlist path must not win over the real target, regardless of order.
 		{"wordlist before url", "ffuf -w /usr/share/wordlists/common.txt -u http://10.0.0.1/FUZZ", "10.0.0.1"},
 

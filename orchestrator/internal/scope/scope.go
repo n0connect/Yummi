@@ -35,6 +35,7 @@ var (
 )
 
 func validTarget(tok string) string {
+	tok = strings.TrimSuffix(tok, ".") // the root, as in example.com.
 	if addr, err := netip.ParseAddr(tok); err == nil {
 		return addr.String()
 	}
@@ -49,7 +50,7 @@ func validTarget(tok string) string {
 			if addr, err := netip.ParseAddr(host); err == nil {
 				return addr.String()
 			}
-			if hostnamePattern.MatchString(host) {
+			if host = strings.TrimSuffix(host, "."); hostnamePattern.MatchString(host) {
 				return host
 			}
 		}
@@ -124,6 +125,27 @@ func scanTokens(text string, skipFirst bool, addToken func(string)) {
 	}
 }
 
+// urlHost returns the host of a URL. Clients send what url.Parse refuses, such as a
+// broken escape in the path, and decode a host like %65xample.com.
+func urlHost(raw string) string {
+	if u, err := url.Parse(raw); err == nil {
+		return u.Hostname()
+	}
+	scheme, rest, _ := strings.Cut(raw, "://")
+	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+		rest = rest[:end]
+	}
+	host, err := url.PathUnescape(rest[strings.LastIndexByte(rest, '@')+1:])
+	if err != nil {
+		return ""
+	}
+	u, err := url.Parse(scheme + "://" + host)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
 func extractTokenTarget(tok string) string {
 	if strings.HasPrefix(tok, "-") {
 		eq := strings.IndexByte(tok, '=')
@@ -140,10 +162,7 @@ func extractTokenTarget(tok string) string {
 		return ""
 	}
 	if strings.Contains(tok, "://") {
-		if u, err := url.Parse(tok); err == nil {
-			return validTarget(u.Hostname())
-		}
-		return ""
+		return validTarget(urlHost(tok))
 	}
 	return validTarget(tok)
 }
