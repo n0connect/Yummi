@@ -150,13 +150,13 @@ Program-scope rules are knowledge/report bookkeeping; they do not grant or block
 
 | Method | Endpoint | Request Body | Description |
 |---|---|---|---|
-| `POST` | `/api/v1/chat` | `{"message": "...", "session_id": "...", "turn_id": "optional-client-id"}` | Send natural language input; returns pending command proposals or initiates agent tasks. In `auto` mode, proposals that pass `agent.NeedsApproval` (no destructive floor) are queued server-side (audited under actor `auto`) and excluded from `proposals`; destructive or `ask_permission` proposals wait as pending decisions for `POST /api/v1/decisions/{id}`. The reply carries `usage` (`input_tokens`, `output_tokens`) when the model provider reports it. |
+| `POST` | `/api/v1/chat` | `{"message": "...", "session_id": "...", "turn_id": "optional-client-id"}` | Send natural language input; returns pending command proposals or initiates agent tasks. In `auto` mode, every proposal is queued server-side (audited under actor `auto`) and excluded from `proposals`; one that cannot be queued gives a warning. `ask_permission` proposals wait as pending decisions for `POST /api/v1/decisions/{id}`. The reply carries `usage` (`input_tokens`, `output_tokens`) when the model provider reports it. |
 
 ---
 
 ## Unified Operator Decisions API <a id="decisions"></a>
 
-Every operator gate across chat proposals (`prop_<id>`), agent task commands (`taskcmd_<taskID>_<proposalID>`), agent/execution threat holds (`taskout_<taskID>_<proposalID>`, `execout_<execID>`), gateway egress holds (`egress_<execID>`), paused task questions (`pause_<taskID>_<pauseID>`), and step-budget pauses (`budget_<taskID>_<pauseID>`) is listed and resolved through this single surface.
+Every operator gate across chat proposals (`prop_<id>`), agent task commands (`taskcmd_<taskID>_<proposalID>`), agent/execution threat holds (`taskout_<taskID>_<proposalID>`, `execout_<execID>`), gateway egress holds (`egress_<execID>`), paused task questions (`pause_<taskID>_<pauseID>`), and step-budget pauses (`budget_<taskID>_<pauseID>`) is listed and resolved through this single surface. In `auto` mode no new decision opens; an execution hold may appear for a moment until the server has approved it.
 
 | Method | Endpoint | Request Body | Description |
 |---|---|---|---|

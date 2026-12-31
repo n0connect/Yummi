@@ -71,7 +71,7 @@ Direct Yummi using natural language or initiate autonomous red-team tasks:
 - **Command Rationale Surfacing**: Each command row in the execution timeline surfaces the model's explicit rationale explaining why this command was chosen right now.
 - **Persistent Task Summary Cards**: High-visibility terminal completion cards rendering status pills (`✓ COMPLETED`, `✕ FAILED`, `◼ STOPPED`), steps used/budget metrics, executive summary prose, and structured findings with automatic CTF/pentest flag highlighting, 1-click copy interaction, CVE tagging, and direct `Trace ›` navigation. Complete parity across live streaming, page refresh, and session reload.
 - **Approval Toggle**:
-  - `auto`: Runs task commands without per-command approval except the mandatory destructive-command floor. Egress and threat holds remain independent.
+  - `auto`: Never asks. Destructive commands run, flagged output goes on with a warning, new destinations open in `ask_every_time`, and the task decides itself instead of asking. Files in the workspace are real host files, and a command may delete them. A card that was already open when you switch still waits for your answer. After an orchestrator restart the mode is `ask_permission` again.
   - `ask_permission`: Pauses at every command for explicit operator confirmation.
   - Per-task override: Skips `ask_permission` command gates only below high/critical risk; mandatory destructive-command gates remain.
 
@@ -247,10 +247,10 @@ The lab container features:
 
 ## Approval Flows & Decision Moments <a id="approval-flows"></a>
 
-- **Single-command proposals:** share the server-side `agent.NeedsApproval` rule with agent tasks (`POST /api/v1/decisions/{id}`): `ask_permission` gates every command, while `auto` queues non-destructive commands directly (audited under actor `auto`) and still gates destructive patterns.
-- **Task command gate:** `ask_permission` pauses each command unless its per-task override applies; `auto` still gates known destructive command forms.
-- **Egress approval:** `ask_every_time` holds new destinations until operator authorization; `block_all` blocks them outright.
-- **Threat hold:** flagged output is quarantined pending the operator's decision before model feedback.
+- **Single-command proposals:** share the server-side `agent.NeedsApproval` rule with agent tasks (`POST /api/v1/decisions/{id}`): `ask_permission` gates every command, while `auto` queues every command directly (audited under actor `auto`).
+- **Task command gate:** `ask_permission` pauses each command unless its per-task override applies, which never covers known destructive forms; `auto` pauses none.
+- **Egress approval:** `ask_every_time` holds new destinations until operator authorization, or opens them at once in `auto`; `block_all` blocks them outright.
+- **Threat hold:** flagged output is quarantined pending the operator's decision before model feedback; in `auto` the model gets it with a warning.
 - **Skill quarantine:** curator drafts require operator approval before becoming active skills.
 
 Approve the exact pending command/tool arguments and proposal identity. Risk labels and display text alone are not executable authority.

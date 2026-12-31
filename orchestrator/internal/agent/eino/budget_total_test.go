@@ -25,6 +25,11 @@ type budgetRun struct {
 
 func newBudgetRun(t *testing.T, budget int, goal string, calls ...scriptedCall) *budgetRun {
 	t.Helper()
+	return newBudgetRunIn(t, agent.ModeAskPermission, budget, goal, calls...)
+}
+
+func newBudgetRunIn(t *testing.T, mode agent.ApprovalMode, budget int, goal string, calls ...scriptedCall) *budgetRun {
+	t.Helper()
 	b := &budgetRun{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		call := calls[min(int(b.turns.Add(1)), len(calls))-1]
@@ -37,7 +42,7 @@ func newBudgetRun(t *testing.T, budget int, goal string, calls ...scriptedCall) 
 	}
 	b.store = store
 	b.Runner = NewRunner(store, nil, nil, Config{
-		StepBudget: budget, ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
+		StepBudget: budget, ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: mode,
 	})
 	task, err := b.CreateAndPlan(context.Background(), "sess-budget", goal)
 	if err != nil {

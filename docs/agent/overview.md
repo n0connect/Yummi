@@ -23,9 +23,9 @@ Shell and MCP calls of a task enqueue into `execution.Store`. The executor eithe
 Command approval and network permission are independent:
 
 - In `ask_permission`, commands of a task require approval. A per-task `auto-approve` override skips only non-high-severity commands without a forced approval reason.
-- In `auto`, ordinary risk labels do not themselves force a command approval. Structural destructive floors (`ForceApprovalReason`) still require it.
-- Threat output has its own hold with `pending_approval_kind=threat`; approving a command does not authorize its output.
-- Gateway `block_all`, `block_all_except_rules`, `allow_all` and `ask_every_time` determine egress. An execution may wait separately in `awaiting_egress_approval`. Gateway restart resets the mode to `block_all`.
+- In `ask_permission`, structural destructive floors (`ForceApprovalReason`) always wait. In `auto`, nothing does: commands, flagged output, new destinations, questions and step budgets are settled without the operator.
+- Outside `auto`, threat output has its own hold with `pending_approval_kind=threat`; approving a command does not authorize its output.
+- Gateway `block_all`, `block_all_except_rules`, `allow_all` and `ask_every_time` determine egress. An execution may wait separately in `awaiting_egress_approval`; in `auto` it is approved at once. Gateway restart resets the mode to `block_all`.
 
 Automated approval clients must verify task/session/proposal identity and exact `pending_mcp_tool`/`pending_mcp_args`; display command text is not executable authority.
 

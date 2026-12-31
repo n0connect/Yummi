@@ -14,10 +14,14 @@ type ApprovalMode string
 const (
 	// ModeAskPermission: every command waits for the operator's approval.
 	ModeAskPermission ApprovalMode = "ask_permission"
-	// ModeAuto: commands run without prompting. Destructive commands and output
-	// that trips the threat scan still wait for the operator.
+	// ModeAuto: nothing waits for the operator, whatever the command, its output or
+	// its target. What the gateway blocks stays blocked.
 	ModeAuto ApprovalMode = "auto"
 )
+
+// Unattended reports whether nobody is asked in this mode. Every question to the
+// operator depends on it. An unknown mode asks.
+func (m ApprovalMode) Unattended() bool { return m == ModeAuto }
 
 // TaskRunner is what the API needs from the engine that drives the tasks.
 type TaskRunner interface {

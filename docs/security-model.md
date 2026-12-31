@@ -95,6 +95,8 @@ Operators control external egress via a 4-way master switch (`EgressMode`):
 > Egress mode is independent of Agent Approval Mode:
 > - **Egress Mode (Gateway)** controls packet-layer network reachability.
 > - **Approval Mode (Orchestrator)** controls command execution authorization (`auto` vs. `ask_permission`).
+>
+> They meet in one place: in `auto` nobody is asked, so `ask_every_time` opens every new destination by itself. Only configured, hostname and unconditional blocks still hold there. Use `block_all_except_rules` to confine an unattended agent.
 
 ![The Gateway tab's own egress-mode switch, set to block_all here — this is the operator control that decides every claim on this page, not something the agent can touch](assets/screenshots/usage-guide/gateway-tab.png)
 
@@ -265,4 +267,4 @@ The gateway watchdog monitors resource limits and process health:
 - **Pattern-Based Threat Scanning**: Content scanning mitigates structured injection patterns; it does not guarantee detection of novel semantic jailbreaks. Human review remains authoritative.
 
 - **Model Data Placement**: The default model path uses local Ollama. Explicit `YUMMI_EINO_MODEL_BASE_URL` overrides move conductor and agent inference to that compatible endpoint; optional `brain/` has its own provider configuration. Remote inference sends configured context to that provider. Gateway sandbox rules do not constrain orchestrator-originated model traffic.
-- **Approval Modes**: `ask_permission` gates each command unless the per-task low/medium-risk override applies. `auto` skips ordinary command gates even for high/critical risk; detected destructive patterns and threat-output holds force a gate in both modes. Single-command chat proposals share the same server-side `agent.NeedsApproval` rule (`POST /api/v1/decisions/{id}`).
+- **Approval Modes**: `ask_permission` gates each command unless the per-task low/medium-risk override applies. Detected destructive patterns and flagged output wait there in any case. `auto` never asks: destructive commands run, flagged output reaches the model with its warning, held executions are approved under actor `auto`, and a task takes its own decisions. A command can then delete the mounted host workspace, and hostile output is only marked. Single-command chat proposals share the same server-side `agent.NeedsApproval` rule (`POST /api/v1/decisions/{id}`).

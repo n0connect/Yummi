@@ -460,8 +460,8 @@ func TestSafePipelineKeepsEverydayShapes(t *testing.T) {
 
 // TestValidateChatResponseSetsForceApprovalReason proves the floor is wired
 // into ValidateChatResponse end-to-end: RiskLevel is escalated even when the
-// model declared "low", and ForceApprovalReason is set — the field the agent
-// loop's auto mode checks to override its own "never gate" default.
+// model declared "low", and ForceApprovalReason is set — the field that makes
+// the command wait even in a task whose other commands run on their own.
 func TestValidateChatResponseSetsForceApprovalReason(t *testing.T) {
 	v := NewValidator()
 	resp := v.ValidateChatResponse(ChatResponse{

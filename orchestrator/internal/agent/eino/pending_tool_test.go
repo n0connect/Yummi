@@ -90,6 +90,8 @@ func TestThreatHoldPublishesBoundedSanitizedOutputPreview(t *testing.T) {
 		taskRef: taskRef{store: store, sessionID: task.SessionID, taskID: task.ID},
 		gate:    gate,
 		trace:   &runTrace{},
+
+		approvalMode: func() agent.ApprovalMode { return agent.ModeAskPermission },
 	}
 	t.Cleanup(func() { gate.Clear(task.ID) })
 

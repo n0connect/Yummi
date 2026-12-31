@@ -237,7 +237,7 @@ func TestRunner_Run_AskOperatorPausesTask(t *testing.T) {
 
 	store, _ := agent.NewStore(databasetest.New(t))
 	r := NewRunner(store, nil, nil, Config{
-		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
+		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAskPermission,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "test goal")
 	if err != nil {
@@ -303,7 +303,7 @@ func TestRunner_Start_ResumeCarriesOperatorAnswerIntoNextRun(t *testing.T) {
 
 	store, _ := agent.NewStore(databasetest.New(t))
 	r := NewRunner(store, nil, nil, Config{
-		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
+		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAskPermission,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "assess the target")
 	if err != nil {
@@ -359,7 +359,7 @@ func TestRunner_Run_ExceedsMaxIterations_PausesForOperator(t *testing.T) {
 
 	store, _ := agent.NewStore(databasetest.New(t))
 	r := NewRunner(store, nil, nil, Config{
-		StepBudget: 2, ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
+		StepBudget: 2, ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAskPermission,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "test goal")
 	if err != nil {
@@ -392,7 +392,7 @@ func TestRunner_Run_ExceedsMaxIterations_PausesForOperator(t *testing.T) {
 // the corrected, unambiguous wording in place.
 func TestRunner_Instruction_RunCommandIsUnrestricted(t *testing.T) {
 	r := &Runner{}
-	instr := r.instruction("list running processes")
+	instr := r.instruction("list running processes", false)
 	if !strings.Contains(instr, "run_command executes ANY shell command in the sandbox and is always available") {
 		t.Fatalf("instruction does not state run_command is unrestricted:\n%s", instr)
 	}
@@ -477,7 +477,7 @@ func TestRunner_Run_EmptyFinishSummaryFallsBackToTraceEvidence(t *testing.T) {
 // telling the model to call finish alone, in its own turn.
 func TestRunner_Instruction_FinishMustBeCalledAlone(t *testing.T) {
 	r := &Runner{}
-	instr := r.instruction("some goal")
+	instr := r.instruction("some goal", false)
 	if !strings.Contains(instr, "never call finish in the same turn as another tool") {
 		t.Fatalf("instruction does not tell the model to call finish alone:\n%s", instr)
 	}
@@ -1567,7 +1567,7 @@ func TestRunner_Run_DoesNotScaleSingleIntentGoals(t *testing.T) {
 
 	store, _ := agent.NewStore(databasetest.New(t))
 	r := NewRunner(store, nil, nil, Config{
-		StepBudget: 2, ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto,
+		StepBudget: 2, ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAskPermission,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "session-1", "find the largest file under /var")
 	if err != nil {

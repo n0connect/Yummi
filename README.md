@@ -39,7 +39,7 @@ Yummi translates natural language into security workflows with recorded tool evi
 
 ### Security Boundary & Traffic Governance
 - **Fail-Closed Rust Gateway** — Packet filtering is enforced by an independent Rust daemon (`yummi-gateway`) via Linux kernel `nftables` rules. Startup installs `block_all`. If the daemon terminates, its last installed rules persist; a crash does not automatically replace a previously allowed mode with lockdown. The AI agent never manages firewall rules.
-- **Runtime 4-Way Egress Mode** — Operator controls egress on the fly: `block_all` (drops gateway-forwarded sandbox egress, including DNS and established flows), `block_all_except_rules` (strict scope, permits only explicitly authorized targets, active temporary rules and DNS to the configured resolvers), `allow_all` (blanket external connectivity for public destinations), or `ask_every_time` (destination-by-destination interactive operator approval). Resets to `block_all` on daemon restart.
+- **Runtime 4-Way Egress Mode** — Operator controls egress on the fly: `block_all` (drops gateway-forwarded sandbox egress, including DNS and established flows), `block_all_except_rules` (strict scope, permits only explicitly authorized targets, active temporary rules and DNS to the configured resolvers), `allow_all` (blanket external connectivity for public destinations), or `ask_every_time` (destination-by-destination interactive operator approval; given automatically in `auto` approval mode). Resets to `block_all` on daemon restart.
 - **Tamper-Evident Audit Chain** — Gateway policy decisions and rule/mode changes are hash-chained using SHA-256 in a local SQLite WAL journal.
 
 ### Offensive Arsenal & Pwnbox Environment

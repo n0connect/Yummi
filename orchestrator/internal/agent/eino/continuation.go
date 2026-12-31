@@ -63,6 +63,16 @@ func unseenGuidanceMessage(goal string, notes []string, trace *runTrace) string 
 		notes, trace, "Act on the operator's guidance, then call finish again once it's been addressed.")
 }
 
+func moreStepsMessage(goal string, trace *runTrace) string {
+	return continuation(goal, "The step budget ran out and was extended. Nobody is asked in auto mode.", nil, trace,
+		"Take the most direct way to the goal, then call finish.")
+}
+
+func ownDecisionMessage(goal, question string, trace *runTrace) string {
+	return continuation(goal, "You asked the operator a question, but nobody answers in auto mode:", []string{question}, trace,
+		"Decide it yourself and continue toward the goal. If something is out of reach, call finish and name what was missing.")
+}
+
 func retryMessage(goal string, trace *runTrace) string {
 	return continuation(goal, "The previous attempt was interrupted by a transient tool-call error, not a real problem "+
 		"with the goal or your reasoning — just retry.", nil, trace, "Continue from here toward the goal.")

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 )
 
 func TestGateApprove(t *testing.T) {
@@ -113,6 +115,34 @@ func TestGateWaitStopWinsOverApproval(t *testing.T) {
 		stop()
 		if v, err := g.Wait(ctx, "task-1", answer, time.Minute); err == nil || v.Approved {
 			t.Fatalf("a stopped task got the verdict %+v (err=%v)", v, err)
+		}
+	}
+}
+
+func TestNeedsApproval(t *testing.T) {
+	ordinary := conductor.Proposal{RiskLevel: "low"}
+	severe := conductor.Proposal{RiskLevel: "critical"}
+	destructive := conductor.Proposal{RiskLevel: "low", ForceApprovalReason: "recursive delete"}
+	cases := []struct {
+		name     string
+		proposal conductor.Proposal
+		mode     ApprovalMode
+		override bool
+		want     bool
+	}{
+		{"auto, ordinary", ordinary, ModeAuto, false, false},
+		{"auto, severe", severe, ModeAuto, false, false},
+		{"auto, destructive", destructive, ModeAuto, false, false},
+		{"ask, ordinary", ordinary, ModeAskPermission, false, true},
+		{"ask with the override, ordinary", ordinary, ModeAskPermission, true, false},
+		{"ask with the override, severe", severe, ModeAskPermission, true, true},
+		{"ask with the override, destructive", destructive, ModeAskPermission, true, true},
+		{"an unknown mode asks", ordinary, ApprovalMode("AUTO"), false, true},
+		{"no mode asks", destructive, "", false, true},
+	}
+	for _, c := range cases {
+		if got := NeedsApproval(c.proposal, c.mode, c.override); got != c.want {
+			t.Errorf("%s: NeedsApproval = %v, want %v", c.name, got, c.want)
 		}
 	}
 }

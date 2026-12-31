@@ -10,17 +10,14 @@ import (
 )
 
 // NeedsApproval reports whether an operator click is required before running
-// proposal under mode. A destructive floor (ForceApprovalReason) always waits.
-// ModeAuto runs ordinary proposals without prompting; any other mode
-// (fail-closed) waits unless autoApproveNonCritical exempts below-high risk.
+// proposal under mode. An unattended mode never asks. Any other mode asks, unless
+// autoApproveNonCritical exempts the command: that covers neither high risk nor the
+// destructive floor (ForceApprovalReason).
 func NeedsApproval(proposal conductor.Proposal, mode ApprovalMode, autoApproveNonCritical bool) bool {
-	if proposal.ForceApprovalReason != "" {
-		return true
-	}
-	if mode == ModeAuto {
+	if mode.Unattended() {
 		return false
 	}
-	return !autoApproveNonCritical || conductor.IsHighSeverity(proposal.RiskLevel)
+	return !autoApproveNonCritical || proposal.ForceApprovalReason != "" || conductor.IsHighSeverity(proposal.RiskLevel)
 }
 
 // Verdict is the operator's decision on a gated command.

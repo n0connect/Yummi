@@ -11,7 +11,7 @@ const MODE_LABEL: Record<ApprovalMode, string> = {
   auto: t('contextBar.mode.auto'),
 }
 
-/** Whether commands wait for the operator, and in auto mode what still does. */
+/** Whether commands wait for the operator, and what it means that none does in auto mode. */
 export function ApprovalModeSelect({ mode, onChange }: {
   mode: ApprovalMode
   onChange: (mode: ApprovalMode) => void

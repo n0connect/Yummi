@@ -23,8 +23,8 @@ const (
 // UnlockEgressTarget opens a temporary gateway rule for every address of target,
 // so that a command held in execution.StatusAwaitingEgressApproval can be
 // retried and reach it. It is the only place where this program opens egress,
-// and it runs only after an operator said yes (API handler → execution.Store.
-// ResolveEgress). approvedIPs are the addresses that were held; without them the
+// and it runs only after a yes of the operator, or in their place in auto mode (API
+// DecisionService → execution.Store.ResolveEgress). approvedIPs are the addresses that were held; without them the
 // name is resolved again. It fails unless at least one address was opened.
 func UnlockEgressTarget(pc *gateway.Client, target, command string, approvedIPs ...string) error {
 	if pc == nil {

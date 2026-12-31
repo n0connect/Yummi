@@ -221,10 +221,10 @@ The executor asks about every address of the target and opens nothing: `allow` m
 All operator gates — single-command proposals (`prop_*`), agent task command/output gates (`taskcmd_*`, `taskout_*`), execution egress/threat holds (`egress_*`, `execout_*`), and paused task questions/step budgets (`pause_*`, `budget_*`) — are projected through `GET /api/v1/sessions/{sessionID}/decisions` and resolved atomically via `POST /api/v1/decisions/{id}` (requiring `session_id`; coded errors `OR-DEC-001`..`OR-DEC-005`; WebSocket event `decision.changed`).
 
 Single-command chat proposals enforce approval policy on the server using the
-same `agent.NeedsApproval` rule as agent tasks: in `auto` mode, ordinary
-proposals without a destructive floor are queued directly by `HandleChat` and
-audited as actor `auto`, while destructive proposals and all `ask_permission`
-proposals wait for explicit operator approval through `/api/v1/decisions/{id}`.
+same `agent.NeedsApproval` rule as agent tasks: in `auto` mode every proposal is
+queued directly by `HandleChat` and audited as actor `auto`, while
+`ask_permission` proposals wait for explicit operator approval through
+`/api/v1/decisions/{id}`.
 
 ### Autonomous Agent Task Execution <a id="flow-agentic-task"></a>
 
@@ -239,13 +239,13 @@ Proactive Eino summarization compacts long runs at 80% of a known `ModelNumCtx`,
 and top-level approval holds checkpoint via `tool.StatefulInterrupt` + `held_runs`
 so pending decisions survive orchestrator restarts.
 In `ask_permission` mode every command gates unless the per-task
-`auto_approve_non_critical` override permits a low/medium-risk command. `auto`
-skips normal command gates; destructive-command floors and threat-output holds
-still require approval. On a threat hold (`pending_approval_kind: "threat"`),
+`auto_approve_non_critical` override permits a low/medium-risk command;
+destructive commands and flagged output wait in any case. `auto` has no gate at
+all: see [Approvals in the task loop](agent/task-loop.md#pipeline). On a threat hold (`pending_approval_kind: "threat"`),
 the task publishes a bounded, ANSI-stripped `pending_output_preview` centered
 around the first matched rule alongside all matched rule IDs (`pending_threat_rule`,
 `pending_threat_rules`, `pending_preview_truncated`).
-Gateway egress approvals are independent. MCP arguments are frozen before
+Gateway egress approvals are independent; in `auto` they are given without a click. MCP arguments are frozen before
 approval; callers must approve the exact proposal and structured arguments.
 
 ### Evidence of Findings <a id="flow-evidence"></a>

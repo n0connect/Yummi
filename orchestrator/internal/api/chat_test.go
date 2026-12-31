@@ -372,7 +372,7 @@ func TestChatAutoModeGatingAndAudit(t *testing.T) {
 		return w
 	}
 
-	// 1. Auto mode: ordinary proposal auto-enqueues once; destructive proposal waits.
+	// 1. Auto mode: both proposals are queued once and nothing waits.
 	w := postJSON("/api/v1/chat", `{"message":"check identity and clean /srv/data","session_id":"sess-auto-1"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("auto chat: expected 200, got %d: %s", w.Code, w.Body.String())
@@ -384,20 +384,17 @@ func TestChatAutoModeGatingAndAudit(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &autoResp); err != nil {
 		t.Fatalf("decode auto response: %v", err)
 	}
-	if len(autoResp.Data.Proposals) != 1 {
-		t.Fatalf("auto mode must return only pending destructive proposal, got %d: %+v", len(autoResp.Data.Proposals), autoResp.Data.Proposals)
-	}
-	pending := autoResp.Data.Proposals[0]
-	if pending.Command != "rm -rf /srv/data" || pending.ForceApprovalReason == "" || !pending.RequiresApproval {
-		t.Fatalf("expected destructive proposal awaiting approval with force_approval_reason, got %+v", pending)
-	}
-	if autoResp.ApprovalRequiredCount != 1 {
-		t.Fatalf("approval_required_count = %d, want 1", autoResp.ApprovalRequiredCount)
+	if len(autoResp.Data.Proposals) != 0 || autoResp.ApprovalRequiredCount != 0 {
+		t.Fatalf("auto mode must ask for nothing, got %d (%d): %+v", autoResp.ApprovalRequiredCount, len(autoResp.Data.Proposals), autoResp.Data.Proposals)
 	}
 
 	recs := executions.ListBySession("sess-auto-1", 10)
-	if len(recs) != 1 || recs[0].Command != "whoami" {
-		t.Fatalf("expected exactly one auto-enqueued execution for whoami, got %+v", recs)
+	queued := make(map[string]int)
+	for _, rec := range recs {
+		queued[rec.Command]++
+	}
+	if len(recs) != 2 || queued["whoami"] != 1 || queued["rm -rf /srv/data"] != 1 {
+		t.Fatalf("expected each command to be queued once, got %+v", recs)
 	}
 
 	// Trying to approve the auto-executed proposal ID via /decisions must fail (never runs twice).
@@ -411,14 +408,17 @@ func TestChatAutoModeGatingAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list audit: %v", err)
 	}
-	sawAutoAudit := false
+	autoAudits, withReason := 0, 0
 	for _, entry := range auditLogs {
 		if entry.EventType == "assistant.proposal.auto_approved" && entry.Actor == "auto" {
-			sawAutoAudit = true
+			autoAudits++
+			if !strings.Contains(entry.Payload, `"forced_reason":""`) {
+				withReason++
+			}
 		}
 	}
-	if !sawAutoAudit {
-		t.Fatalf("expected assistant.proposal.auto_approved audit with actor=auto, got %+v", auditLogs)
+	if autoAudits != 2 || withReason != 1 {
+		t.Fatalf("%d audits with actor=auto, %d of them name a destructive command; want 2 and 1: %+v", autoAudits, withReason, auditLogs)
 	}
 
 	// 2. Ask-permission mode: both ordinary and destructive proposals wait.

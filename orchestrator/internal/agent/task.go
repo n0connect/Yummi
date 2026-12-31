@@ -161,7 +161,7 @@ type Task struct {
 	// AutoApproveNonCritical is the operator's per-task override of
 	// ask_permission mode: every command below high risk runs without asking.
 	// High and critical commands, destructive ones and output that trips the
-	// threat scan still wait, in both modes. It exists for the operator who has
+	// threat scan still wait. It exists for the operator who has
 	// seen enough of a long recon task to trust the pattern, and wants neither to
 	// go on clicking nor to open the mode for every future task. Not persisted: it
 	// ends with the process.

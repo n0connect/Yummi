@@ -13,11 +13,10 @@ type Proposal struct {
 	// ForceApprovalReason is set only when the command matches a known
 	// irreversible/destructive pattern (destructiveFloor in validator.go) —
 	// a semantic-danger floor independent of classifyRisk's shell-shape floor
-	// and of the model's own risk_level. Unlike RequiresApproval (which the
-	// agent loop's auto mode deliberately ignores — "auto" means don't gate
-	// on ordinary risk), a non-empty ForceApprovalReason overrides even auto
-	// mode: the agent gates on it regardless of ApprovalMode. Empty means
-	// no override; ordinary mode-driven gating applies as before.
+	// and of the model's own risk_level. Whenever the operator is asked at all,
+	// a command with a reason is asked about, even in a task whose other
+	// commands run on their own. In auto mode nobody is asked, and the reason
+	// only goes to the log and the audit trail (agent.NeedsApproval).
 	ForceApprovalReason string         `json:"force_approval_reason,omitempty"`
 	TargetMCPServer     string         `json:"target_mcp_server,omitempty"`
 	TargetTool          string         `json:"target_tool,omitempty"`

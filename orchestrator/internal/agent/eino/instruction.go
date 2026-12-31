@@ -4,7 +4,9 @@ import "strings"
 
 // instruction is the system prompt: who the agent is, its principles and how its
 // tools are used. What belongs to one task only stands in the task brief (brief.go).
-func (r *Runner) instruction(goal string) string {
+//
+// unattended says that nobody is there to answer the agent (see run.unattended).
+func (r *Runner) instruction(goal string, unattended bool) string {
 	// identity/principles come from the same agent.yaml document the graph
 	// backend's StepSystemPrompt renders — see Config.Persona's doc comment.
 	// A zero-value Persona (tests that don't set it) falls back to a minimal
@@ -50,7 +52,7 @@ func (r *Runner) instruction(goal string) string {
 		"established fact, a changed approach, a dead end, or a question for them. It does not pause you; use " +
 		"your own judgment about when, not a fixed schedule. Call finish with " +
 		"a concrete, factual summary once the goal is achieved — cite exact ports/versions/paths from tool " +
-		"output, never vague claims. Call ask_operator only when genuinely blocked. " +
+		"output, never vague claims. " + operatorRule(unattended) +
 		// Found via live long-form testing: finish was observed completing tasks
 		// with an EMPTY summary despite real evidence having been gathered in
 		// the same turn. Root cause: finish's arguments are drafted at
@@ -112,4 +114,13 @@ func (r *Runner) instruction(goal string) string {
 			"pass them in ONE handoff call using the handoffs array (up to 3 run in parallel); pass resume_task_id to continue a specialist whose result says that it can be resumed."
 	}
 	return instr
+}
+
+// operatorRule says when the agent may turn to the operator.
+func operatorRule(unattended bool) string {
+	if unattended {
+		return "AUTO MODE: the operator approves nothing and answers no question while you work. Take every decision " +
+			"yourself and never end by asking for permission. If something is out of reach, finish and name what was missing. "
+	}
+	return "Call ask_operator only when genuinely blocked. "
 }

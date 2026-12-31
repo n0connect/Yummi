@@ -149,6 +149,9 @@ func TestALongTaskIsSummarizedBeforeItsWindowIsFull(t *testing.T) {
 func TestAnAnswerStaysInForce(t *testing.T) {
 	store := openTestStore(t)
 	runner := newSpecialist(t, store, nil, scriptedCall{"ask_operator", `{"question":"may I touch the printer?"}`})
+	if err := runner.SetApprovalMode(agent.ModeAskPermission); err != nil {
+		t.Fatal(err)
+	}
 	task, err := runner.CreateAndPlan(context.Background(), "sess", "scan the office")
 	if err != nil {
 		t.Fatal(err)

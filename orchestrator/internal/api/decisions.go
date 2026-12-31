@@ -19,6 +19,7 @@ import (
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/executor"
 	"github.com/n0connect/yummi/orchestrator/internal/gateway"
+	"github.com/n0connect/yummi/orchestrator/internal/logging"
 	"github.com/n0connect/yummi/orchestrator/internal/modeltext"
 	"github.com/n0connect/yummi/orchestrator/internal/security/threatscan"
 	"github.com/n0connect/yummi/orchestrator/internal/session"
@@ -71,6 +72,8 @@ type ResolveDecisionRequest struct {
 	SessionID  string `json:"session_id,omitempty"`
 	Choice     string `json:"choice"`
 	Reason     string `json:"reason,omitempty"`
+	// actor is who answers, for the audit trail. No client can set it.
+	actor string
 }
 
 // ResolveDecisionResult is returned on a resolved decision.
@@ -92,6 +95,13 @@ const (
 	// maxDecisionReasonLen is the single ceiling for operator rejection reasons
 	// and free-text pause answers sent to POST /api/v1/decisions/{id}.
 	maxDecisionReasonLen = 10000
+	// maxAutoEgressHolds bounds how often auto mode opens a target for one execution.
+	// A command with many targets is held once for each; a name whose addresses keep
+	// changing would be held without end.
+	maxAutoEgressHolds = 32
+
+	actorOperator = "user"
+	actorAuto     = "auto"
 )
 
 // DecisionService is a thin coordination layer over the existing approval,
@@ -123,7 +133,7 @@ func NewDecisionService(
 	assistant *conductor.Engine,
 	events *EventHub,
 ) *DecisionService {
-	return &DecisionService{
+	s := &DecisionService{
 		approvals:  approvals,
 		executions: executions,
 		tasks:      tasks,
@@ -134,6 +144,26 @@ func NewDecisionService(
 		events:     events,
 		inFlight:   make(map[string]struct{}),
 	}
+	executions.SetHoldHandler(s.answerUnattended)
+	return s
+}
+
+// answerUnattended approves a held execution in place of the operator when the approval
+// mode asks nobody. It takes the operator's own way, so that the target is opened, the
+// execution goes on and the audit trail is written exactly as after a click. It does not
+// claim the decision: the execution can be held again before the last claim is released.
+func (s *DecisionService) answerUnattended(held execution.Record) {
+	if s.runner == nil || !s.runner.ApprovalMode().Unattended() {
+		return
+	}
+	resolve := s.ResolveExecutionThreat
+	if held.Status == execution.StatusAwaitingEgressApproval {
+		resolve = s.ResolveEgress
+	}
+	_, err := resolve(ResolveDecisionRequest{
+		SessionID: normalizeSessionID(held.SessionID), Reason: "auto mode", actor: actorAuto,
+	}, held.ID, true)
+	logging.Failure("held execution not released in auto mode", err, "execution_id", held.ID)
 }
 
 func (s *DecisionService) tryClaim(id string) bool {
@@ -367,6 +397,7 @@ func (s *DecisionService) Resolve(ctx context.Context, req ResolveDecisionReques
 		return ResolveDecisionResult{}, apperr.New(apperr.DecisionAlreadyResolved, "decision %s is already being resolved", req.DecisionID)
 	}
 	defer s.release(req.DecisionID)
+	req.actor = actorOperator
 
 	kind, primary, secondary, ok := parseDecisionID(req.DecisionID)
 	if !ok {
@@ -616,12 +647,12 @@ func (s *DecisionService) resolveExecutionDecision(
 	req ResolveDecisionRequest,
 	kind DecisionKind,
 	execID string,
-	resolve func(requestedSessionID, execID string, approved bool, reason string) (execution.Record, error),
+	resolve func(req ResolveDecisionRequest, execID string, approved bool) (execution.Record, error),
 ) (ResolveDecisionResult, error) {
 	if req.Choice != "approve" && req.Choice != "deny" {
 		return ResolveDecisionResult{}, apperr.New(apperr.DecisionChoiceInvalid, "invalid choice %q for %s decision", req.Choice, kind)
 	}
-	rec, err := resolve(req.SessionID, execID, req.Choice == "approve", req.Reason)
+	rec, err := resolve(req, execID, req.Choice == "approve")
 	if err != nil {
 		return ResolveDecisionResult{}, err
 	}
@@ -633,7 +664,7 @@ func (s *DecisionService) resolveExecutionDecision(
 
 // ResolveEgress settles an execution held in StatusAwaitingEgressApproval.
 // Backed by POST /api/v1/decisions/egress_<id>.
-func (s *DecisionService) ResolveEgress(requestedSessionID, execID string, approved bool, reason string) (execution.Record, error) {
+func (s *DecisionService) ResolveEgress(req ResolveDecisionRequest, execID string, approved bool) (execution.Record, error) {
 	if s.executions == nil {
 		return execution.Record{}, apperr.New(apperr.ExecutionUnavailable, "execution store not configured")
 	}
@@ -641,11 +672,14 @@ func (s *DecisionService) ResolveEgress(requestedSessionID, execID string, appro
 	if !ok {
 		return execution.Record{}, execution.ErrExecutionNotFound
 	}
-	if err := checkSessionOwnership(requestedSessionID, held.SessionID); err != nil {
+	if err := checkSessionOwnership(req.SessionID, held.SessionID); err != nil {
 		return execution.Record{}, err
 	}
 	target := held.EgressTarget
 	unlock := func() error {
+		if req.actor == actorAuto && (held.EgressRepeated || held.EgressHolds > maxAutoEgressHolds) {
+			return apperr.New(apperr.EgressUnlockFailed, "target %q stays closed after it was opened %d times", target, held.EgressHolds-1)
+		}
 		approvedIPs, err := held.ApprovedIPs()
 		if err != nil {
 			return err
@@ -654,7 +688,7 @@ func (s *DecisionService) ResolveEgress(requestedSessionID, execID string, appro
 	}
 	rec, err := s.executions.ResolveEgress(execID, approved, unlock)
 	if err != nil {
-		appendAuditSafe(s.sessions, normalizeSessionID(held.SessionID), "assistant.execution.egress_resolve_failed", "user", map[string]any{
+		appendAuditSafe(s.sessions, normalizeSessionID(held.SessionID), "assistant.execution.egress_resolve_failed", req.actor, map[string]any{
 			"execution_id": execID,
 			"target":       target,
 			"approved":     approved,
@@ -662,8 +696,8 @@ func (s *DecisionService) ResolveEgress(requestedSessionID, execID string, appro
 		})
 		return execution.Record{}, err
 	}
-	trimmed := strings.TrimSpace(reason)
-	appendAuditSafe(s.sessions, normalizeSessionID(rec.SessionID), "assistant.execution.egress_resolved", "user", map[string]any{
+	trimmed := strings.TrimSpace(req.Reason)
+	appendAuditSafe(s.sessions, normalizeSessionID(rec.SessionID), "assistant.execution.egress_resolved", req.actor, map[string]any{
 		"execution_id": rec.ID,
 		"target":       target,
 		"approved":     approved,
@@ -683,7 +717,7 @@ func (s *DecisionService) ResolveEgress(requestedSessionID, execID string, appro
 
 // ResolveExecutionThreat settles an execution held in StatusAwaitingThreatApproval.
 // Backed by POST /api/v1/decisions/execout_<id>.
-func (s *DecisionService) ResolveExecutionThreat(requestedSessionID, execID string, approved bool, reason string) (execution.Record, error) {
+func (s *DecisionService) ResolveExecutionThreat(req ResolveDecisionRequest, execID string, approved bool) (execution.Record, error) {
 	if s.executions == nil {
 		return execution.Record{}, apperr.New(apperr.ExecutionUnavailable, "execution store not configured")
 	}
@@ -691,20 +725,20 @@ func (s *DecisionService) ResolveExecutionThreat(requestedSessionID, execID stri
 	if !ok {
 		return execution.Record{}, execution.ErrExecutionNotFound
 	}
-	if err := checkSessionOwnership(requestedSessionID, held.SessionID); err != nil {
+	if err := checkSessionOwnership(req.SessionID, held.SessionID); err != nil {
 		return execution.Record{}, err
 	}
 	rec, err := s.executions.ResolveThreatApproval(execID, approved)
 	if err != nil {
-		appendAuditSafe(s.sessions, normalizeSessionID(held.SessionID), "assistant.execution.threat_resolve_failed", "user", map[string]any{
+		appendAuditSafe(s.sessions, normalizeSessionID(held.SessionID), "assistant.execution.threat_resolve_failed", req.actor, map[string]any{
 			"execution_id": execID,
 			"approved":     approved,
 			"error":        err.Error(),
 		})
 		return execution.Record{}, err
 	}
-	trimmed := strings.TrimSpace(reason)
-	appendAuditSafe(s.sessions, normalizeSessionID(rec.SessionID), "assistant.execution.threat_resolved", "user", map[string]any{
+	trimmed := strings.TrimSpace(req.Reason)
+	appendAuditSafe(s.sessions, normalizeSessionID(rec.SessionID), "assistant.execution.threat_resolved", req.actor, map[string]any{
 		"execution_id":    rec.ID,
 		"approved":        approved,
 		"status":          rec.Status,

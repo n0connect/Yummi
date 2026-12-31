@@ -11,7 +11,7 @@ An agentic task is a loop of model turns and tool calls. `orchestrator/internal/
 1. `goalParts` splits a goal that asks for several things. The step budget grows with the parts: `max(configured, min(80, 6 + 12 * parts))`.
 2. `taskBrief` puts memory, the compact `SKILLS` index, up to three matching playbooks, and the open parts in front of the opening message. `instruction` holds the persona and the rules that never change. Standing operator guidance (mid-task chat messages and non-trivial paused-task answers) is persisted in `Checkpoint.Guidance`, re-injected into every new attempt/compaction/resume, and inherited by spawned specialist tasks.
 3. The model answers with tool calls (`run_command`, MCP tools, `read_output`, `map_record`, `map_query`, `memory_search`, `update_plan`, `report_progress`, `handoff`, `remember`, `skill_view`, etc.), which run one after another. One answer of the model is one step.
-4. `finish` and `ask_operator` end the conversation. `ask_operator` pauses the task with the question. Each model turn also accumulates provider-reported token usage into `Task.TokensUsed`.
+4. `finish` and `ask_operator` end the conversation. `ask_operator` pauses the task with the question; in `auto` a top-level task does not have the tool and is told to decide itself. Each model turn also accumulates provider-reported token usage into `Task.TokensUsed`.
 
 Transient HTTP errors from upstream model endpoints (`429`, `502`, `503`, `504`, connection resets) are retried with bounded backoff by `resilientChatModel` without retrying garbled tool calls, context overflows, or timeouts.
 
@@ -25,8 +25,8 @@ Tool outputs truncated in model observations remain stored in full inside `runTr
 validate -> repetition check -> approval -> execution.Store -> threat scan -> verdict -> observation
 ```
 
-- **Approval.** The operator reads every text argument of a tool call, with hidden characters written out, because the arguments run as they are. `ask_permission` gates every command, except that a task with the per-task override skips the gate below high severity. `auto` gates only commands with a `ForceApprovalReason`, the structural destructive floor. The approved arguments are the ones that run. Gateway egress approval is separate and belongs to the execution store.
-- **Threat hold.** Output that trips the threat patterns waits for the operator in every mode. The operator can accept or discard it in the UI; the REST decision API (`POST /api/v1/decisions/taskout_*` with `choice: "approve"` and a non-empty `reason`) also supports replacing held output with redacted text.
+- **Approval.** The operator reads every text argument of a tool call, with hidden characters written out, because the arguments run as they are. `ask_permission` gates every command, except that a task with the per-task override skips the gate below high severity. A `ForceApprovalReason`, the structural destructive floor, gates there in any case. `auto` gates nothing and logs a destructive command that runs. The approved arguments are the ones that run. Gateway egress approval is separate and belongs to the execution store; in `auto` the API layer gives it at once, for at most 32 holds per execution and not again for a target that stayed closed.
+- **Threat hold.** Output that trips the threat patterns waits for the operator. In `auto` it goes on to the model with the scanner's warning in front. The operator can accept or discard it in the UI; the REST decision API (`POST /api/v1/decisions/taskout_*` with `choice: "approve"` and a non-empty `reason`) also supports replacing held output with redacted text.
 - **A command that takes too long** is canceled and costs one step. Canceling ends the `docker exec` client; a process in the sandbox that ignores its closed output can outlive it.
 
 ## Loop guard <a id="stuck-detection"></a>
@@ -56,7 +56,7 @@ A verified finding also carries an `oracle_kind` (`tool_evidence`, `response_dif
 
 | Situation | What happens |
 |---|---|
-| Step budget used up | The budget counts for the whole task, over retries and resumes. The task pauses. The operator grants up to 30 steps per answer, 120 in all, or stops it. |
+| Step budget used up | The budget counts for the whole task, over retries and resumes. The task pauses. The operator grants up to 30 steps per answer, 120 in all, or stops it. In `auto` a top-level task takes 30 more by itself each time and is stopped at 120; a specialist returns to its parent as before. |
 | Context window pressure / full | When `ModelNumCtx > 0`, proactive Eino summarization middleware compacts the conversation at 80% (`4/5`) of the window (once >= 7 messages exist), falling back to a bounded work log if summarization fails. If the model server still returns an overflow error, reactive compaction retries at most twice before failing with `OR-AGT-019`. |
 | Garbled tool call from the model server | One new attempt with the recorded work. |
 | Call of a tool that does not exist | The model is told how to find the right one. |

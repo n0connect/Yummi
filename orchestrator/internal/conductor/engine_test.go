@@ -422,13 +422,13 @@ func TestEngineFinalizeAddsRiskWarning(t *testing.T) {
 	found := false
 	for _, w := range resp.Warnings {
 		lw := strings.ToLower(w)
-		if strings.Contains(lw, "high") && strings.Contains(lw, "approval") {
+		if strings.Contains(lw, "high-risk") && strings.Contains(lw, "hydra") {
 			found = true
 			break
 		}
 	}
 	if !found {
-		t.Errorf("expected explicit high-risk approval warning, got %v", resp.Warnings)
+		t.Errorf("expected a warning that names the high-risk tool, got %v", resp.Warnings)
 	}
 	if !resp.Proposals[0].RequiresApproval {
 		t.Error("high-risk proposal must require approval after finalize")

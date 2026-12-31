@@ -46,11 +46,14 @@ func TestEinoStepCounterNeverExceedsBudget(t *testing.T) {
 
 	execer := agent.NewStoreExecer(realShellStore(t), 5*time.Second)
 	r := NewRunner(store, nil, execer, Config{
-		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAuto, StepBudget: 2,
+		ModelBaseURL: srv.URL + "/v1", ModelName: "test", ApprovalMode: agent.ModeAskPermission, StepBudget: 2,
 	})
 	task, err := r.CreateAndPlan(context.Background(), "sess-counter", "keep running commands")
 	if err != nil {
 		t.Fatalf("CreateAndPlan: %v", err)
+	}
+	if err := r.SetTaskAutoApprove(task.ID, true); err != nil {
+		t.Fatalf("SetTaskAutoApprove: %v", err)
 	}
 	if err := r.Run(context.Background(), task.ID); err != nil {
 		t.Fatalf("Run: %v", err)

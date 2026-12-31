@@ -70,7 +70,7 @@ describe('ContextBar', () => {
     expect(container.textContent).not.toContain('~')
   })
 
-  it('says in auto mode what still asks, and only there', () => {
+  it('says in auto mode that nothing asks, and only there', () => {
     const select = (mode: ApprovalMode) => <ApprovalModeSelect mode={mode} onChange={() => {}} />
     const { rerender } = render(select('ask_permission'))
     expect(screen.queryByText(t('contextBar.autoHint'))).toBeNull()

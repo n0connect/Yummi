@@ -389,9 +389,10 @@ func enqueueProposal(ctx context.Context, executions *execution.Store, sessionID
 
 // processChatProposals enforces the server-side approval policy for single-command
 // proposals using the same agent.NeedsApproval rule as the agent pipeline.
-// Proposals allowed under auto mode are audited as actor "auto" and queued once
-// without entering the operator approval store; gated proposals are stored and
-// returned for an explicit operator click.
+// Proposals that nobody has to approve are audited as actor "auto" and queued once
+// without entering the operator approval store; one that cannot be queued ends in a
+// warning and not in a question. Gated proposals are stored and returned for an
+// explicit operator click.
 func processChatProposals(
 	ctx context.Context,
 	sessionID string,
@@ -405,24 +406,25 @@ func processChatProposals(
 	for i := range proposals {
 		p := proposals[i]
 		p.ID = uuid.NewString()
-		if !agent.NeedsApproval(p, mode, false) && executions != nil {
-			appendAuditSafe(sm, sessionID, "assistant.proposal.auto_approved", "auto", map[string]any{
-				"proposal_id": p.ID,
-				"command":     p.Command,
-				"risk_level":  p.RiskLevel,
-				"mode":        "assistant_loop",
+		if !agent.NeedsApproval(p, mode, false) {
+			appendAuditSafe(sm, sessionID, "assistant.proposal.auto_approved", actorAuto, map[string]any{
+				"proposal_id":   p.ID,
+				"command":       p.Command,
+				"risk_level":    p.RiskLevel,
+				"forced_reason": p.ForceApprovalReason,
+				"mode":          "assistant_loop",
 			})
-			if _, err := enqueueProposal(ctx, executions, sessionID, p); err == nil {
-				autoCount++
-				continue
-			} else {
-				slog.Warn("chat: auto-enqueue failed; holding proposal for operator approval",
-					"session", sessionID, "proposal", p.ID, "error", err)
+			if _, err := enqueueProposal(ctx, executions, sessionID, p); err != nil {
+				slog.Warn("chat: auto-enqueue failed", "session", sessionID, "proposal", p.ID, "error", err)
 				appendAuditSafe(sm, sessionID, "assistant.proposal.enqueue_failed", "system", map[string]any{
 					"proposal_id": p.ID,
 					"error":       err.Error(),
 				})
+				warning = "a command could not be queued: " + apperr.Public(err)
+				continue
 			}
+			autoCount++
+			continue
 		}
 		p.RequiresApproval = true
 		if approvals != nil {

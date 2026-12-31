@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -115,7 +116,13 @@ type Record struct {
 	SanitizedOutput string `json:"sanitized_output,omitempty"`
 	SanitizedError  string `json:"sanitized_error,omitempty"`
 	EgressTarget    string `json:"egress_target,omitempty"`
-	PinnedIPs       string `json:"pinned_ips,omitempty"`
+	// EgressHolds counts how often this execution was held for a network approval, and
+	// EgressRepeated says that the last approval opened nothing: the same target is held
+	// again with the same addresses. Both end with the process.
+	EgressHolds    int    `json:"-"`
+	EgressRepeated bool   `json:"-"`
+	heldFor        string // the target and addresses of the last network hold
+	PinnedIPs      string `json:"pinned_ips,omitempty"`
 	// MCPTool/MCPArgs are set only for a record dispatched through the
 	// sandbox-resident MCP server (internal/sandboxmcp) instead of a raw
 	// shell command — empty for every existing shell-command record. Command
@@ -221,6 +228,7 @@ type Store struct {
 	heartbeatInterval time.Duration
 	subs              pubsub.Broker[Event]
 	processFn         ProcessFunc
+	onHold            func(Record)
 }
 
 // NewStore creates a store on a database that database.Open has prepared. The
@@ -245,6 +253,18 @@ func (s *Store) SetProcessor(fn ProcessFunc) {
 	}
 	s.mu.Lock()
 	s.processFn = fn
+	s.mu.Unlock()
+}
+
+// SetHoldHandler registers a function that is called with every execution that begins
+// to wait for the operator, once it can be resolved. Events cannot replace it: a slow
+// subscriber loses some, and a lost hold would wait forever.
+func (s *Store) SetHoldHandler(fn func(Record)) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.onHold = fn
 	s.mu.Unlock()
 }
 
@@ -398,6 +418,10 @@ func (s *Store) holdForEgressApproval(id, target string, ips []string) (Record, 
 	}
 	rec.Status = StatusAwaitingEgressApproval
 	rec.EgressTarget = target
+	heldFor := target + " " + strings.Join(slices.Sorted(slices.Values(ips)), " ")
+	rec.EgressHolds++
+	rec.EgressRepeated = heldFor == rec.heldFor
+	rec.heldFor = heldFor
 	if len(ips) > 0 {
 		if buf, err := json.Marshal(ips); err == nil {
 			rec.PinnedIPs = string(buf)
@@ -570,11 +594,17 @@ func (s *Store) process(id string) {
 	if !ok {
 		return
 	}
+	var held Record // set when the execution waits for the operator
 	defer func() {
 		cancel()
 		s.mu.Lock()
 		delete(s.active, id)
+		onHold := s.onHold
 		s.mu.Unlock()
+		// Last, because an answer can start the execution again at once.
+		if held.ID != "" && onHold != nil {
+			onHold(held)
+		}
 	}()
 	s.publish(Event{
 		Type:      "execution.running",
@@ -602,8 +632,7 @@ func (s *Store) process(id string) {
 					target = egressErr.Target
 					ips = egressErr.IPs
 				}
-				held, ok := s.holdForEgressApproval(id, target, ips)
-				if ok {
+				if held, ok = s.holdForEgressApproval(id, target, ips); ok {
 					s.publish(Event{
 						Type:      "execution.awaiting_egress_approval",
 						Timestamp: held.UpdatedAt,
@@ -613,10 +642,10 @@ func (s *Store) process(id string) {
 				}
 				return
 			}
-			s.finishAndPublish(id, StatusFailed, "execution.failed", output, err.Error())
+			held = s.finishAndPublish(id, StatusFailed, "execution.failed", output, err.Error())
 			return
 		}
-		s.finishAndPublish(id, StatusCompleted, "execution.completed", output, "")
+		held = s.finishAndPublish(id, StatusCompleted, "execution.completed", output, "")
 		return
 	}
 
@@ -723,18 +752,21 @@ func (s *Store) publishOutputChunk(id, source, chunk string) {
 // output trips the content scanner, finishOrHoldForThreat reroutes the record
 // into StatusAwaitingThreatApproval instead — in which case terminalEvent is
 // swapped for the matching "execution.awaiting_threat_approval" event, the
-// one difference between the completed and failed call sites in process().
-func (s *Store) finishAndPublish(id, terminalStatus, terminalEvent, output, errText string) {
+// one difference between the completed and failed call sites in process(). It returns
+// the record when it is held, and an empty one otherwise.
+func (s *Store) finishAndPublish(id, terminalStatus, terminalEvent, output, errText string) (held Record) {
 	rec, ok := s.finishOrHoldForThreat(id, terminalStatus, output, errText)
 	if !ok {
-		return
+		return Record{}
 	}
 	eventType := terminalEvent
 	if rec.Status == StatusAwaitingThreatApproval {
 		eventType = "execution.awaiting_threat_approval"
+		held = rec
 	}
 	s.publish(Event{Type: eventType, Timestamp: rec.UpdatedAt, Record: rec})
 	s.dbPersist(rec)
+	return held
 }
 
 // finishOrHoldForThreat records an execution result and pauses the

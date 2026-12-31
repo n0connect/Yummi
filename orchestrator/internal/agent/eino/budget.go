@@ -14,7 +14,8 @@ import (
 // Previously the run failed outright with "exceeds max iterations" and the
 // operator got a generic message while all the evidence gathered so far was
 // lost. Now the run pauses with an evidence digest and asks the operator
-// whether to grant more steps. Nothing is granted without an answer.
+// whether to grant more steps. In auto mode it grants them itself up to the
+// ceiling and then ends the task, because nobody is asked.
 
 const (
 	// budgetPausePrefix marks a paused task's Question as a budget pause, so
@@ -101,6 +102,12 @@ func clampGrant(n int) int {
 		return budgetMaxGrant
 	}
 	return n
+}
+
+// budgetLimitSummary is the summary of a task that auto mode ended at the ceiling.
+func budgetLimitSummary(budget int) string {
+	return fmt.Sprintf("Stopped at the step limit: all %d steps are used, and a task gets no more than that. "+
+		"What is left needs a new task.", budget)
 }
 
 // grantBudget returns the new step budget after an operator grant, capped at

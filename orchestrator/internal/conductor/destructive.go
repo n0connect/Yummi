@@ -12,8 +12,8 @@ import (
 // The destructive floor is a second, independent risk floor for a gap that
 // classifyRisk deliberately does not cover: its allowlist only judges shell SHAPE
 // (no chaining, redirection or substitution), not meaning, so "rm -rf /" and
-// "dd of=/dev/sda" pass it exactly like "ls -la". A match forces an approval in
-// every mode, whatever risk the model declared.
+// "dd of=/dev/sda" pass it exactly like "ls -la". A match forces an approval
+// whenever the operator is asked at all, whatever risk the model declared.
 //
 // It covers a small, deliberately narrow set of irreversible commands and is NOT
 // a danger blacklist: everything else stays the model's judgment call. It reads

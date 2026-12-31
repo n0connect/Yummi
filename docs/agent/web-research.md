@@ -26,7 +26,7 @@ Web research is disabled by default. Operators can toggle it at runtime:
 Search sends the public query to OpenRouter/Exa and incurs provider charges.
 Only send public information; do not include private engagement data.
 The operator must permit the provider and desired source destinations through
-gateway policy. In `block_all`, denied connections fail. In `ask_every_time`, sandbox policy checks can return a typed `egress_approval_required` request with pinned IPs; `executor.processMCP` maps this to `awaiting_egress_approval`. Operator approval adds the exact rule and requeues the execution. In rules-only mode destinations need matching permission. None of these paths lets the sandbox change gateway rules. Research supports public HTTPS,
+gateway policy. In `block_all`, denied connections fail. In `ask_every_time`, sandbox policy checks can return a typed `egress_approval_required` request with pinned IPs; `executor.processMCP` maps this to `awaiting_egress_approval`. Operator approval, given without a click in `auto` approval mode, adds the exact rule and requeues the execution. In rules-only mode destinations need matching permission. None of these paths lets the sandbox change gateway rules. Research supports public HTTPS,
 port 443, and rejects private/link-local/loopback/reserved DNS destinations.
 
 ## Agent tools

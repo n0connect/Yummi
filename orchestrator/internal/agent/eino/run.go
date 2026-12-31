@@ -173,14 +173,21 @@ func (r *Runner) prepare(ctx context.Context, c claim) (*run, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	tools := r.tools(x)
+	tools, ends := r.tools(x), map[string]bool{finishInfo.Name: true}
+	unattended := x.unattended() // reads the pipeline that r.tools has built
+	if !unattended {
+		// Only a tool that exists may end the conversation: a call of a missing one
+		// would end it too, without a question and without a result.
+		tools = append(tools, newAskOperatorTool(&x.question))
+		ends[askOperatorInfo.Name] = true
+	}
 	if task.Checkpoint.ResumeAfterRestart {
 		x.held = x.heldBefore(ctx)
 	}
 	config := adk.ChatModelAgentConfig{
 		Name:        "yummi",
 		Description: "an autonomous penetration-testing operator assistant",
-		Instruction: r.instruction(x.goal),
+		Instruction: r.instruction(x.goal, unattended),
 		Model:       chatModel,
 		ToolsConfig: adk.ToolsConfig{
 			ToolsNodeConfig: compose.ToolsNodeConfig{
@@ -190,7 +197,7 @@ func (r *Runner) prepare(ctx context.Context, c claim) (*run, string, error) {
 				UnknownToolsHandler: unknownToolHandler,
 				ToolCallMiddlewares: x.pipe.hold.middleware(),
 			},
-			ReturnDirectly: map[string]bool{finishInfo.Name: true, askOperatorInfo.Name: true},
+			ReturnDirectly: ends,
 		},
 	}
 	compactor, err := newCompactor(ctx, x, chatModel)
@@ -218,7 +225,13 @@ func (x *run) remaining() int {
 	return x.budget - task.StepsUsed
 }
 
-// tools lists what the model can call in this run.
+// unattended reports whether nobody answers a question of this run. A specialist may
+// always stop with one: it goes to the agent that delegated the work.
+func (x *run) unattended() bool {
+	return x.parentTaskID == "" && x.pipe.approvalMode().Unattended()
+}
+
+// tools lists what the model can call in every run. prepare adds ask_operator.
 func (r *Runner) tools(x *run) []tool.BaseTool {
 	origin := "agent"
 	if x.parentTaskID != "" {
@@ -242,7 +255,6 @@ func (r *Runner) tools(x *run) []tool.BaseTool {
 		newReadOutputTool(x.trace),
 		newRememberTool(rememberDeps{taskRef: x.taskRef, knowledge: r.cfg.Knowledge, origin: origin}),
 		newSkillViewTool(skillViewDeps{taskRef: x.taskRef, skills: r.cfg.Skills}),
-		newAskOperatorTool(&x.question),
 		newFinishTool(&x.finish),
 		newUpdatePlanTool(r.store, x.taskID),
 		newReportProgressTool(x.taskRef),
@@ -292,6 +304,14 @@ func (x *run) loop(ctx context.Context, message string) error {
 			return x.store.Stop(x.taskID) // no-op after an operator's stop
 		case errors.Is(err, agent.ErrApprovalTimeout):
 			return nil // the wait has paused the task
+		case isBudgetExhausted(err) && x.unattended():
+			if !x.extend() {
+				return x.store.Transition(x.taskID, agent.StatusStopped, func(t *agent.Task) {
+					t.Summary = budgetLimitSummary(x.budget)
+				})
+			}
+			message = moreStepsMessage(x.goal, x.trace)
+			continue
 		case isBudgetExhausted(err):
 			return x.store.Transition(x.taskID, agent.StatusPaused, func(t *agent.Task) {
 				t.PauseKind = agent.PauseStepBudget
@@ -304,13 +324,31 @@ func (x *run) loop(ctx context.Context, message string) error {
 			continue
 		}
 		if question, asked := x.question.get(); asked {
-			return x.pause(question)
+			if !x.unattended() {
+				return x.pause(question)
+			}
+			// The operator switched to auto mode after this run got the tool.
+			message = ownDecisionMessage(x.goal, question, x.trace)
+			continue
 		}
 		rep := x.result(last)
 		if message = x.unfinished(ctx, rep.Summary); message == "" {
 			return x.complete(ctx, rep)
 		}
 	}
+}
+
+// extend grants the task more steps in place of the operator. It reports false when the
+// task has reached the ceiling.
+func (x *run) extend() bool {
+	budget := grantBudget(x.budget, budgetMaxGrant)
+	if budget == x.budget {
+		return false
+	}
+	x.emit(agent.ActPlan, fmt.Sprintf("step budget of %d used up — auto mode extends it to %d", x.budget, budget), "")
+	x.budget = budget
+	x.store.Amend(x.taskID, func(t *agent.Task) { t.StepBudget = budget })
+	return true
 }
 
 // attempt is one conversation with the model, on the steps the task has left. It

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -91,6 +92,10 @@ func (p *pipeline) run(ctx context.Context, call toolCall) (answer string, err e
 		}
 		return p.goOn(ctx, a, verdict)
 	}
+	if proposal.ForceApprovalReason != "" {
+		slog.Warn("destructive command runs without an approval", "task", p.taskID,
+			"reason", proposal.ForceApprovalReason, "command", proposal.Command)
+	}
 	return p.perform(ctx, call, proposal)
 }
 
@@ -164,11 +169,11 @@ func (p *pipeline) execute(ctx context.Context, call toolCall, command string) (
 // whole output, before anything is cut.
 func (p *pipeline) observe(ctx context.Context, call toolCall, proposal conductor.Proposal, result agent.ToolResult) (string, error) {
 	result.Content = ansi.Strip(result.Content)
-	if threatscan.Banner(result.Content) == "" {
+	if threatscan.Banner(result.Content) == "" || p.approvalMode().Unattended() {
 		return p.answer(proposal.Command, result, result.Content), nil
 	}
 	// Output that looks like an injected instruction stays away from the model until
-	// the operator has decided, in auto mode too.
+	// the operator has decided. Where nobody is asked, answer marks it as untrusted.
 	command := proposal.Command
 	proposal.ID = uuid.NewString()
 	a := approval{
@@ -202,7 +207,7 @@ func (p *pipeline) answer(command string, result agent.ToolResult, content strin
 	output := compressObservation(content)
 	truncated := len(content) > len(output)
 	if banner := threatscan.Banner(content); banner != "" {
-		output = banner + "\n\n" + output // released, and still marked as untrusted
+		output = banner + "\n\n" + output // shown, and still marked as untrusted
 	}
 	switch ended {
 	case outcomeBlocked:

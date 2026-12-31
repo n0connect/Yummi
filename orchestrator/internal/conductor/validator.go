@@ -108,12 +108,12 @@ func classify(p Proposal, inputs ...string) (Proposal, []string) {
 		if risk, label := destructiveFloor(text); label != "" {
 			p.RiskLevel = maxRisk(p.RiskLevel, risk)
 			p.ForceApprovalReason = "destructive pattern detected: " + label
-			warnings = append(warnings, fmt.Sprintf("forced approval — %s: %s", p.ForceApprovalReason, tool))
+			warnings = append(warnings, fmt.Sprintf("%s: %s", p.ForceApprovalReason, tool))
 		}
 	}
 	p.RequiresApproval = requiresApproval(p.RiskLevel)
 	if IsHighSeverity(p.RiskLevel) {
-		warnings = append(warnings, fmt.Sprintf("%s-risk proposal requires explicit approval: %s", p.RiskLevel, tool))
+		warnings = append(warnings, fmt.Sprintf("%s-risk proposal: %s", p.RiskLevel, tool))
 	}
 	return p, warnings
 }
