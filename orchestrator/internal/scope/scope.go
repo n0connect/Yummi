@@ -67,9 +67,15 @@ func validTarget(tok string) string {
 // as the value of a variable, is not found; the gateway's packet filter decides then.
 func ExtractTargets(command string) []string {
 	var targets []string
-	eachArgument(command, func(tok string) {
+	add := func(tok string) {
 		if target := extractTokenTarget(tok); target != "" && !slices.Contains(targets, target) {
 			targets = append(targets, target)
+		}
+	}
+	eachArgument(command, func(tok string) {
+		add(tok)
+		if value := argumentValue(tok); isURL(value) && URLHost(value) == "" {
+			visitAddresses(value, add) // each client may choose another name in it
 		}
 	})
 	return targets
@@ -98,7 +104,9 @@ func eachArgument(command string, visit func(tok string)) {
 		// Code is full of names such as args.output, so a bare name counts only where a
 		// shell may run what the code writes.
 		if nextToShell {
+			_, joined := shellcmd.Plain(text)
 			visitNames(text, visit)
+			visitNames(joined, visit)
 		}
 	})
 }
@@ -116,6 +124,7 @@ func searchText(text string, skipFirst bool, visit func(tok string)) {
 // Clients disagree about the host of http://a@b\@c, so every name in its place counts.
 func visitAddresses(text string, visit func(tok string)) {
 	for _, match := range connectionFile.FindAllStringSubmatch(text, -1) {
+		visit(match[1]) // whole, for an IPv6 address
 		visitNames(match[1], visit)
 	}
 	for _, rest := range strings.Split(text, "://")[1:] {
@@ -163,48 +172,61 @@ func scanTokens(text string, skipFirst bool, addToken func(string)) {
 	}
 }
 
-// URLHost returns the host of a URL, or "" when raw is none. It goes by the authority
-// alone: clients also send what url.Parse refuses, such as http://host:FUZZ/ or a broken
-// escape in the path, and decode a host like %65xample.com.
+// URLHost returns the host of a URL. It goes by the authority alone: clients also send
+// what url.Parse refuses, such as http://host:FUZZ/ or a broken escape in the path, and
+// decode a host like %65xample.com. It is "" when raw is no URL, and when clients
+// disagree: for http://a\@b a browser connects to a, and curl to b.
 func URLHost(raw string) string {
-	scheme, rest, _ := strings.Cut(raw, "://")
-	if !urlScheme.MatchString(scheme) {
+	if !isURL(raw) {
 		return ""
 	}
+	_, rest, _ := strings.Cut(raw, "://")
 	return authorityHost(untilAny(rest, "/?#"))
 }
 
+func isURL(raw string) bool {
+	scheme, _, found := strings.Cut(raw, "://")
+	return found && urlScheme.MatchString(scheme)
+}
+
 func authorityHost(authority string) string {
+	if strings.ContainsFunc(authority, isDisputed) {
+		return ""
+	}
 	host := authority[strings.LastIndexByte(authority, '@')+1:]
 	if inner, isIPv6 := strings.CutPrefix(host, "["); isIPv6 {
-		host = untilAny(inner, "]")
-	} else {
-		host = untilAny(host, ":")
+		return untilAny(inner, "]")
 	}
-	decoded, err := url.PathUnescape(host)
-	if err != nil {
-		return "" // no client accepts a broken escape here
+	decoded, err := url.PathUnescape(untilAny(host, ":"))
+	if err != nil || strings.ContainsFunc(decoded, func(r rune) bool { return endsName(r) && r != '_' || r == '/' }) {
+		return "" // no host name for any client
 	}
 	return decoded
 }
 
-func extractTokenTarget(tok string) string {
+// isDisputed reports the characters in an authority that some clients take for its end
+// or leave out, and others do not.
+func isDisputed(r rune) bool {
+	return r == '\\' || unicode.IsSpace(r) || unicode.IsControl(r)
+}
+
+// argumentValue returns the part of an argument that can name a target, or "": the value
+// of --option=value, and no option or path.
+func argumentValue(tok string) string {
 	if strings.HasPrefix(tok, "-") {
-		eq := strings.IndexByte(tok, '=')
-		if eq < 0 {
-			return ""
-		}
-		tok = tok[eq+1:]
+		_, tok, _ = strings.Cut(tok, "=")
 	}
 	tok = strings.Trim(tok, "\"'")
-	if tok == "" {
-		return ""
-	}
 	if strings.HasPrefix(tok, "/") || strings.HasPrefix(tok, "./") || strings.HasPrefix(tok, "../") {
 		return ""
 	}
-	if strings.Contains(tok, "://") {
-		return validTarget(URLHost(tok))
+	return tok
+}
+
+func extractTokenTarget(tok string) string {
+	value := argumentValue(tok)
+	if strings.Contains(value, "://") {
+		return validTarget(URLHost(value))
 	}
-	return validTarget(tok)
+	return validTarget(value)
 }

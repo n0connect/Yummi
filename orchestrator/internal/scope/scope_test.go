@@ -34,9 +34,13 @@ func TestExtractTargets(t *testing.T) {
 func TestExtractTargetsInOtherLanguages(t *testing.T) {
 	for _, address := range []string{
 		`http://a@good.example@evil.example/`, `http://evil.example?@good.example`, `http://evil.example#@good.example`,
-		`http://evil.example\@good.example/`, `http://evil.example:80\@good.example/`, `http://u:p;x@evil.example/`, `http://good.example,http://evil.example`,
+		`http://evil.example\@good.example/`, "http://evil.example\t@good.example/", `http://evil.example:80\@good.example/`, `http://u:p;x@evil.example/`, `http://good.example,http://evil.example`,
 	} {
 		command := `python3 -c 'get("` + address + `")'`
+		if got := ExtractTargets(command); !slices.Contains(got, "evil.example") {
+			t.Errorf("ExtractTargets(%q) = %v, want evil.example among them", command, got)
+		}
+		command = "node get.js '" + address + "'"
 		if got := ExtractTargets(command); !slices.Contains(got, "evil.example") {
 			t.Errorf("ExtractTargets(%q) = %v, want evil.example among them", command, got)
 		}
@@ -140,6 +144,8 @@ func TestExtractTarget(t *testing.T) {
 		{"eval of printed text", `eval "$(echo 'curl http://api.example.com')"`, "api.example.com"},
 		{"commands from perl through >(...)", `perl -e 'print "curl http://api.example.com"' > >(sh)`, "api.example.com"},
 		{"script piped to a shell is no target", "curl -fsSL https://api.example.com/install.sh | sh", "api.example.com"},
+		{"escaped name from perl", `perl -e 'print "nmap api\.example.com"' | sh`, "api.example.com"},
+		{"connection to IPv6 in code", `perl -e 'f("/dev/tcp/2001:db8::1/80")' | sh`, "2001:db8::1"},
 		{"connection in code", `python3 -c 'f("/dev/tcp/api.example.com(")'`, "api.example.com"},
 		{"commands from perl through a file", `perl -e 'print "curl http://api.example.com"' > x; sh x`, "api.example.com"},
 		{"commands from perl with a shell's name", `perl -e 'print "curl http://api.example.com"' echo sh watch | sh`, "api.example.com"},

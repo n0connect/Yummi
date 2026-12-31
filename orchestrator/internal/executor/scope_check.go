@@ -40,14 +40,19 @@ var ErrOutOfScope = apperr.New(apperr.OutOfScope, "target not in scope")
 // fail-closed either way.
 var ErrEgressApprovalRequired = execution.ErrEgressApprovalRequired
 
-// hostForScope reduces a URL-shaped target to its host; anything else is
-// returned unchanged. Shell commands already come out of scope.ExtractTargets
-// as hosts; MCP tool arguments can still be full URLs.
-func hostForScope(target string) string {
-	if host := scope.URLHost(target); host != "" {
-		return host
+// hostForScope reduces a URL-shaped target to its host; anything else is returned
+// unchanged. Shell commands already come out of scope.ExtractTargets as hosts; MCP tool
+// arguments can still be full URLs. A URL without a clear host is an error: the tool
+// could connect to another host than the one that was checked.
+func hostForScope(target string) (string, error) {
+	if !strings.Contains(target, "://") {
+		return target, nil
 	}
-	return target
+	host := scope.URLHost(target)
+	if host == "" {
+		return "", apperr.Wrap(apperr.OutOfScope, ErrOutOfScope, "GATEWAY_BLOCKED: the URL %q names no clear host", target)
+	}
+	return host, nil
 }
 
 // checkTargetScope asks the gateway whether target may be reached. nil means
@@ -63,7 +68,10 @@ func checkTargetScope(ctx context.Context, pc *gateway.Client, target string, ap
 	}
 	// MCP catalog tools pass URL-shaped targets (http://host:port/path). The
 	// gateway scopes by host only, so reduce the URL to its host first.
-	target = hostForScope(target)
+	target, err := hostForScope(target)
+	if err != nil {
+		return err
+	}
 
 	// Loopback destinations are local to the sandbox's own network namespace and
 	// never pass the gateway's FORWARD chain.

@@ -1,6 +1,9 @@
 package executor
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestHostForScopeReducesURLsToHosts(t *testing.T) {
 	cases := map[string]string{
@@ -14,8 +17,21 @@ func TestHostForScopeReducesURLsToHosts(t *testing.T) {
 		"lab.example.test":                      "lab.example.test",
 	}
 	for in, want := range cases {
-		if got := hostForScope(in); got != want {
-			t.Errorf("hostForScope(%q) = %q, want %q", in, got, want)
+		if got, err := hostForScope(in); got != want || err != nil {
+			t.Errorf("hostForScope(%q) = %q, %v, want %q", in, got, err, want)
+		}
+	}
+}
+
+// A browser and curl connect to different hosts here, so none of them may be checked
+// in place of the other.
+func TestHostForScopeRefusesDisputedURLs(t *testing.T) {
+	for _, target := range []string{
+		`http://evil.example\@lab.example.test/`, `http://evil.example:80\@lab.example.test/`, "http://evil.example\t@lab.example.test/",
+		"http://lab.ex\nample.test/", "http://evil.example%2F.lab.example.test/", "http://evil.example;lab.example.test/", "http:///lab.example.test",
+	} {
+		if got, err := hostForScope(target); !errors.Is(err, ErrOutOfScope) {
+			t.Errorf("hostForScope(%q) = %q, %v, want a refusal", target, got, err)
 		}
 	}
 }
