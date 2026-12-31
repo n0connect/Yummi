@@ -30,12 +30,12 @@ var destructiveRules = []destructiveRule{
 	{"high", "recursive force delete (rm -rf)", all(program("rm"), flag("r", "recursive"), flag("f", "force"))},
 	{"high", "bulk delete (find -delete)", all(program("find"), pattern(`\s-delete(\s|$)|\s-(exec|execdir|ok|okdir)\s+(\S*/)?rm(\s|$)`))},
 	{"high", "bulk delete (xargs rm)", all(program("xargs"), program("rm"))},
-	{"critical", "raw write to a block device (dd of=/dev/...)", all(program("dd"), pattern(`\bof=/dev/`))},
+	{"critical", "raw write to a block device (dd of=/dev/...)", all(program("dd"), pattern(`\bof\s*=\s*/dev/`))},
 	{"critical", "filesystem creation on a device (mkfs)", pattern(`(^|\s)(\S*/)?mkfs(\.\w+)?(\s|$).*/dev/`)},
 	{"critical", "erasing a block device", all(program("wipefs|blkdiscard"), pattern(`/dev/`))},
 	{"critical", "raw write to a block device (> /dev/...)", pattern(`>\s*/dev/(sd|hd|vd|xvd|nvme|mmcblk|disk|dm-|loop)`)},
 	{"high", "secure erase (shred)", program("shred")},
-	{"high", "zero-length file truncation (truncate -s 0)", all(program("truncate"), pattern(`(^|\s)(-s\s*0|--size(=|\s+)0)(\s|$)`))},
+	{"high", "zero-length file truncation (truncate -s 0)", all(program("truncate"), pattern(`(^|\s)(-s\s*0|--size[=\s]+0)(\s|$)`))},
 	{"high", "permission wipe (chmod 000)", all(program("chmod"), pattern(`(^|\s)0?000(\s|$)`))},
 	{"high", "scripted recursive/file delete (python rmtree/remove)", all(program("python|python3"), pattern(`shutil\.rmtree|os\.(remove|unlink|rmdir)`))},
 }
@@ -67,7 +67,10 @@ func simpleCommands(cmd string) []string {
 				out = append(out, "> "+shellcmd.Text(n.Word))
 			}
 		}
-	}, func(text string) { out = append(out, withoutQuotes(text)...) })
+	}, func(text string, _ bool) {
+		apart, joined := shellcmd.Plain(text)
+		out = append(out, apart, joined)
+	})
 	return out
 }
 
@@ -77,19 +80,6 @@ func isWriteRedirect(op syntax.RedirOperator) bool {
 		return true
 	default:
 		return false
-	}
-}
-
-var ifsFallback = regexp.MustCompile(`\$\{?IFS\}?`)
-
-// withoutQuotes returns text that cannot be parsed in two forms, because a quote can
-// stand between two words, as other punctuation does (-c"rm, qq(rm), or inside one (r"m").
-func withoutQuotes(text string) []string {
-	text = ifsFallback.ReplaceAllString(text, " ")
-	return []string{
-		strings.NewReplacer(`"`, " ", "'", " ", "`", " ", "(", " ", ")", " ", "{", " ", "}", " ", "[", " ", "]", " ",
-			",", " ", ";", " ", "|", " ", "&", " ", `\`, "").Replace(text),
-		strings.NewReplacer(`"`, "", "'", "", `\`, "").Replace(text),
 	}
 }
 

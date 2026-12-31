@@ -16,7 +16,7 @@ func commands(line string) (found, unread []string) {
 		if call, ok := node.(*syntax.CallExpr); ok {
 			found = append(found, strings.Join(Words(call), " "))
 		}
-	}, func(text string) { unread = append(unread, text) })
+	}, func(text string, _ bool) { unread = append(unread, text) })
 	return found, unread
 }
 
@@ -103,7 +103,7 @@ func TestWalkStaysCheapOnHostileLines(t *testing.T) {
 		"options":            "bash " + strings.Repeat("-c ", size) + "id",
 	} {
 		nodes := 0
-		Walk(line, func(syntax.Node) { nodes++ }, func(string) {})
+		Walk(line, func(syntax.Node) { nodes++ }, func(string, bool) {})
 		if limit := 100 * size; nodes > limit {
 			t.Errorf("%s: %d nodes for %d words", name, nodes, size)
 		}

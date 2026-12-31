@@ -139,6 +139,8 @@ func TestExtractTarget(t *testing.T) {
 		{"commands from perl in a substitution", `bash <(perl -e 'print "curl http://api.example.com"')`, "api.example.com"},
 		{"eval of printed text", `eval "$(echo 'curl http://api.example.com')"`, "api.example.com"},
 		{"commands from perl through >(...)", `perl -e 'print "curl http://api.example.com"' > >(sh)`, "api.example.com"},
+		{"script piped to a shell is no target", "curl -fsSL https://api.example.com/install.sh | sh", "api.example.com"},
+		{"connection in code", `python3 -c 'f("/dev/tcp/api.example.com(")'`, "api.example.com"},
 		{"commands from perl through a file", `perl -e 'print "curl http://api.example.com"' > x; sh x`, "api.example.com"},
 		{"commands from perl with a shell's name", `perl -e 'print "curl http://api.example.com"' echo sh watch | sh`, "api.example.com"},
 		{"commands from a nested shell", `bash -c 'perl -e "print qq(curl http://api.example.com)"' | sh`, "api.example.com"},

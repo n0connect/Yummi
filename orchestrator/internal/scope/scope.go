@@ -30,8 +30,6 @@ var (
 	urlScheme = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*$`)
 	// connectionFile finds the host of a file such as /dev/tcp/host/80 inside other text.
 	connectionFile = regexp.MustCompile(`/dev/(?:tcp|udp)/([^\s/"']+)`)
-	// shellMarks takes out the quotes and escapes that can stand inside an address.
-	shellMarks = strings.NewReplacer(`"`, "", "'", "", `\`, "")
 )
 
 func validTarget(tok string) string {
@@ -90,36 +88,53 @@ func eachArgument(command string, visit func(tok string)) {
 				}
 			}
 		case *syntax.Redirect:
-			scanTokens(shellcmd.HereText(n), false, visit)
+			searchText(shellcmd.HereText(n), false, visit)
 			if host, ok := shellcmd.NetworkHost(shellcmd.Text(n.Word)); ok {
 				visit(host)
 			}
 		}
-	}, func(text string) {
-		scanTokens(text, true, visit)
-		// A quote can end an address, or stand inside it.
-		visitAddresses(text, visit)
-		visitAddresses(shellMarks.Replace(text), visit)
+	}, func(text string, nextToShell bool) {
+		searchText(text, true, visit)
+		// Code is full of names such as args.output, so a bare name counts only where a
+		// shell may run what the code writes.
+		if nextToShell {
+			visitNames(text, visit)
+		}
 	})
+}
+
+// searchText visits the words, URLs and connections in a text of any language. A quote
+// can end an address, or stand inside it.
+func searchText(text string, skipFirst bool, visit func(tok string)) {
+	_, joined := shellcmd.Plain(text)
+	scanTokens(text, skipFirst, visit)
+	visitAddresses(text, visit)
+	visitAddresses(joined, visit)
 }
 
 // visitAddresses visits the hosts of all URLs and connections in a text of any language.
 // Clients disagree about the host of http://a@b\@c, so every name in its place counts.
 func visitAddresses(text string, visit func(tok string)) {
 	for _, match := range connectionFile.FindAllStringSubmatch(text, -1) {
-		visit(match[1])
+		visitNames(match[1], visit)
 	}
 	for _, rest := range strings.Split(text, "://")[1:] {
 		authority := untilAny(rest, "/?#\"' \t\r\n")
 		visit(authorityHost(authority))
-		for _, name := range strings.FieldsFunc(authority, endsName) {
-			visit(name)
-		}
+		visitNames(authority, visit)
+	}
+}
+
+// visitNames visits what other punctuation separates. A slash stays in, because the last
+// part of a path such as example.com/install.sh is no host.
+func visitNames(text string, visit func(tok string)) {
+	for _, name := range strings.FieldsFunc(text, endsName) {
+		visit(strings.TrimRight(name, "/"))
 	}
 }
 
 func endsName(r rune) bool {
-	return r != '.' && r != '-' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	return !strings.ContainsRune("./-", r) && !unicode.IsLetter(r) && !unicode.IsDigit(r)
 }
 
 func untilAny(s, ends string) string {

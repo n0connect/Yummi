@@ -33,6 +33,15 @@ var (
 	commandOption = regexp.MustCompile(`^-[A-Za-z]*c[A-Za-z]*$`)
 	// printed turns the escapes of echo -e and printf into what they print.
 	printed = strings.NewReplacer(`\n`, "\n", `\t`, "\t")
+	// fieldSeparator matches $IFS in text that cannot be parsed.
+	fieldSeparator = regexp.MustCompile(`\$\{?IFS\}?`)
+	// marks are the quotes and escapes that can stand inside a word.
+	marks = strings.NewReplacer(`"`, "", "'", "", `\`, "")
+	// operators can stand right next to a word and still mean something.
+	operators = strings.NewReplacer(">", " > ", "=", " = ")
+	// punctuation matches what is no part of a program name, an option or a path. Every
+	// such character can end a string in some language: qq(rm), s#x#rm#.
+	punctuation = regexp.MustCompile(`[^\pL\pN./>=\s-]`)
 )
 
 // Parse reads command as Bash. With an error it returns the statements before it: a
@@ -50,8 +59,9 @@ func Parse(command string) (*syntax.File, error) {
 
 // Walk visits every node of command and of the commands nested in it. What Bash alone
 // does not explain also goes to unread as it stands: text that is not valid to its end,
-// or nested too deeply, and what a program may write for a shell.
-func Walk(command string, visit func(syntax.Node), unread func(text string)) {
+// or nested too deeply, and what a program may write for a shell. Only of the last one
+// it is known that a shell next to it may run what the text holds.
+func Walk(command string, visit func(syntax.Node), unread func(text string, nextToShell bool)) {
 	seen := map[string]bool{}
 	texts := []string{command}
 	for depth := 0; len(texts) > 0; depth++ {
@@ -62,21 +72,29 @@ func Walk(command string, visit func(syntax.Node), unread func(text string)) {
 			}
 			seen[text] = true
 			if depth > maxDepth {
-				unread(text)
+				unread(text, false)
 				continue
 			}
 			file, err := Parse(text)
 			commands, written := walkFile(file, visit)
 			nested = append(append(nested, commands...), written...)
 			for _, output := range written {
-				unread(output)
+				unread(output, true)
 			}
 			if err != nil {
-				unread(text)
+				unread(text, false)
 			}
 		}
 		texts = nested
 	}
+}
+
+// Plain returns text that Bash cannot read in two forms, because a quote can stand
+// between two words, as other punctuation does (-c"rm, qq(rm), or inside one (r"m").
+func Plain(text string) (apart, joined string) {
+	text = fieldSeparator.ReplaceAllString(text, " ")
+	apart = punctuation.ReplaceAllString(strings.ReplaceAll(text, `\`, ""), " ")
+	return operators.Replace(apart), marks.Replace(text)
 }
 
 // walkFile visits the nodes of file and returns the commands nested in it. written is
