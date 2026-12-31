@@ -50,6 +50,7 @@ instantiated explicitly without reflection or magic containers.
 | **`internal/skillcurator`** | Autonomous skill creation: sanitizes successful trajectories (`sanitize.go`) and quarantines drafts in SQLite for operator review. | Live activation without operator consent. |
 | **`internal/security/threatscan`** | Content-layer prompt-injection, exfiltration, C2, and unicode scanner. | Network rules and process spawning. |
 | **`internal/security/invariants`** | AST-walking fitness function tests locking execution invariants in CI. | Production runtime operations. |
+| **`internal/shellcmd`** | Reads a shell line without quotes and escapes, together with the commands it hands to a further shell. Shared by `scope` and the destructive floor. | Running anything, and what exists only at run time (variables, command output, script files, encoded payloads). |
 | **`internal/scope`** | Single source of truth for `ExtractTargets(command)` across IPs, CIDRs, and URLs. | Reachability verdicts (sole authority is gateway). |
 | **`internal/execution`** | Execution lifecycle store: state transitions (`queued` -> `running` -> `completed` / `failed`), bounded result capture and optional live output chunks, rationale tracking (`execution.ContextWithRationale`), and heartbeat ticks. | Policy decisions. |
 | **`internal/executor`** | `RunScopedCommand` and `processMCP`: single execution path that queries gateway scope over IPC before invoking sandbox bridges. | Chat, proposals, and persona prompt logic. |

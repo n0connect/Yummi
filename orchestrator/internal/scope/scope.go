@@ -18,6 +18,8 @@ import (
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/n0connect/yummi/orchestrator/internal/shellcmd"
 )
 
 // hostnamePattern matches a syntactically valid DNS hostname as a WHOLE token.
@@ -50,10 +52,11 @@ func validTarget(tok string) string {
 // appears to target, in argument order. An empty slice means none can be
 // identified.
 //
-// Commands are parsed with mvdan.cc/sh/v3 (Bash mode) so chained commands,
-// subshells, quoted values, and heredoc bodies are all inspected. If a partial
-// or syntactically invalid snippet cannot be parsed, it falls back to token
-// scanning so fail-closed extraction never degrades.
+// Package shellcmd reads the command, so chained commands, subshells, quoted values,
+// nested shells, and heredoc bodies are all inspected. If a partial or syntactically
+// invalid snippet cannot be parsed, it falls back to token scanning so fail-closed
+// extraction never degrades. A target that exists only while the command runs, such
+// as the value of a variable, is not found; the gateway's packet filter decides then.
 func ExtractTargets(command string) []string {
 	var targets []string
 	eachArgument(command, func(tok string) {
@@ -65,38 +68,20 @@ func ExtractTargets(command string) []string {
 }
 
 // eachArgument visits every word of command that can name a target: the arguments
-// of each program in it, those of a nested shell, and heredoc bodies.
+// of each program in it, those of a nested shell, and here-documents.
 func eachArgument(command string, visit func(tok string)) {
-	file, err := parse(command)
-	if err != nil {
-		scanTokens(command, true, visit)
-		return
-	}
-	syntax.Walk(file, func(node syntax.Node) bool {
+	shellcmd.Walk(command, func(node syntax.Node) {
 		switch n := node.(type) {
 		case *syntax.CallExpr:
-			for i, arg := range n.Args {
-				if i == 0 {
-					continue // command name / binary path
-				}
-				text := wordText(arg)
-				visit(text)
-				// Also inspect nested commands passed via bash -c '...'
-				if isNestedShellArg(n.Args, i) {
-					eachArgument(text, visit)
+			for i, word := range shellcmd.Words(n) {
+				if i > 0 { // the first one is the program
+					visit(word)
 				}
 			}
 		case *syntax.Redirect:
-			if n.Hdoc != nil {
-				scanTokens(wordText(n.Hdoc), false, visit)
-			}
+			scanTokens(shellcmd.HereText(n), false, visit)
 		}
-		return true
-	})
-}
-
-func parse(command string) (*syntax.File, error) {
-	return syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
+	}, func(text string) { scanTokens(text, true, visit) })
 }
 
 // ExtractTarget preserves the single-target API for callers that only need a
@@ -107,38 +92,6 @@ func ExtractTarget(command string) string {
 		return ""
 	}
 	return targets[0]
-}
-
-func isNestedShellArg(args []*syntax.Word, idx int) bool {
-	if idx < 2 || len(args) <= idx {
-		return false
-	}
-	prev := wordText(args[idx-1])
-	return prev == "-c" || prev == "-lc" || prev == "-ic"
-}
-
-func wordText(w *syntax.Word) string {
-	if w == nil {
-		return ""
-	}
-	var b strings.Builder
-	for _, part := range w.Parts {
-		appendPart(&b, part)
-	}
-	return b.String()
-}
-
-func appendPart(b *strings.Builder, part syntax.WordPart) {
-	switch p := part.(type) {
-	case *syntax.Lit:
-		b.WriteString(p.Value)
-	case *syntax.SglQuoted:
-		b.WriteString(p.Value)
-	case *syntax.DblQuoted:
-		for _, inner := range p.Parts {
-			appendPart(b, inner)
-		}
-	}
 }
 
 func scanTokens(text string, skipFirst bool, addToken func(string)) {

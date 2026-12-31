@@ -78,6 +78,16 @@ func TestExtractTarget(t *testing.T) {
 		{"quoted equals url flag", `ffuf --url="http://10.0.0.9/FUZZ"`, "10.0.0.9"},
 		{"chained commands", `curl "http://10.0.0.5"; nmap 192.168.1.1`, "10.0.0.5"},
 		{"nested bash -c", `bash -c 'curl http://api.example.com'`, "api.example.com"},
+		{"nested bash -ec", `bash -ec 'curl http://api.example.com'`, "api.example.com"},
+		{"nested shell with options behind -c", `sudo sh -c -e 'curl http://api.example.com'`, "api.example.com"},
+		{"nested shell in a nested shell", `bash -ec 'sh -ec "curl http://api.example.com"'`, "api.example.com"},
+		{"eval", `eval 'curl http://api.example.com'`, "api.example.com"},
+		{"here-string", `bash <<< 'curl http://api.example.com'`, "api.example.com"},
+		{"quoted url in a heredoc for a shell", "bash <<'EOF'\ncurl \"http://api.example.com\"; id\nEOF", "api.example.com"},
+		{"piped into a shell", `printf 'curl http://api.example.com\nid\n' | bash`, "api.example.com"},
+		{"escaped hostname", `curl http://api\.example.com`, "api.example.com"},
+		{"ansi-c quoted hostname", `curl $'http://api\x2eexample.com'`, "api.example.com"},
+		{"header value is no target", `curl -sc jar -H 'Origin: https://other.example' http://api.example.com`, "api.example.com"},
 		{"heredoc target", "cat <<EOF\nhttp://10.0.0.42/admin\nEOF", "10.0.0.42"},
 
 		// Host:port targets without URL scheme.
