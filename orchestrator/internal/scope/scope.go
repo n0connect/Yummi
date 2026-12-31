@@ -25,6 +25,13 @@ import (
 // hostnamePattern matches a syntactically valid DNS hostname as a WHOLE token.
 var hostnamePattern = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}$`)
 
+var (
+	// addressPattern matches a URL or a file such as /dev/tcp/host/80 inside other text.
+	addressPattern = regexp.MustCompile("(?:[a-zA-Z][a-zA-Z0-9+.-]*:/|/dev/(?:tcp|udp))/[^\\s()<>|;,`]+")
+	// shellMarks takes out the quotes and escapes that can stand inside an address.
+	shellMarks = strings.NewReplacer(`"`, "", "'", "", `\`, "")
+)
+
 func validTarget(tok string) string {
 	if addr, err := netip.ParseAddr(tok); err == nil {
 		return addr.String()
@@ -53,9 +60,9 @@ func validTarget(tok string) string {
 // identified.
 //
 // Package shellcmd reads the command, so chained commands, subshells, quoted values,
-// nested shells, and heredoc bodies are all inspected. If a partial or syntactically
-// invalid snippet cannot be parsed, it falls back to token scanning so fail-closed
-// extraction never degrades. A target that exists only while the command runs, such
+// nested shells, and heredoc bodies are all inspected. Text that is not valid Bash to
+// its end is also searched for tokens and addresses, so fail-closed extraction never
+// degrades. A target that exists only while the command runs, such
 // as the value of a variable, is not found; the gateway's packet filter decides then.
 func ExtractTargets(command string) []string {
 	var targets []string
@@ -85,7 +92,15 @@ func eachArgument(command string, visit func(tok string)) {
 				visit(host)
 			}
 		}
-	}, func(text string) { scanTokens(text, true, visit) })
+	}, func(text string) {
+		scanTokens(text, true, visit)
+		for _, address := range addressPattern.FindAllString(shellMarks.Replace(text), -1) {
+			if host, ok := shellcmd.NetworkHost(address); ok {
+				address = host
+			}
+			visit(address)
+		}
+	})
 }
 
 // ExtractTarget preserves the single-target API for callers that only need a

@@ -67,7 +67,7 @@ func simpleCommands(cmd string) []string {
 				out = append(out, "> "+shellcmd.Text(n.Word))
 			}
 		}
-	}, func(text string) { out = append(out, stripQuotesFallback(text)) })
+	}, func(text string) { out = append(out, withoutQuotes(text)...) })
 	return out
 }
 
@@ -82,9 +82,14 @@ func isWriteRedirect(op syntax.RedirOperator) bool {
 
 var ifsFallback = regexp.MustCompile(`\$\{?IFS\}?`)
 
-func stripQuotesFallback(cmd string) string {
-	cmd = ifsFallback.ReplaceAllString(cmd, " ")
-	return strings.NewReplacer(`"`, " ", "'", " ", `\`, "").Replace(cmd)
+// withoutQuotes returns text that cannot be parsed in two forms, because a quote can
+// stand between two words (-c"rm) or inside one (r"m").
+func withoutQuotes(text string) []string {
+	text = ifsFallback.ReplaceAllString(text, " ")
+	return []string{
+		strings.NewReplacer(`"`, " ", "'", " ", `\`, "").Replace(text),
+		strings.NewReplacer(`"`, "", "'", "", `\`, "").Replace(text),
+	}
 }
 
 func all(conditions ...func(string) bool) func(string) bool {

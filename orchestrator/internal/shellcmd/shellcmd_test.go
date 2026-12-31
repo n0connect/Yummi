@@ -35,11 +35,14 @@ func TestWalkFindsWhatAShellRuns(t *testing.T) {
 		`eval 'echo RAN'`, `eval -- 'echo RAN'`, `eval echo 'RAN'`, `command eval 'echo RAN'`, `eval "eval 'echo RAN'"`,
 		`bash <<< 'echo RAN'`, "bash <<E\necho RAN\nE", "bash -s <<'E'\n'echo' RAN\nE",
 		`echo 'echo RAN' | bash`, `echo 'echo RAN' | cat | sh -s`, `printf 'true\necho RAN\n' | env bash`,
-		`{ echo 'echo RAN'; } | bash`,
+		`{ echo 'echo RAN'; } | bash`, `echo 'echo RAN' | command bash`, `echo 'echo RAN' | { bash; }`, `echo 'echo RAN' | (bash)`,
+		`echo 'echo RAN' | "$BASH"`, `echo 'echo RAN' | bash -c bash`, `echo 'e\cho' RAN | bash`, `printf '%s\n' true 'echo RAN' | sh`,
+		`bash <(echo 'echo RAN')`, `f=$(mktemp); echo 'echo RAN' > "$f"; bash "$f"; rm "$f"`, `env -u eval bash -c 'echo RAN'`,
+		"echo RAN\nif (", "bash -ec 'echo RAN'\n)", "bash <<< $'echo RAN\\nif ('", `printf 'echo RAN\nif (' | bash`,
 	}
 	for _, line := range lines {
 		out, err := exec.Command("bash", "-c", line).Output()
-		if err != nil || !strings.Contains(string(out), marker) {
+		if !strings.Contains(string(out), marker) { // some lines end with a syntax error
 			t.Fatalf("the shell does not run %q: %q, %v", line, out, err)
 		}
 		if found, _ := commands(line); !slices.ContainsFunc(found, func(command string) bool {
@@ -54,8 +57,8 @@ func TestWalkLeavesPlainArgumentsAlone(t *testing.T) {
 	for _, line := range []string{
 		`curl -sc jar -H 'Origin: https://a.example' http://b.example`,
 		`grep -r 'echo RAN' .`,
-		`printf 'echo RAN' | grep sh`,
-		`printf 'echo RAN' | bash -c 'cat'`,
+		`printf 'echo RAN' | grep x`,
+		`grep 'echo RAN' notes | bash`,
 		`ssh host 'echo RAN'`,
 	} {
 		found, unread := commands(line)
@@ -78,13 +81,24 @@ func TestWalkHandsOverWhatItCannotRead(t *testing.T) {
 	}
 }
 
+// A shell runs nothing of the line that holds a syntax error, nor what follows.
+func TestWalkKeepsWhatFollowsAnErrorUnread(t *testing.T) {
+	const line = "id\nif (\nwhoami"
+	found, unread := commands(line)
+	if !slices.Equal(found, []string{"id"}) || !slices.Equal(unread, []string{line}) {
+		t.Errorf("found %q, unread %q", found, unread)
+	}
+}
+
 // A line may come from a model that a web page has talked into anything.
 func TestWalkStaysCheapOnHostileLines(t *testing.T) {
 	const size = 5000
 	for name, line := range map[string]string{
-		"pipes into shells": "echo 'echo x | sh | sh | sh'" + strings.Repeat(" | sh", size),
-		"evals":             strings.Repeat("eval ", size) + "id",
-		"options":           "bash " + strings.Repeat("-c ", size) + "id",
+		"pipes into shells":  "echo 'echo x | sh | sh | sh'" + strings.Repeat(" | sh", size),
+		"prints for a shell": strings.Repeat("echo 'echo a | sh'; ", size/2) + "sh",
+		"words for a shell":  "echo " + strings.Repeat("'eval a' ", size) + " | sh",
+		"evals":              strings.Repeat("eval ", size) + "id",
+		"options":            "bash " + strings.Repeat("-c ", size) + "id",
 	} {
 		nodes := 0
 		Walk(line, func(syntax.Node) { nodes++ }, func(string) {})
