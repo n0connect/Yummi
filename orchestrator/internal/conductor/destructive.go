@@ -83,11 +83,12 @@ func isWriteRedirect(op syntax.RedirOperator) bool {
 var ifsFallback = regexp.MustCompile(`\$\{?IFS\}?`)
 
 // withoutQuotes returns text that cannot be parsed in two forms, because a quote can
-// stand between two words (-c"rm) or inside one (r"m").
+// stand between two words, as other punctuation does (-c"rm, qq(rm), or inside one (r"m").
 func withoutQuotes(text string) []string {
 	text = ifsFallback.ReplaceAllString(text, " ")
 	return []string{
-		strings.NewReplacer(`"`, " ", "'", " ", `\`, "").Replace(text),
+		strings.NewReplacer(`"`, " ", "'", " ", "`", " ", "(", " ", ")", " ", "{", " ", "}", " ", "[", " ", "]", " ",
+			",", " ", ";", " ", "|", " ", "&", " ", `\`, "").Replace(text),
 		strings.NewReplacer(`"`, "", "'", "", `\`, "").Replace(text),
 	}
 }

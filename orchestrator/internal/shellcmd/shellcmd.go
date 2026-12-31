@@ -31,8 +31,6 @@ var (
 	launcherArgument = regexp.MustCompile(`^\d+[smhd]?$`)
 	// commandOption matches -c, also in a group such as -ec.
 	commandOption = regexp.MustCompile(`^-[A-Za-z]*c[A-Za-z]*$`)
-	// printers write their arguments.
-	printers = []string{"echo", "printf", "yes"}
 	// printed turns the escapes of echo -e and printf into what they print.
 	printed = strings.NewReplacer(`\n`, "\n", `\t`, "\t")
 )
@@ -52,7 +50,7 @@ func Parse(command string) (*syntax.File, error) {
 
 // Walk visits every node of command and of the commands nested in it. What Bash alone
 // does not explain also goes to unread as it stands: text that is not valid to its end,
-// or nested too deeply, and the arguments of a program that writes commands for a shell.
+// or nested too deeply, and what a program may write for a shell.
 func Walk(command string, visit func(syntax.Node), unread func(text string)) {
 	seen := map[string]bool{}
 	texts := []string{command}
@@ -68,10 +66,10 @@ func Walk(command string, visit func(syntax.Node), unread func(text string)) {
 				continue
 			}
 			file, err := Parse(text)
-			commands, code := walkFile(file, visit)
-			nested = append(append(nested, commands...), code...)
-			for _, text := range code {
-				unread(text)
+			commands, written := walkFile(file, visit)
+			nested = append(append(nested, commands...), written...)
+			for _, output := range written {
+				unread(output)
 			}
 			if err != nil {
 				unread(text)
@@ -81,64 +79,43 @@ func Walk(command string, visit func(syntax.Node), unread func(text string)) {
 	}
 }
 
-// call is one simple command. A shell may run the output of one that is fed.
-type call struct {
-	words []string
-	fed   bool
-}
-
-// walkFile visits the nodes of file and returns the commands nested in it. code is what
-// may write commands in a language of its own, such as the program behind perl -e.
-func walkFile(file *syntax.File, visit func(syntax.Node)) (commands, code []string) {
-	var calls []call
-	var fed uint // the output of all calls up to here goes into another command
+// walkFile visits the nodes of file and returns the commands nested in it. written is
+// what a program may write for a shell to run, perhaps in a language of its own.
+func walkFile(file *syntax.File, visit func(syntax.Node)) (commands, written []string) {
+	var calls [][]string
+	starters := 0
 	syntax.Walk(file, func(node syntax.Node) bool {
 		if node == nil {
 			return true
 		}
 		visit(node)
 		switch n := node.(type) {
-		case *syntax.BinaryCmd:
-			if (n.Op == syntax.Pipe || n.Op == syntax.PipeAll) && holdsShell(n.Y) {
-				fed = max(fed, n.X.End().Offset())
-			}
-		case *syntax.CmdSubst, *syntax.ProcSubst:
-			fed = max(fed, n.End().Offset())
 		case *syntax.CallExpr:
 			words := Words(n)
-			calls = append(calls, call{words, n.Pos().Offset() < fed})
+			calls = append(calls, words)
 			commands = append(commands, handedOver(words)...)
+			if startsShell(words) {
+				starters++
+			}
 		case *syntax.Redirect:
 			commands = append(commands, HereText(n))
 		}
 		return true
 	})
-	if !slices.ContainsFunc(calls, func(c call) bool { return startsShell(c.words) }) {
-		return commands, nil
-	}
-	for _, c := range calls {
-		// What echo and printf write can also reach the shell through a file or a group.
-		if text, ok := printedText(c.words); ok {
-			commands = append(commands, text...)
-		} else if c.fed && !startsShell(c.words) {
-			for _, word := range c.words {
-				code = append(code, printed.Replace(word))
+	// Output reaches a shell through a pipe, a substitution, a group or a file. Which way
+	// it takes does not matter: next to another shell, all that a call holds counts.
+	for _, words := range calls {
+		others := starters
+		if startsShell(words) {
+			others--
+		}
+		if others > 0 {
+			for _, text := range append(words, strings.Join(words, " ")) {
+				written = append(written, printed.Replace(text))
 			}
 		}
 	}
-	return commands, code
-}
-
-// holdsShell reports whether stmt starts a shell anywhere, also in a group.
-func holdsShell(stmt *syntax.Stmt) bool {
-	found := false
-	syntax.Walk(stmt, func(node syntax.Node) bool {
-		if n, ok := node.(*syntax.CallExpr); ok && startsShell(Words(n)) {
-			found = true
-		}
-		return !found
-	})
-	return found
+	return commands, written
 }
 
 // startsShell reports whether words may run commands that they do not hold themselves.
@@ -149,19 +126,6 @@ func startsShell(words []string) bool {
 
 func isShell(word string) bool {
 	return slices.Contains(shells, path.Base(word))
-}
-
-// printedText returns what an echo or printf in words writes, whole and word by word.
-func printedText(words []string) (texts []string, ok bool) {
-	at := slices.IndexFunc(words, func(word string) bool { return slices.Contains(printers, path.Base(word)) })
-	if at < 0 {
-		return nil, false
-	}
-	texts = []string{printed.Replace(strings.Join(words[at+1:], " "))}
-	for _, word := range words[at+1:] {
-		texts = append(texts, printed.Replace(word))
-	}
-	return texts, true
 }
 
 // handedOver returns the arguments that are commands themselves. To a shell -c is only
