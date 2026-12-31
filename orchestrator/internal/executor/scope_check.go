@@ -4,13 +4,13 @@ import (
 	"context"
 	"log/slog"
 	"net/netip"
-	"net/url"
 	"strings"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/dnsresolve"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
 	"github.com/n0connect/yummi/orchestrator/internal/gateway"
+	"github.com/n0connect/yummi/orchestrator/internal/scope"
 )
 
 // Egress and hostname verdicts, as the gateway sends them.
@@ -44,14 +44,10 @@ var ErrEgressApprovalRequired = execution.ErrEgressApprovalRequired
 // returned unchanged. Shell commands already come out of scope.ExtractTargets
 // as hosts; MCP tool arguments can still be full URLs.
 func hostForScope(target string) string {
-	if !strings.Contains(target, "://") {
-		return target
+	if host := scope.URLHost(target); host != "" {
+		return host
 	}
-	u, err := url.Parse(target)
-	if err != nil || u.Hostname() == "" {
-		return target
-	}
-	return u.Hostname()
+	return target
 }
 
 // checkTargetScope asks the gateway whether target may be reached. nil means

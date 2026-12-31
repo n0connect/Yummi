@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"mvdan.cc/sh/v3/syntax"
 
@@ -26,10 +27,9 @@ import (
 var hostnamePattern = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}$`)
 
 var (
-	// addressPattern finds the host of a URL, or of a file such as /dev/tcp/host/80,
-	// inside other text.
-	addressPattern = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^\s/@"']*@)?(?:\[([0-9a-fA-F:.]+)\]|([a-zA-Z0-9.-]+))` +
-		`|/dev/(?:tcp|udp)/([a-zA-Z0-9.:-]+)`)
+	urlScheme = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*$`)
+	// connectionFile finds the host of a file such as /dev/tcp/host/80 inside other text.
+	connectionFile = regexp.MustCompile(`/dev/(?:tcp|udp)/([^\s/"']+)`)
 	// shellMarks takes out the quotes and escapes that can stand inside an address.
 	shellMarks = strings.NewReplacer(`"`, "", "'", "", `\`, "")
 )
@@ -98,12 +98,35 @@ func eachArgument(command string, visit func(tok string)) {
 	}, func(text string) {
 		scanTokens(text, true, visit)
 		// A quote can end an address, or stand inside it.
-		for _, form := range []string{text, shellMarks.Replace(text)} {
-			for _, match := range addressPattern.FindAllStringSubmatch(form, -1) {
-				visit(strings.TrimRight(strings.Join(match[1:], ""), ".-")) // one of them holds the host
-			}
-		}
+		visitAddresses(text, visit)
+		visitAddresses(shellMarks.Replace(text), visit)
 	})
+}
+
+// visitAddresses visits the hosts of all URLs and connections in a text of any language.
+// Clients disagree about the host of http://a@b\@c, so every name in its place counts.
+func visitAddresses(text string, visit func(tok string)) {
+	for _, match := range connectionFile.FindAllStringSubmatch(text, -1) {
+		visit(match[1])
+	}
+	for _, rest := range strings.Split(text, "://")[1:] {
+		authority := untilAny(rest, "/?#\"' \t\r\n")
+		visit(authorityHost(authority))
+		for _, name := range strings.FieldsFunc(authority, endsName) {
+			visit(name)
+		}
+	}
+}
+
+func endsName(r rune) bool {
+	return r != '.' && r != '-' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+}
+
+func untilAny(s, ends string) string {
+	if end := strings.IndexAny(s, ends); end >= 0 {
+		return s[:end]
+	}
+	return s
 }
 
 // ExtractTarget preserves the single-target API for callers that only need a
@@ -125,25 +148,29 @@ func scanTokens(text string, skipFirst bool, addToken func(string)) {
 	}
 }
 
-// urlHost returns the host of a URL. Clients send what url.Parse refuses, such as a
-// broken escape in the path, and decode a host like %65xample.com.
-func urlHost(raw string) string {
-	if u, err := url.Parse(raw); err == nil {
-		return u.Hostname()
-	}
+// URLHost returns the host of a URL, or "" when raw is none. It goes by the authority
+// alone: clients also send what url.Parse refuses, such as http://host:FUZZ/ or a broken
+// escape in the path, and decode a host like %65xample.com.
+func URLHost(raw string) string {
 	scheme, rest, _ := strings.Cut(raw, "://")
-	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
-		rest = rest[:end]
-	}
-	host, err := url.PathUnescape(rest[strings.LastIndexByte(rest, '@')+1:])
-	if err != nil {
+	if !urlScheme.MatchString(scheme) {
 		return ""
 	}
-	u, err := url.Parse(scheme + "://" + host)
-	if err != nil {
-		return ""
+	return authorityHost(untilAny(rest, "/?#"))
+}
+
+func authorityHost(authority string) string {
+	host := authority[strings.LastIndexByte(authority, '@')+1:]
+	if inner, isIPv6 := strings.CutPrefix(host, "["); isIPv6 {
+		host = untilAny(inner, "]")
+	} else {
+		host = untilAny(host, ":")
 	}
-	return u.Hostname()
+	decoded, err := url.PathUnescape(host)
+	if err != nil {
+		return "" // no client accepts a broken escape here
+	}
+	return decoded
 }
 
 func extractTokenTarget(tok string) string {
@@ -162,7 +189,7 @@ func extractTokenTarget(tok string) string {
 		return ""
 	}
 	if strings.Contains(tok, "://") {
-		return validTarget(urlHost(tok))
+		return validTarget(URLHost(tok))
 	}
 	return validTarget(tok)
 }

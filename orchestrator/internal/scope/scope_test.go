@@ -1,6 +1,9 @@
 package scope
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestExtractTargets(t *testing.T) {
 	tests := []struct {
@@ -24,6 +27,19 @@ func TestExtractTargets(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Python and Node read some of these differently, so each host in question has to be found.
+func TestExtractTargetsInOtherLanguages(t *testing.T) {
+	for _, address := range []string{
+		`http://a@good.example@evil.example/`, `http://evil.example?@good.example`, `http://evil.example#@good.example`,
+		`http://evil.example\@good.example/`, `http://evil.example:80\@good.example/`, `http://u:p;x@evil.example/`, `http://good.example,http://evil.example`,
+	} {
+		command := `python3 -c 'get("` + address + `")'`
+		if got := ExtractTargets(command); !slices.Contains(got, "evil.example") {
+			t.Errorf("ExtractTargets(%q) = %v, want evil.example among them", command, got)
+		}
 	}
 }
 
@@ -52,6 +68,11 @@ func TestExtractTarget(t *testing.T) {
 		{"root dot and port", "nc api.example.com.:443", "api.example.com"},
 		{"percent-encoded host", "curl http://%61pi.example.com/x", "api.example.com"},
 		{"encoded host behind userinfo", "curl http://good.example%2F@%61pi.example.com:80/x", "api.example.com"},
+		{"port to be fuzzed", "ffuf -u http://api.example.com:FUZZ/ -w ports", "api.example.com"},
+		{"port range of curl", "curl 'http://api.example.com:[80-81]/'", "api.example.com"},
+		{"two userinfo parts", "curl http://a@good.example@api.example.com/", "api.example.com"},
+		{"userinfo in the query", "curl 'http://api.example.com?@good.example'", "api.example.com"},
+		{"url as a form value is no target", "curl -d 'u=http://169.254.169.254/' http://api.example.com", "api.example.com"},
 		{"broken escape in the path", "curl http://api.example.com/%c0%ae%zz", "api.example.com"},
 
 		// Wordlist path must not win over the real target, regardless of order.

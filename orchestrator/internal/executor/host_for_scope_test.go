@@ -7,6 +7,9 @@ func TestHostForScopeReducesURLsToHosts(t *testing.T) {
 		"http://198.51.100.10":                  "198.51.100.10",
 		"http://198.51.100.10:8080/cgi-bin/x?y": "198.51.100.10",
 		"https://lab.example.test/admin/":       "lab.example.test",
+		"http://lab.example.test:FUZZ/":         "lab.example.test",
+		"http://%6cab.example.test/%zz":         "lab.example.test",
+		"http://a@b.test@lab.example.test/":     "lab.example.test",
 		"198.51.100.10":                         "198.51.100.10",
 		"lab.example.test":                      "lab.example.test",
 	}
