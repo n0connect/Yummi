@@ -71,7 +71,7 @@ Direct Yummi using natural language or initiate autonomous red-team tasks:
 - **Command Rationale Surfacing**: Each command row in the execution timeline surfaces the model's explicit rationale explaining why this command was chosen right now.
 - **Persistent Task Summary Cards**: High-visibility terminal completion cards rendering status pills (`✓ COMPLETED`, `✕ FAILED`, `◼ STOPPED`), steps used/budget metrics, executive summary prose, and structured findings with automatic CTF/pentest flag highlighting, 1-click copy interaction, CVE tagging, and direct `Trace ›` navigation. Complete parity across live streaming, page refresh, and session reload.
 - **Approval Toggle**:
-  - `auto`: Never asks. Destructive commands run, flagged output goes on with a warning, new destinations open in `ask_every_time`, and the task decides itself instead of asking. Files in the workspace are real host files, and a command may delete them. A card that was already open when you switch still waits for your answer. After an orchestrator restart the mode is `ask_permission` again.
+  - `auto`: Never asks. Destructive commands run, flagged output goes on with a warning, new single addresses open in `ask_every_time` (network ranges are refused), and the task decides itself instead of asking. Files in the workspace are real host files, and a command may delete them. A card that was already open when you switch still waits for your answer. After an orchestrator restart the mode is `ask_permission` again.
   - `ask_permission`: Pauses at every command for explicit operator confirmation.
   - Per-task override: Skips `ask_permission` command gates only below high/critical risk; mandatory destructive-command gates remain.
 

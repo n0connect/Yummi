@@ -677,12 +677,14 @@ func (s *DecisionService) ResolveEgress(req ResolveDecisionRequest, execID strin
 	}
 	target := held.EgressTarget
 	unlock := func() error {
-		if req.actor == actorAuto && (held.EgressRepeated || held.EgressHolds > maxAutoEgressHolds) {
-			return apperr.New(apperr.EgressUnlockFailed, "target %q stays closed after it was opened %d times", target, held.EgressHolds-1)
-		}
 		approvedIPs, err := held.ApprovedIPs()
 		if err != nil {
 			return err
+		}
+		if req.actor == actorAuto {
+			if err := refuseUnattended(held, approvedIPs); err != nil {
+				return err
+			}
 		}
 		return executor.UnlockEgressTarget(s.gateway, target, held.Command, approvedIPs...)
 	}
@@ -713,6 +715,19 @@ func (s *DecisionService) ResolveEgress(req ResolveDecisionRequest, execID strin
 	}
 	s.notifyChanged(normalizeSessionID(rec.SessionID), "egress_"+rec.ID, action)
 	return rec, nil
+}
+
+// refuseUnattended says why auto mode does not open the target of a held execution, or
+// nil. Nobody reads the target there, so a command must not choose how much it opens,
+// and one that gains nothing from an open target must not be held for ever.
+func refuseUnattended(held execution.Record, approvedIPs []string) error {
+	if executor.IsEgressRange(held.EgressTarget, approvedIPs...) {
+		return apperr.New(apperr.EgressRangeRefused, "auto mode does not open the range %q", held.EgressTarget)
+	}
+	if held.EgressRepeated || held.EgressHolds > maxAutoEgressHolds {
+		return apperr.New(apperr.EgressUnlockFailed, "target %q stays closed after it was opened %d times", held.EgressTarget, held.EgressHolds-1)
+	}
+	return nil
 }
 
 // ResolveExecutionThreat settles an execution held in StatusAwaitingThreatApproval.

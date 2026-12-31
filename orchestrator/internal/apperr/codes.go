@@ -72,6 +72,7 @@ var (
 	HostnameRuleNotAdded   = define("OR-GTW-011", http.StatusBadGateway, Failed, "The hostname rule could not be added.")
 	HostnameRuleNotRemoved = define("OR-GTW-012", http.StatusBadGateway, Failed, "The hostname rule could not be removed.")
 	TargetUnresolved       = define("OR-GTW-013", http.StatusBadGateway, Refused, "The name of the target could not be resolved to an address.")
+	EgressRangeRefused     = define("OR-GTW-014", http.StatusForbidden, Refused, "Auto mode opens single addresses only and no network range. Name the hosts one by one.")
 
 	// Sandbox.
 	SandboxUnavailable   = define("OR-SBX-001", http.StatusServiceUnavailable, Failed, "The sandbox cannot be reached. Check that its container is running.")

@@ -57,6 +57,7 @@ export const SERVER_MESSAGES_TR: Record<ServerErrorCode, string> = {
   'OR-GTW-011': 'Alan adı kuralı eklenemedi.',
   'OR-GTW-012': 'Alan adı kuralı kaldırılamadı.',
   'OR-GTW-013': 'Hedefin adı bir adrese çözülemedi.',
+  'OR-GTW-014': 'Otomatik mod yalnızca tek adresleri açar, ağ aralığını açmaz. Hedefleri tek tek yaz.',
   'OR-SBX-001': 'Sandbox’a ulaşılamıyor. Konteynerinin çalıştığını kontrol et.',
   'OR-SBX-002': 'Komut sandbox’ta başlatılamadı.',
   'OR-SBX-003': 'Dosya sandbox’a kopyalanamadı.',

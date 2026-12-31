@@ -12,6 +12,7 @@ import (
 
 	"github.com/n0connect/yummi/orchestrator/internal/agent"
 	"github.com/n0connect/yummi/orchestrator/internal/agent/eino"
+	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/conductor"
 	"github.com/n0connect/yummi/orchestrator/internal/database/databasetest"
 	"github.com/n0connect/yummi/orchestrator/internal/execution"
@@ -163,6 +164,25 @@ func TestUnattended_ATargetThatStaysClosedEndsTheCommand(t *testing.T) {
 		t.Fatalf("opened %v, want one attempt", got)
 	}
 	u.requireAudits(t, "assistant.execution.egress_resolve_failed", 1)
+}
+
+// A command writes its range itself: 0.0.0.0/0 would open everything for an hour.
+func TestUnattended_NoRangeIsOpened(t *testing.T) {
+	for _, target := range []string{"0.0.0.0/0", "8.0.0.0/8", "198.51.100.0/31", "::/0", "::ffff:0:0/96"} {
+		for name, ips := range map[string][]string{"resolved": {target}, "not resolved": nil} {
+			u := newUnattended(t, agent.ModeAuto)
+			u.executions.SetProcessor(func(context.Context, execution.Record) (string, error) {
+				return "", execution.EgressApprovalRequiredError{Target: target, IPs: ips}
+			})
+			final := u.execute(t, "nmap "+target)
+			if final.Status != execution.StatusFailed || !strings.Contains(final.Error, apperr.EgressRangeRefused.ID()) {
+				t.Errorf("%s, %s: %s: %q", target, name, final.Status, final.Error)
+			}
+			if got := u.gateway.rules(); len(got) != 0 {
+				t.Errorf("%s, %s: opened %v", target, name, got)
+			}
+		}
+	}
 }
 
 // The addresses of a name belong to its owner, who can change them with every answer.

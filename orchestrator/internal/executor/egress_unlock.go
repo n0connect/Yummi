@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"slices"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 	"github.com/n0connect/yummi/orchestrator/internal/gateway"
@@ -48,6 +49,16 @@ func UnlockEgressTarget(pc *gateway.Client, target, command string, approvedIPs 
 		return apperr.Wrap(apperr.EgressUnlockFailed, errors.Join(failures...), "gateway rule install failed")
 	}
 	return nil
+}
+
+// IsEgressRange reports whether UnlockEgressTarget would open more than single
+// addresses for target. A range is as wide as the command writes it, up to 0.0.0.0/0.
+func IsEgressRange(target string, approvedIPs ...string) bool {
+	isRange := func(network string) bool {
+		prefix, err := netip.ParsePrefix(network)
+		return err == nil && !prefix.IsSingleIP()
+	}
+	return isRange(target) || slices.ContainsFunc(approvedIPs, isRange)
 }
 
 // ruleDescription labels the triggering command, truncated on a rune boundary so

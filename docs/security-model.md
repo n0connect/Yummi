@@ -96,7 +96,7 @@ Operators control external egress via a 4-way master switch (`EgressMode`):
 > - **Egress Mode (Gateway)** controls packet-layer network reachability.
 > - **Approval Mode (Orchestrator)** controls command execution authorization (`auto` vs. `ask_permission`).
 >
-> They meet in one place: in `auto` nobody is asked, so `ask_every_time` opens every new destination by itself. Only configured, hostname and unconditional blocks still hold there. Use `block_all_except_rules` to confine an unattended agent.
+> They meet in one place: in `auto` nobody is asked, so `ask_every_time` opens every new single address by itself. A network range is refused (`OR-GTW-014`), and configured, hostname and unconditional blocks still hold there. Program scope rules do not: they only classify findings. Use `block_all_except_rules` to confine an unattended agent.
 
 ![The Gateway tab's own egress-mode switch, set to block_all here — this is the operator control that decides every claim on this page, not something the agent can touch](assets/screenshots/usage-guide/gateway-tab.png)
 
