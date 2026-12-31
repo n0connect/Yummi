@@ -4,7 +4,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
+	"syscall"
+
+	"github.com/cloudwego/eino-ext/components/model/openai"
+	goopenai "github.com/meguminnnnnnnnn/go-openai"
 
 	"github.com/n0connect/yummi/orchestrator/internal/apperr"
 )
@@ -55,4 +60,33 @@ func IsContextOverflow(err error) bool {
 		}
 	}
 	return false
+}
+
+// transientStatuses are the answers of a busy server, or of a gateway in front of one,
+// that the same request may not get again.
+var transientStatuses = []int{
+	http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout,
+}
+
+// IsTransient reports whether a chat model may answer the same request when it is sent
+// again: the server was busy, or the connection was reset. It goes by the status and the
+// kind of err and never by its text, where the port of the server or a number of tokens
+// looks like a status.
+func IsTransient(err error) bool {
+	return slices.Contains(transientStatuses, chatStatus(err)) || errors.Is(err, syscall.ECONNRESET)
+}
+
+// chatStatus returns the status that the server of a chat model answered with, or 0 when
+// err is no answer. The library has one error for an answer that gives a reason, and
+// another for the rest, such as the page of a gateway.
+func chatStatus(err error) int {
+	var reason *openai.APIError
+	if errors.As(err, &reason) {
+		return reason.HTTPStatusCode
+	}
+	var page *goopenai.RequestError
+	if errors.As(err, &page) {
+		return page.HTTPStatusCode
+	}
+	return 0
 }

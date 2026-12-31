@@ -2,7 +2,6 @@ package eino
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/cloudwego/eino/components/model"
@@ -29,8 +28,8 @@ func resolveMaxTokens(baseURL string, explicit int) *int {
 
 // NewOllamaChatModel builds an Eino ChatModel pointed at an OpenAI-compatible
 // endpoint (Ollama, LM Studio, vLLM, OpenAI, or OpenRouter), wrapped with
-// transient-error retry resilience (429 / 5xx / network resets) so temporary
-// provider blips do not abort a long pentest task.
+// transient-error retry resilience (429 / 502 / 503 / 504 / connection resets) so
+// temporary provider blips do not abort a long pentest task.
 func NewOllamaChatModel(ctx context.Context, baseURL, modelName, apiKey string, timeout time.Duration, numCtx, maxTokens int, reasoning bool) (model.ToolCallingChatModel, error) {
 	if timeout <= 0 {
 		timeout = 5 * time.Minute
@@ -106,15 +105,7 @@ func (m *resilientChatModel) WithTools(tools []*schema.ToolInfo) (model.ToolCall
 	return &resilientChatModel{inner: next, maxAttempts: m.maxAttempts, baseDelay: m.baseDelay}, nil
 }
 
+// isRetryableModelError leaves out what the run recovers from itself, see run.recovery.
 func isRetryableModelError(ctx context.Context, err error) bool {
-	if err == nil || ctx.Err() != nil || llm.IsContextOverflow(err) || isGarbledToolCall(err) {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	for _, transient := range []string{"429", "rate limit", "too many requests", "502", "503", "504", "bad gateway", "service unavailable", "connection reset"} {
-		if strings.Contains(msg, transient) {
-			return true
-		}
-	}
-	return false
+	return ctx.Err() == nil && llm.IsTransient(err) && !llm.IsContextOverflow(err) && !isGarbledToolCall(err)
 }
