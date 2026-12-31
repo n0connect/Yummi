@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/n0connect/yummi/orchestrator/internal/shellcmd"
 )
 
 // safeLocalBinaries is the set of programs a chained pipeline's segments may
@@ -90,8 +92,6 @@ type plainCommand struct {
 	optionGlob bool
 }
 
-var networkFiles = []string{"/dev/tcp/", "/dev/udp/"}
-
 // plainCommands parses line with mvdan.cc/sh/v3 (Bash mode) and accepts only
 // chains of simple CallExpr commands connected by ;, newline, |, &&, or ||.
 // Anything else (comments, background &, subshells, braces, loops, functions,
@@ -164,9 +164,7 @@ func collectPlainRedirects(redirs []*syntax.Redirect) bool {
 		if !ok {
 			return false
 		}
-		if slices.ContainsFunc(networkFiles, func(prefix string) bool {
-			return strings.HasPrefix(target, prefix)
-		}) {
+		if _, isNetwork := shellcmd.NetworkHost(target); isNetwork {
 			return false
 		}
 		// Write/append redirections to dotfiles (~/.bashrc, .ssh/authorized_keys),

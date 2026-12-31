@@ -68,7 +68,8 @@ func ExtractTargets(command string) []string {
 }
 
 // eachArgument visits every word of command that can name a target: the arguments
-// of each program in it, those of a nested shell, and here-documents.
+// of each program in it, those of a nested shell, here-documents, and the hosts of
+// redirections to /dev/tcp and /dev/udp.
 func eachArgument(command string, visit func(tok string)) {
 	shellcmd.Walk(command, func(node syntax.Node) {
 		switch n := node.(type) {
@@ -80,6 +81,9 @@ func eachArgument(command string, visit func(tok string)) {
 			}
 		case *syntax.Redirect:
 			scanTokens(shellcmd.HereText(n), false, visit)
+			if host, ok := shellcmd.NetworkHost(shellcmd.Text(n.Word)); ok {
+				visit(host)
+			}
 		}
 	}, func(text string) { scanTokens(text, true, visit) })
 }

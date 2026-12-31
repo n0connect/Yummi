@@ -25,6 +25,8 @@ var (
 	joiners = []string{"eval", "parallel", "watch"}
 	// launchers run the program that their arguments name.
 	launchers = []string{"env", "nice", "nohup", "proxychains", "proxychains4", "stdbuf", "sudo", "time", "timeout", "xargs"}
+	// networkFiles are the names that Bash takes for a connection.
+	networkFiles = []string{"/dev/tcp/", "/dev/udp/"}
 	// launcherArgument matches the duration or number that a launcher takes first.
 	launcherArgument = regexp.MustCompile(`^\d+[smhd]?$`)
 	// commandOption matches -c, also in a group such as -ec.
@@ -170,6 +172,18 @@ func HereText(r *syntax.Redirect) string {
 		return Text(r.Word)
 	}
 	return ""
+}
+
+// NetworkHost returns the host behind a file such as /dev/tcp/host/80. A redirection to
+// one opens a connection in Bash.
+func NetworkHost(file string) (host string, ok bool) {
+	for _, prefix := range networkFiles {
+		if rest, found := strings.CutPrefix(file, prefix); found {
+			host, _, _ = strings.Cut(rest, "/")
+			return host, true
+		}
+	}
+	return "", false
 }
 
 func writeParts(b *strings.Builder, parts []syntax.WordPart, quoted bool) {

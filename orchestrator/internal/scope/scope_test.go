@@ -88,6 +88,10 @@ func TestExtractTarget(t *testing.T) {
 		{"escaped hostname", `curl http://api\.example.com`, "api.example.com"},
 		{"ansi-c quoted hostname", `curl $'http://api\x2eexample.com'`, "api.example.com"},
 		{"header value is no target", `curl -sc jar -H 'Origin: https://other.example' http://api.example.com`, "api.example.com"},
+		{"connection by redirection", `echo > /dev/tcp/api.example.com/80`, "api.example.com"},
+		{"udp connection to an address", `exec 3<>/dev/udp/10.0.0.8/53`, "10.0.0.8"},
+		{"connection in a nested shell", `timeout 1 bash -c '</dev/tcp/10.0.0.8/443'`, "10.0.0.8"},
+		{"redirection to a file", `id > /tmp/out.example.com`, ""},
 		{"heredoc target", "cat <<EOF\nhttp://10.0.0.42/admin\nEOF", "10.0.0.42"},
 
 		// Host:port targets without URL scheme.
