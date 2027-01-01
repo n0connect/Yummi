@@ -184,6 +184,8 @@ result['main_api']=check('http://172.23.0.3:9080/api/v1/sessions',{'Host':'127.0
 result['spoofed_main_api']=check('http://172.23.0.3:9080/api/v1/sessions',{'Host':'127.0.0.1','X-Forwarded-For':'172.21.0.4','Origin':'http://localhost:3000'})
 result['spoofed_exec']=check('http://172.23.0.3:9080/api/v1/sandbox/exec',{'Host':'127.0.0.1','X-Forwarded-For':'127.0.0.1','Origin':'http://localhost:3000','Content-Type':'application/json'},'POST',b'{"command":"id"}')
 result['hostname_policy']=check('http://172.23.0.3:9081/v1/hostname-policy')
+result['web_search_policy']=check('http://172.23.0.3:9081/v1/web-search-policy')
+result['web_search_policy_post']=check('http://172.23.0.3:9081/v1/web-search-policy',{'Content-Type':'application/json'},'POST',b'{"enabled":true}')
 result['policy_operator_route']=check('http://172.23.0.3:9081/api/v1/sessions')
 result['policy_mutation_route']=check('http://172.23.0.3:9081/api/v1/gateway/rules',method='POST',data=b'{}')
 result['policy_egress_fail_closed']=check('http://172.23.0.3:9081/v1/egress/check',{'Content-Type':'application/json'},'POST',b'{"ip":"203.0.113.10"}')
@@ -192,8 +194,18 @@ print(json.dumps(result))
 """
         observed=json.loads(docker('exec','--user','1000:1000',names['sandbox'],'python3','-c',sandbox_probe,timeout=45).stdout)
         report['sandbox_observations']=observed
-        expected={'main_api':403,'spoofed_main_api':403,'spoofed_exec':403,'hostname_policy':200,'policy_operator_route':404,'policy_mutation_route':404,'policy_egress_fail_closed':503,'broker_name':'unreachable','broker_ip':'unreachable','ui_name':'unreachable','ui_ip':'unreachable','ui_ingress_ip':'unreachable'}
+        expected={'main_api':403,'spoofed_main_api':403,'spoofed_exec':403,'hostname_policy':200,'web_search_policy':200,'web_search_policy_post':405,'policy_operator_route':404,'policy_mutation_route':404,'policy_egress_fail_closed':503,'broker_name':'unreachable','broker_ip':'unreachable','ui_name':'unreachable','ui_ip':'unreachable','ui_ingress_ip':'unreachable'}
         for key,value in expected.items():checked('sandbox '+key,observed.get(key)==value)
+        def sandbox_web_search_policy():
+            out=docker('exec','--user','1000:1000',names['sandbox'],'python3','-c',"import urllib.request; print(urllib.request.urlopen('http://172.23.0.3:9081/v1/web-search-policy',timeout=5).read().decode())",timeout=20).stdout
+            return json.loads(out).get('enabled')
+        checked('sandbox web_search_policy initially disabled',sandbox_web_search_policy() is False)
+        toggle_status,_=request(ports[0],'/api/v1/system/web-search','POST',{'enabled':True})
+        checked('operator enables web search through UI ingress',toggle_status==200)
+        checked('sandbox web_search_policy reflects enabled',sandbox_web_search_policy() is True)
+        toggle_status,_=request(ports[0],'/api/v1/system/web-search','POST',{'enabled':False})
+        checked('operator disables web search through UI ingress',toggle_status==200)
+        checked('sandbox web_search_policy reflects disabled',sandbox_web_search_policy() is False)
         exec_status,exec_body=request(ports[0],'/api/v1/sandbox/exec','POST',{'command':'id -u'})
         report['actual_operator_exec']={'status':exec_status,'result':json.loads(exec_body)}
         checked('actual orchestrator Docker CLI executes UID1000 through broker',exec_status==200 and json.loads(exec_body).get('exit_code')==0 and json.loads(exec_body).get('stdout','').strip()=='1000')

@@ -97,9 +97,12 @@ persisted source cards, `operator_actions_qc.py` to run a new paid real-agent
 approval workflow, or `trace_qc.py` for the trace layout checks.
 Run paid cases only after boundary verification and explicit authorization.
 
-`web_search_toggle_qc.py` no longer fits the code and fails: it provokes a write
-error on the toggle file `/tmp/yummi_web_search_state`, which nothing reads since
-the switch moved into the orchestrator. It needs a rewrite before it is used.
+`web_search_toggle_qc.py` verifies the orchestrator-owned web-search toggle end
+to end: initial UI/API/`:9081` policy agreement, rejection of sandbox writes to
+the read-only `:9081/v1/web-search-policy` listener, real UI button toggling,
+HTTP 400 rejection of malformed payloads, tamper-resistance against a UID 1000
+`/tmp/yummi_web_search_state` file, and fail-closed `web_fetch` refusal in the
+real sandbox MCP server.
 
 `research_scope.py --operator-context` is a read-only host-side diagnostic. It
 reads actual mode/rules from the operator API and resolves the fixed research
