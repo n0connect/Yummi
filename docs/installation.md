@@ -189,6 +189,8 @@ curl -fsS http://127.0.0.1:9080/api/v1/gateway/egress-mode
 
 `make doctor` first runs `./bin/yummi --doctor`; **any failure**, including a missing binary, invokes `scripts/doctor.sh`. The CLI checks Docker/Compose, daemon, architecture, and local state directories. The fallback script adds model checks and a live forwarding canary: when the stack is reachable, it switches to `block_all_except_rules`, adds a 30-second rule for `1.1.1.1/32` and runs curl in the sandbox. It removes the rule and restores the prior mode on every way out, Ctrl-C included, and fails if the mode could not be restored. It is therefore a state-changing diagnostic. Neither result alone proves the full security boundary. Explicit disposable checks are available with `make test-security-boundaries`; see [Development](development.md).
 
+![Terminal output of make doctor ending in a healthy summary](assets/screenshots/installation/doctor-healthy.png)
+
 ## Troubleshooting <a id="troubleshooting"></a>
 
 - **Old behavior after edits:** use `make start BUILD=1`; existing images are otherwise reused.

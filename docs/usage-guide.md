@@ -86,7 +86,7 @@ Live viewer for persistent background tmux sessions opened and managed by the ag
 - Shows the agent's commands and their output, and nothing else. Agent sessions start without the sandbox greeting and with a prompt on one line.
 - Output matched against suspicious patterns is flagged with security advisory notices.
 
-![Terminals tab: watch-only view for persistent tmux sessions opened by the agent (empty state when no agent terminal is currently open)](assets/screenshots/usage-guide/terminals-tab.png)
+![Terminals tab: watch-only view of live agent tmux sessions (recon-shell and http-listener) with read-only output following](assets/screenshots/usage-guide/terminals-tab.png)
 
 ### 3. Trace <a id="tab-trace"></a>
 Observability, intelligence, and asset management cockpit:
@@ -254,6 +254,12 @@ The lab container features:
 - **Skill quarantine:** curator drafts require operator approval before becoming active skills.
 
 Approve the exact pending command/tool arguments and proposal identity. Risk labels and display text alone are not executable authority.
+
+![Command approval DecisionCard in ask_permission mode showing command, risk badge, rationale, and Run/Deny actions](assets/screenshots/usage-guide/command-approval.png)
+
+![External network egress approval DecisionCard in ask_every_time mode holding a new destination for operator sign-off](assets/screenshots/usage-guide/egress-approval.png)
+
+![Threat-scan hold DecisionCard quarantining suspicious output with matched rules and preview excerpt before model feedback](assets/screenshots/usage-guide/threat-scan-hold.png)
 
 ---
 
