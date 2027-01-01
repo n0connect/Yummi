@@ -22,7 +22,8 @@ first change.
 The Rust `gateway` installs **DROP-all** nftables rules before its IPC socket
 even opens. Forwarded sandbox egress starts in `block_all`, which ignores
 allow rules until the operator changes mode. Restricted modes also need
-matching scope/approval; configured blocks retain precedence. Local/same-subnet
+matching scope/approval; configured blocks beat every allow except a manual
+rule that is at least as specific. Local/same-subnet
 traffic is outside this FORWARD-chain boundary. If the gateway crashes, those rules persist. **Any change that
 touches scope checking, egress logic, or nftables rule-install order must
 preserve "deny until explicitly allowed."** When in doubt, fail closed.

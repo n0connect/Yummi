@@ -78,7 +78,7 @@ YUMMI_OLLAMA_MODEL=gpt-oss:20b
 
 # ── Optional sandbox web research ───────────────────────────────────────────
 # Forwarded only into sandbox; provider HTTP/DNS/parsing stays there.
-# An enabled toggle does not grant gateway egress. Never put keys in tool args.
-#YUMMI_WEB_SEARCH_ENABLED=false
+# Research starts disabled; turn it on with the globe button in the chat. It
+# grants no gateway egress. Never put keys in tool args.
 #YUMMI_WEB_SEARCH_MODEL=
 #YUMMI_WEB_SEARCH_API_KEY=

@@ -75,7 +75,7 @@ The host publishes `127.0.0.1:3000` and `127.0.0.1:9080` through UI nginx. This 
 
 ## Sandbox research and browser
 
-`YUMMI_WEB_SEARCH_ENABLED` (default `false`), `YUMMI_WEB_SEARCH_MODEL` and `YUMMI_WEB_SEARCH_API_KEY` are exported by Make and forwarded only into the sandbox. Enabled search requires configured model/key. Provider HTTP, DNS, source fetching and content parsing execute there, under gateway policy; provider credentials are not tool arguments. The operator web-search toggle is an additional runtime state, not permission to open gateway egress. See [Web Research](agent/web-research.md).
+`YUMMI_WEB_SEARCH_ENABLED` (default `false`), `YUMMI_WEB_SEARCH_MODEL` and `YUMMI_WEB_SEARCH_API_KEY` are exported by Make and forwarded only into the sandbox. Search needs the model and the key. The first variable does not turn research on in the Compose stack: the sandbox asks the orchestrator, which does not get the variable and starts with research disabled, so use the toggle in the UI. Provider HTTP, DNS, source fetching and content parsing execute there, under gateway policy; provider credentials are not tool arguments. The operator web-search toggle is an additional runtime state, not permission to open gateway egress. See [Web Research](agent/web-research.md).
 
 Browser environment such as `YUMMI_BROWSER_HEADLESS` belongs inside the sandbox and is not currently interpolated from the host by Compose. Discover per-call schemas through MCP `tools/list`. See [Browser Automation](agent/browser-automation.md) for actual mode reporting and reset behavior.
 

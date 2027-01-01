@@ -95,9 +95,9 @@ services:
         SANDBOX_BASE: ${SANDBOX_BASE:-toolbox}
     image: yummi/sandbox:local
     command: ["/usr/local/bin/entrypoint.sh"]
-    # entrypoint.sh execs websockify as its final step, making it PID 1 —
-    # websockify is a WebSocket proxy, not an init system, so it never reaps
-    # orphaned child processes (no SIGCHLD/wait() loop). Every `docker exec`
+    # entrypoint.sh execs supervisord as its final step. It looks after its own
+    # three programs (Xtigervnc, XFCE, websockify), so something else has to be
+    # PID 1 and reap the orphans of everybody else. Every `docker exec`
     # into this container (the agent's own tool execution path, and the
     # persistent docker-exec-i session internal/sandboxmcp.Client holds open
     # for the whole orchestrator process lifetime) eventually exits as a
@@ -109,7 +109,7 @@ services:
     # container, not just the new feature — tmux, the agent's shell
     # commands, all of it. `init: true` asks Docker Compose to inject its
     # own built-in minimal init (tini) as the REAL PID 1; entrypoint.sh (and
-    # therefore websockify) then runs as its child, and tini reaps every
+    # therefore supervisord) then runs as its child, and tini reaps every
     # orphan automatically — the standard, zero-extra-dependency fix for
     # exactly this class of bug.
     init: true

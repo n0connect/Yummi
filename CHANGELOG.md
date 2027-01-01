@@ -7,16 +7,56 @@
 ### Breaking Changes
 
 * **agent:** the graph engine is gone and Eino is the only agent engine. `YUMMI_AGENT_BACKEND` no longer has an effect and can be removed from `.yummi.conf`. Stored tasks still load.
+* **agent:** `auto` asks nobody any more. Destructive commands run, flagged output goes on with its warning, and `ask_every_time` opens new single addresses by itself (never a network range). `ask_permission` is unchanged.
+* **api:** every operator answer goes through `GET /api/v1/sessions/{sessionID}/decisions` and `POST /api/v1/decisions/{id}`. The separate approval routes are gone.
 * **ui,api:** the Bash tab is gone, together with `/ws/terminal` and `GET /api/v1/operator/briefing`. The Desktop tab has a terminal in the same sandbox.
 * **ui/terminals:** the tab is watch only. The button that ended a session is gone; `DELETE /api/v1/agent-terminals/{id}` still does it.
+* **persona:** the 52 specialist roles are merged into 15 domain roles; their working methods moved into the skills.
+* **skills:** playbooks and approved drafts use the Agent Skills format (`<name>/SKILL.md`).
+
+### Features
+
+* **agent:** a loop guard that looks at outcomes, `read_output` for stored results, verdicts on findings (`verified`, `candidate`, `manual`) and a live attack graph (`map_query`, `map_record`)
+* **agent:** a long task is summarized before its context window is full
+* **agent:** an approval can be answered after a restart, and a paused task carries on where it stopped
+* **handoff:** a specialist gets a brief with goal, known facts and expected result, and reports every outcome in one format; its parent can resume it
+* **memory:** recalled notes and findings show their age and writer
+* **skillcurator:** drafts come from the patterns that a task proved, and wait in SQLite for the operator
+* **conductor:** native tool calling for the chat, and one client for every OpenAI-compatible endpoint
+* **api:** an OpenAPI 3.1 contract, from which the types of the UI are generated
+* **ui:** one card for every operator decision, agent terminals drawn by xterm.js, answers rendered as Markdown, one look for dark and light
+* **sandbox:** bridges to the REA and Burp Suite MCP servers, a supervised desktop, and web pages converted to Markdown
+* **build:** the Kali tool set is an image of its own, so that a source change never downloads it again
+
+### Security
+
+* **gateway:** the kernel rules are derived from the policy. They carry the address-class floor themselves, and hold when the sandbox interface is renamed
+* **orchestrator:** egress opens only after an approval, never because a check said "allow"
+* **scope:** targets are found inside nested shells (`bash -c`, `eval`, here-documents), in `/dev/tcp` redirections and in every spelling of a host that clients accept; a URL that clients read differently gives no target
+* **approval:** the operator sees, and the gate judges, exactly the arguments that run
+* **knowledge:** credentials and targets are kept out of remembered commands; old rows are rewritten when the store opens
+* **knowledge:** findings of other sessions are recalled for one public host only
+* **docker-proxy:** a constrained broker replaces general access to the Docker API
+* **sandbox:** the key of the research provider is not passed on to commands and desktop programs
+* **logging:** each program has one error module with registered codes and one log module that redacts credentials
+* **deps:** fixed versions for the published advisories in SQLite, the gateway crates and the Python packages of the brain
 
 ### Bug Fixes
 
+* **agent:** every approval wait ends with a verdict, a stop or a timeout, and an execution that nobody waits for is cancelled
+* **agent:** the operator's limits and guidance hold for later runs of a task and for its specialists
+* **agent:** the step budget counts over the whole task; a model retry is decided by the HTTP status
+* **conductor:** a chat no longer invents the results of commands
+* **knowledge:** the attack graph reads only what a scanner itself printed, and findings of different hosts stay apart
+* **store:** numbered migrations, and a private copy of the database before each of them
+* **ui:** the thread stays at its end while commands run, and reloading keeps titles and pending decisions
 * **ui/terminals:** following pauses when the operator scrolls up, so new output no longer pulls the view down
 * **sandbox/terminals:** `term_run` types only the command. Its end is reported by the shell instead of by marker lines, which programs that read the keyboard swallowed, REPLs answered with syntax errors and caught shells passed on to the target
 * **sandbox/terminals:** `term_run` returns when a program wants input, instead of at the timeout
 * **sandbox/terminals:** agent sessions start without the greeting banner, and their first command no longer shows twice
 * **api/terminals:** a session that could not be closed is reported as an error instead of as closed
+* **sandbox-mcp:** a web research request that needs an egress approval reaches the operator again instead of failing
+* **qa:** `make test-research-integration` builds again and sets the research switch where the code reads it
 
 ## [1.1.1b](https://github.com/n0connect/Yummi/compare/v1.1.0...v1.1.1b) (2026-10-14)
 

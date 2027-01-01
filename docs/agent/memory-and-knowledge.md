@@ -8,7 +8,7 @@
 
 ## Table of Contents
 
-- [The Six Kinds of Structured Knowledge](#six-kinds)
+- [The Seven Kinds of Structured Knowledge](#kinds)
 - [Attack Surface Management (ASM) & Asset Hierarchy](#asm-matrix)
 - [Program Scope Rules & Bug Bounty Bookkeeping](#program-scope)
 - [Target-Scrubbing & Procedural Memory](#target-scrubbing)
@@ -18,7 +18,7 @@
 
 ---
 
-## The Six Kinds of Structured Knowledge <a id="six-kinds"></a>
+## The Seven Kinds of Structured Knowledge <a id="kinds"></a>
 
 ```text
 +-----------------------------------------------------------------------------------+
@@ -35,6 +35,10 @@
 |   | (Bug-Bounty Include /    |  | (Session factual memory, |  | (Cross-session  | |
 |   |  Exclude direct policy)  |  |  compact-resilient)      |  |  target-scrub)  | |
 |   +--------------------------+  +--------------------------+  +-----------------+ |
+|                                                                                   |
+|   +-----------------------------------------------------------------------------+ |
+|   | GraphNode / GraphEdge: live attack graph from tool output and map_record     | |
+|   +-----------------------------------------------------------------------------+ |
 +-----------------------------------------------------------------------------------+
 ```
 
@@ -178,7 +182,7 @@ Only `worked` tactics are recalled into prompts (`retrievableTactic`); legacy fa
 
 The commands a task already ran are not recalled, and their tools are the ones `StructuredRetrieval` looks tactics up for. So a first run gets no tactics from it, and a resumed run does.
 
-In the MEMORY block each note and finding carries its age and writer (`operator`, `agent`, or `subagent` in the schema — note that the current runtime records both main-agent and specialist writes under `agent`, and specialist role names are not stored), and the header says that an old one may be outdated.
+In the MEMORY block each note and finding carries its age and writer (`operator`, `agent`, or `subagent` for a specialist; the name of the specialist role is not stored), and the header says that an old one may be outdated.
 
 ---
 

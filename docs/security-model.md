@@ -136,6 +136,8 @@ for Firefox, arbitrary commands, or every protocol used by tools.
 
 ### Rule Provenance and Precedence <a id="rule-sources"></a>
 
+![The Gateway tab's audit log: rules added and removed and a blocked hostname, with the chain verified](assets/screenshots/security-model/gateway-audit-rules.png)
+
 Policy rules carry provenance metadata:
 - `Config`: Loaded from static YAML at startup.
 - `Agent`: Opened dynamically by the executor for approved commands (bounded by TTL).

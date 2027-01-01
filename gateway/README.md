@@ -23,7 +23,7 @@ can persist. Administrative `--cleanup` explicitly removes enforcement. A period
 reconciler repairs kernel state and attempts lockdown on repair failures; failure
 to commit lockdown is reported as inconsistent enforcement.
 
-The policy/API always-blocked floor (`is_always_blocked`) sits before every egress mode. The packet controller separately renders configured block CIDRs; it does not automatically mirror all address classes in that policy floor. It covers IPv4/IPv6 loopback, link-local, multicast, and unspecified addresses, including the link-local cloud-metadata address `169.254.169.254`. RFC1918 private ranges are not part of this unconditional floor; they are controlled by configured block rules. Manual overrides apply in policy evaluation only; the kernel still puts configured DROP rules ahead of dynamic allow sets.
+The always-blocked floor (`is_always_blocked`) comes before every egress mode. It covers IPv4/IPv6 loopback, link-local (including the cloud-metadata address `169.254.169.254`), multicast and unspecified addresses, CGNAT (`100.64.0.0/10`) and IPv4-mapped IPv6 (`::ffff:0:0/96`). The kernel carries the same classes as its first destination rules (`ALWAYS_BLOCKED_V4`/`_V6` in `network/ruleset.rs`), except the unspecified addresses, which are not routable. RFC1918 private ranges are not part of this floor; configured block rules control them.
 
 ---
 
@@ -130,7 +130,16 @@ Regular `cargo test` does not run the privileged test.
 
 ## Policy Engine
 
-Rules with a TTL expire automatically. In policy evaluation, configured blocks normally beat allows; a manual allow may override when its prefix is at least as specific as the matching configured block. Agent-created rules cannot do so. In the current kernel rules, configured DROP rules precede all dynamic allows, so even that manual policy override cannot make a blocked packet pass. The API address-class floor wins across policy modes; packet rules depend on the configured CIDRs.
+Rules with a TTL expire automatically. Configured blocks beat allows, with one exception: a manual allow overrides a configured block when its prefix is at least as specific. Agent-created rules cannot do so. Policy and kernel agree on this order; in the forward chain the first match wins:
+
+1. address-class floor: drop
+2. manual rules (`@manual_targets`), except in `block_all`: accept
+3. configured `scope.block`: drop
+4. configured and temporary allows (`@allowed_targets`), in the restricted modes: accept
+5. DNS to the configured resolvers, except in `block_all`: accept
+6. everything else of the sandbox: accept in `allow_all`, otherwise log and drop
+
+In `allow_all` the API verdict skips the configured blocks while the kernel still applies them, so an `allow` there does not promise that a packet arrives.
 
 Network scope is configured in the gateway's own YAML config (`config/default.yaml`) — the gateway is the sole scope authority:
 

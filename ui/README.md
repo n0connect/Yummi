@@ -51,7 +51,7 @@ src/
   test/setup.ts   jsdom stubs for scrollIntoView and ResizeObserver
 ```
 
-> `test/setup.ts` only supplies two browser APIs missing from jsdom. Individual tests may script network/browser boundaries, while component and hook logic remains the code under test.
+> `test/setup.ts` only supplies two browser APIs missing from jsdom. Older tests still script `fetch` at the network boundary; new tests must not add such replacements.
 
 ## Development
 

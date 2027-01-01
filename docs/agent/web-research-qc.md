@@ -110,7 +110,7 @@ rebuilt deployment and operator-selected provider configuration; no such new run
 was performed for this remediation.
 
 For local isolated regression targets and equivalent Docker commands, see
-[the project README](../../README.md#isolated-security-regressions).
+[the project README](../development.md#boundary-verification).
 The sandbox HTTP/CONNECT/WebSocket proxy checks hostname policy before
 connecting; gateway nftables is the packet-level authority. CDP notifications
 are observations, not enforcement. The networkless regression covers an

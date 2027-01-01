@@ -6,6 +6,8 @@ Yummi operates across **five runtime components** organized within **Go, Rust, a
 
 Core Invariant: **The LLM proposes actions; deterministic software controls approval, target validation, command execution, and network policy.**
 
+![The trust boundary: the operator talks to the orchestrator, which runs approved commands in the sandbox through the Docker broker and asks the gateway over IPC; the gateway's nftables rules are the only way from the sandbox to the external network](assets/architecture.svg)
+
 ---
 
 ## Table of Contents

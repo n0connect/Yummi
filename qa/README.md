@@ -97,14 +97,9 @@ persisted source cards, `operator_actions_qc.py` to run a new paid real-agent
 approval workflow, or `trace_qc.py` for the trace layout checks.
 Run paid cases only after boundary verification and explicit authorization.
 
-`web_search_toggle_qc.py` uses `/sandbox/exec` for fixed Python maintenance
-commands: it induces a real write failure on the engagement-sandbox toggle file,
-checks the actual HTTP500 and visible UI state, restores the file, disables
-research through the operator API, and checks the actual installed sandbox MCP
-reports **disabled**. No replacement transport/state file is used. Finally it
-restores both acknowledged state and exact original file contents/absence.
-This is an explicit temporary state mutation; do not run it during other tasks.
-Its output must not be presented as a read-only check.
+`web_search_toggle_qc.py` no longer fits the code and fails: it provokes a write
+error on the toggle file `/tmp/yummi_web_search_state`, which nothing reads since
+the switch moved into the orchestrator. It needs a rewrite before it is used.
 
 `research_scope.py --operator-context` is a read-only host-side diagnostic. It
 reads actual mode/rules from the operator API and resolves the fixed research

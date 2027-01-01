@@ -13,6 +13,8 @@ This page assumes you've already completed [Installation](installation.md) - a w
 - [Linting and vulnerability scanning](#lint-vuln)
 - [Development bootstrap](#hot-reload)
 - [The dev harnesses (`cmd/test_*`)](#dev-harnesses)
+- [Agent quality gates](#quality-gates)
+- [Complete suites and boundary verification](#boundary-verification)
 
 ---
 
@@ -90,7 +92,7 @@ make _test-sandbox-mcp
 
 Use real components and in-memory SQLite where appropriate. New tests must not introduce mock components, fake providers, injected resolvers, or replacement transports. Existing unit suites also contain scripted/local-server fixtures; their presence is not permission to add new replacements for the real execution boundary. `ui/src/test/setup.ts` only supplies missing jsdom browser APIs (`scrollIntoView`, `ResizeObserver`). Use `-race` for concurrency-sensitive Go packages such as `agent`, `agent/eino`, `gate`, and `execution`.
 
-`make test-agent-live` deserves a special mention: it enables the real-model/real-sandbox test with `LIVE_TEST_MODEL` (default `qwen3:8b`). Start the stack first; missing Ollama, model, or sandbox dependencies are test failures once `YUMMI_LIVE=1` is enabled by the Make target:
+`make test-agent-live` runs the real-model/real-sandbox test with `LIVE_TEST_MODEL` (default `qwen3:8b`). Start the stack first: a missing sandbox container **skips** the test, which still exits 0, so read the output; a missing Ollama or model fails it:
 
 ```bash
 make test-agent-live
@@ -143,9 +145,9 @@ go run ./cmd/test_openai_backend  # scripted multi-part-goal scenarios against t
 
 All three compile to `orchestrator/test_engine`, `orchestrator/test_loop`, `orchestrator/test_openai_backend` if built in place — already covered by `.gitignore`, so building one locally won't accidentally get committed.
 
-## Agent quality gates
+## Agent quality gates <a id="quality-gates"></a>
 
-`make _test-orchestrator` includes two model-independent quality contracts: `TestPersonaGoldenFixtures` reads every checked-in `persona/v0.1/golden_tests/*.yaml`, and offline tests exercise `EvaluateTaskQuality`. The evaluator rejects cosmetic completion, repeated *executions* (blocked proposals are tracked separately), failed plans, empty summaries, missing evidence digests, unsupported finding claims, wrong command families, and scenario-specific failure markers. The live suite loads the same skill registry and runs as the same UID `1000:1000` as the production sandbox bridge. The full metric contract and scenario list live in [Agent Quality & Evaluation](agent/quality-and-evaluation.md). For real-model regression testing against the sandbox, run:
+`make _test-orchestrator` includes one model-independent quality contract: `TestPersonaGoldenFixtures` reads every checked-in `persona/v0.1/golden_tests/*.yaml`. How good the work of an agent is gets judged only with a real model: the live suite checks what the server recorded (completion, successful and repeated commands, required command families, verified findings), loads the same skill registry and runs as the same UID `1000:1000` as the production sandbox bridge. The criteria and scenarios are in [Agent Quality & Evaluation](agent/quality-and-evaluation.md):
 
 ```bash
 make test-agent-eval LIVE_TEST_MODEL=qwen3:14b
@@ -153,9 +155,9 @@ make test-agent-eval LIVE_TEST_MODEL=qwen3:14b
 
 To reproduce one failing scenario while iterating, set `YUMMI_EVAL_CASE` to its ID, for example `E5-largest`.
 
-The live suite is assertion-bearing: plan failure, non-termination, missing successful work, command repetition, or threshold violations fail the test after the transcript is printed.
+A task that does not end, too little successful work, a repeated command or a missed criterion fails the test after the transcript is printed. `.github/workflows/weekly-agent-eval.yml` runs the suite every Sunday with `qwen3:4b`.
 
-## Complete suites and boundary verification
+## Complete suites and boundary verification <a id="boundary-verification"></a>
 
 `make test` includes root Go, shared Go, orchestrator Go, gateway Rust, UI Vitest, Docker-contained sandbox-MCP, optional brain tests, and archived QC evidence checks. Brain tests skip when uv is absent; when installed they run `uv sync`, `ruff check`, and `pytest`. The QC suite needs Python 3. `make test` is not a live-model or packet-boundary proof.
 
@@ -166,8 +168,16 @@ make test
 make test-security-boundaries
 ```
 
-The second target runs disposable gateway kernel, research integration, and operator/control checks. It requires a running Docker daemon; kernel checks use a privileged networkless container, research checks use real installed UID-1000 sandbox MCP and gateway components, and control checks create an isolated stack through the local Docker Unix socket. These targets build images and create containers; run them deliberately.
+The second target runs three checks, each with its own target. They build images and create disposable containers, and never touch the running Compose stack:
+
+| Target | What it proves | What it needs |
+|---|---|---|
+| `make test-gateway-kernel` | Real routed IPv4/IPv6 nftables and conntrack: lockdown, revocation, TTL expiry | A privileged container without network, for `ip netns` mounts |
+| `make test-research-integration` | Installed sandbox MCP → policy API → gateway → approval and retry | The `yummi/sandbox:local` image; no network, no Docker socket |
+| `make test-control-boundary` | Who can reach the operator API, the broker and the UI | The local Docker Unix socket and free `172.21/22/23.0.0/24` networks; it refuses to run when they overlap with existing ones |
+
+The research check has no network, so a transport failure after the approval is the expected end. It does not prove a real external fetch.
 
 Sandbox-MCP builds and tests belong in Docker. Use `make _test-sandbox-mcp` (networkless test container, no host mounts) or `make docker-build` for runtime images. The current aggregate `make build` also invokes a host `_build-sandbox-mcp`, which conflicts with that placement rule; use the individual CLI/orchestrator/gateway/UI native targets above instead.
 
-`make lint` covers Go only. CI additionally runs gateway Clippy and the UI lint/build jobs; inspect `.github/workflows/ci.yml` for the actual matrix.
+`make lint` covers Go only. CI additionally runs gateway Clippy and `cargo audit`, the UI lint, dead-code and build checks, the brain's tests, ShellCheck and Hadolint, and builds every image; `.github/workflows/ci.yml` is the actual matrix. See [UI and CI checks](ui/ci-verification.md).

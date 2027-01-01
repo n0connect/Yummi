@@ -75,7 +75,7 @@ Direct Yummi using natural language or initiate autonomous red-team tasks:
   - `ask_permission`: Pauses at every command for explicit operator confirmation.
   - Per-task override: Skips `ask_permission` command gates only below high/critical risk; mandatory destructive-command gates remain.
 
-![Agent tab: the operator goal, the 5-step task tracker card with live feed and findings claims, and plain-language step narration above the command timeline](assets/screenshots/usage-guide/agent-tab.png)
+![Agent tab: the operator goal, and the task tracker card with its step counter, live feed and summary](assets/screenshots/usage-guide/agent-tab.png)
 
 ### 2. Terminals (Agent Tmux Sessions) <a id="tab-terminals"></a>
 Live viewer for persistent background tmux sessions opened and managed by the agent:

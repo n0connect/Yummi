@@ -37,7 +37,7 @@ Shell executions support incremental `execution.output` chunks as well as runnin
 
 Finding verdicts check whether quoted evidence is traceable to successful tool output. The labels of verified findings are heuristics, not independent proof of exploitation. See [quality and evaluation](quality-and-evaluation.md) and [execution provenance](execution-provenance.md).
 
-![Completed Task Summary card in the Agent tab showing status pill, step counter, executive summary, CVE tag, and copyable captured flags](../assets/screenshots/readme/hero-agent-tab.png)
+![Completed Task Summary card in the Agent tab showing the end of the summary and the findings, each marked verified or candidate by the server](../assets/screenshots/readme/hero-agent-tab.png)
 
 ## References
 

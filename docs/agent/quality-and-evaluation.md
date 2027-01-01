@@ -74,7 +74,7 @@ make test-agent-benchmark LIVE_TEST_MODEL=qwen3:14b
 make bench-target-down    # tears the target down when finished
 ```
 
-**Historical run (2026-08-16, qwen3:14b, with the graph engine that has since been removed; not repeated in this documentation audit):** given the goal "fingerprint the web service ... and report whether it is outdated," the agent planned a single `whatweb` step, executed it against the real target through the real gateway, and correctly concluded: *"The web service ... is running Apache version 2.4.25 and WordPress version 5.0.27. The version of Apache is outdated ... and the version of WordPress is also outdated."* Both claims are true and match what the target actually runs. (Note: in earlier versions, the sandbox had a read-only root filesystem; since the 2026-09-04 container unification, the sandbox runs a writable filesystem supporting the unified XFCE/noVNC desktop while agent commands execute strictly unprivileged as non-root UID 1000).
+**Historical run (2026-08-16, qwen3:14b, with the graph engine that has since been removed; not repeated in this documentation audit):** given the goal "fingerprint the web service ... and report whether it is outdated," the agent planned a single `whatweb` step, executed it against the real target through the real gateway, and correctly concluded: *"The web service ... is running Apache version 2.4.25 and WordPress version 5.0.27. The version of Apache is outdated ... and the version of WordPress is also outdated."* Both claims are true and match what the target actually runs.
 
 ---
 

@@ -74,6 +74,8 @@ Handoff results are stripped of ANSI codes and get a threat banner when the spec
 
 ## Generated playbooks <a id="auto-skill"></a>
 
+![Trace tab: pending skill drafts with Approve and Reject, and the rejected drafts kept as an audit trail](../assets/screenshots/agent/pending-skill-approval.png)
+
 A successful top-level trajectory can be submitted to the bounded background `skillcurator.Worker` (specialist subtasks do not independently trigger curation). Before calling the drafting model, the curator sanitizes target/IPv6/hostname/credential material and skips empty trajectories or goal+tool trajectories already covered by a live registry skill. Drafted candidates are schema-validated, strict threat-scanned, deduplicated against pending drafts, and placed in the quarantined pending-skill store; they never auto-activate.
 
 `POST /api/v1/skills/pending/{id}/approve` claims the pending record, writes and syncs a temporary `SKILL.md`, renames it into its directory under the configured auto-skill directory, upserts the live registry and commits promotion. A failed promotion must not be described as approved. Operators can inspect/reject pending proposals through the skill API. The optional brain can submit a trajectory to `/skills/propose` but cannot promote it through its own MCP tool set.

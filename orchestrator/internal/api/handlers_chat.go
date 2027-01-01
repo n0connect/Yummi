@@ -466,7 +466,7 @@ func latestCompletedTask(store *agent.Store, sessionID string) (agent.Task, bool
 
 // maxSeedMessages bounds how many persisted turns are pulled back into the
 // conductor's in-memory history on restart. The conductor itself caps to
-// maxHistoryPerSession; this is a DB-read ceiling a little above that.
+// maxHistoryPerSession; this is a DB-read ceiling a little below that.
 const maxSeedMessages = 40
 
 // toLLMHistory converts persisted chat turns into the conductor's message

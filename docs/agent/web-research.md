@@ -1,6 +1,6 @@
 # Browser and web research
 
-Current implementation: sandbox-only search/fetch, a browser HTTP/CONNECT/WebSocket proxy, bounded evidence and independent command/egress/threat approvals. Source behavior is described below; [dated QC](web-research-qc.md) and the [17 October deployment snapshot](live-deployment-2026-10-17.md) record what was actually checked and its limits.
+Sandbox-only search and fetch, a browser HTTP/CONNECT/WebSocket proxy, bounded evidence and independent command, egress and threat approvals. What was checked live, and its limits, stands in the dated records: [QC of October 2026](web-research-qc.md) and the [17 October deployment](live-deployment-2026-10-17.md).
 
 Research executes in `sandbox-mcp` as UID 1000. Neither the host nor the
 orchestrator performs research HTTP or DNS. All external connections traverse
@@ -19,9 +19,8 @@ or policy bypass is used. Chromium preferences are documented by the
 Web research is disabled by default. Operators can toggle it at runtime:
 - **Interactive UI Toggle**: Click the globe button (`btn-web-search`) directly in the chat composer bar. When active, it highlights in accent teal (`aria-pressed="true"`). If disabled or write fails, it rolls back gracefully and research tools immediately fail closed.
 - **REST API Control**: `GET /api/v1/system/web-search` and `POST /api/v1/system/web-search` (`{"enabled": true|false}`) read and update an orchestrator-owned atomic toggle exposed to `sandbox-mcp` via the read-only policy endpoint (`GET http://172.20.0.3:9081/v1/web-search-policy`). Sandbox commands can no longer tamper with the toggle state via `/tmp` files.
-- **Environment Configuration**: Set `YUMMI_WEB_SEARCH_ENABLED=true`,
-`YUMMI_WEB_SEARCH_MODEL` to an operator-selected OpenRouter model, and
-`YUMMI_WEB_SEARCH_API_KEY` to its credential in the sandbox service. `web_fetch` needs the enabled state but does not require a search-provider model/key. Credentials are never arguments, output, or provider error bodies. `sandbox-mcp` captures `YUMMI_WEB_SEARCH_API_KEY` at startup and unsets it from its process environment; `sandbox/entrypoint.sh` unsets it before starting `supervisord` and `sandbox.Bridge.Exec` invokes shell commands via `env -u YUMMI_WEB_SEARCH_API_KEY` so ordinary sandbox commands and desktop terminals do not inherit the key. Enabling research is separate from granting egress and does not configure a provider key/model by itself.
+- **Environment Configuration**: `YUMMI_WEB_SEARCH_MODEL` (an OpenRouter model) and
+`YUMMI_WEB_SEARCH_API_KEY` (its credential) configure the provider in the sandbox service. `YUMMI_WEB_SEARCH_ENABLED=true` has no effect in the Compose stack: Compose passes it to the sandbox only, and there the orchestrator's answer wins, which starts as disabled. Turn research on with the toggle or the REST call after every orchestrator start; the variable counts only when the orchestrator itself gets it (native development) or when its policy endpoint cannot be reached. `web_fetch` needs the enabled state but does not require a search-provider model/key. Credentials are never arguments, output, or provider error bodies. `sandbox-mcp` captures `YUMMI_WEB_SEARCH_API_KEY` at startup and unsets it from its process environment; `sandbox/entrypoint.sh` unsets it before starting `supervisord` and `sandbox.Bridge.Exec` invokes shell commands via `env -u YUMMI_WEB_SEARCH_API_KEY` so ordinary sandbox commands and desktop terminals do not inherit the key. Enabling research is separate from granting egress and does not configure a provider key/model by itself.
 
 Search sends the public query to OpenRouter/Exa and incurs provider charges.
 Only send public information; do not include private engagement data.
@@ -75,8 +74,8 @@ actual source/argument/browser artifacts rather than trusting task status.
 `sandbox-mcp/Dockerfile.test` runs real Chromium and real tools in a networkless
 Kali test container, including cookie/storage isolation, context-scoped tabs,
 viewport screenshot dimensions and state-file confinement. Live QC additionally
-requires the rebuilt stack, configured provider and real Minimax agent calls.
-The Docker regressions use real Chromium/tools; provider-backed claims require separate real provider calls. Existing tests elsewhere may use historical fixtures or shims; this is not a repository-wide no-mocks certification.
+requires the running stack, a configured provider and a real model.
+Provider-backed claims require separate real provider calls.
 
 Primary integration references: [OpenRouter web search annotations and filters](https://openrouter.ai/docs/guides/features/plugins/web-search),
 [Rod browser contexts](https://pkg.go.dev/github.com/go-rod/rod#Browser.Incognito),
