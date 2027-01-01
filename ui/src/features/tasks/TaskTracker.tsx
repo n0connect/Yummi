@@ -176,9 +176,15 @@ export function TaskTracker({
   onToggleAutoApprove,
   compact = false
 }: Props): JSX.Element {
-  const pct =
-    task.step_budget > 0 ? Math.min(100, (task.steps_used / task.step_budget) * 100) : 0
+  const goalText = sanitizeOperatorText(task.goal, t('taskTracker.defaultGoal'))
+  const progressMax = task.step_budget > 0 ? task.step_budget : 1
+  const progressValue =
+    task.step_budget > 0 ? Math.min(task.steps_used, task.step_budget) : 0
   const terminal = isTerminal(task.status)
+  const latestActivity =
+    activities.length > 0 ? presentActivity(activities[activities.length - 1]) : null
+  const hasDetails =
+    (task.plan?.length ?? 0) > 0 || activities.length > 0 || subTasks.length > 0
   const recordTitles = new Set(
     (task.finding_records ?? []).map((record) =>
       sanitizeOperatorText(record.title).trim().toLowerCase()
@@ -194,7 +200,7 @@ export function TaskTracker({
     (task.finding_records?.length ?? 0) > 0 || unmatchedFindings.length > 0
 
   return (
-    <div className={`tt-card tt-status-${task.status}`}>
+    <div className={`tt-card tt-status-${task.status}${compact ? ' tt-card-compact' : ''}`}>
       <header className="tt-header">
         <div className="tt-header-main">
           {/* In the thread, "running" is said once, at the input line beside Stop. */}
@@ -204,8 +210,8 @@ export function TaskTracker({
               {STATUS_LABEL[task.status] ?? task.status}
             </span>
           )}
-          <span className="tt-goal">
-            {sanitizeOperatorText(task.goal, t('taskTracker.defaultGoal'))}
+          <span className="tt-goal" title={compact ? goalText : undefined}>
+            {goalText}
           </span>
         </div>
         {terminal && (
@@ -225,7 +231,12 @@ export function TaskTracker({
       )}
 
       <div className="tt-progress">
-        <div className="tt-progress-bar" style={{ width: `${pct}%` }} />
+        <progress
+          className="tt-progress-bar"
+          value={progressValue}
+          max={progressMax}
+          aria-label={t('taskTracker.progressAriaLabel')}
+        />
         <span className="tt-progress-label">
           {task.steps_used}/{task.step_budget} {t('taskTracker.stepsUsedSuffix')}
         </span>
@@ -233,10 +244,28 @@ export function TaskTracker({
 
       {compact ? (
         <details className="tt-history-details">
-          <summary>{t('taskTracker.liveFeedTitle')}</summary>
-          {task.plan && task.plan.length > 0 && <PlanTimeline plan={task.plan} />}
-          <LiveActivityFeed activities={activities} />
-          <SubTaskTree tasks={subTasks} />
+          <summary className="tt-history-summary">
+            <span className="tt-history-title">{t('taskTracker.liveFeedTitle')}</span>
+            {latestActivity && (
+              <span className="tt-history-preview">{latestActivity.summary}</span>
+            )}
+            {activities.length > 0 && (
+              <span className="tt-history-count">
+                {activities.length} {t('taskTracker.eventCountSuffix')}
+              </span>
+            )}
+          </summary>
+          <div className="tt-history-body">
+            {hasDetails ? (
+              <>
+                {task.plan && task.plan.length > 0 && <PlanTimeline plan={task.plan} />}
+                <LiveActivityFeed activities={activities} />
+                <SubTaskTree tasks={subTasks} />
+              </>
+            ) : (
+              <p className="tt-history-empty">{t('taskTracker.liveFeedEmpty')}</p>
+            )}
+          </div>
         </details>
       ) : (
         <>

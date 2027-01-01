@@ -607,6 +607,10 @@ select {
   margin-right: auto;
   box-sizing: border-box;
 }
+.chat-column .msg-task-card .tt-card {
+  margin: 0;
+  max-width: none;
+}
 
 /* ═══════════════════════════════════════════════════════════════════════════
    FULL-PAGE VIEWS (Logs, Desktop, Agent Terminals)
@@ -1065,9 +1069,10 @@ button:active { transform: scale(0.97); }
 button:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
 
 
-/* Inline task card in the message thread */
+/* Inline task card in the message thread — aligned full-width with user turns,
+   task summary cards, and the composer below. */
 .msg-task-card {
-  margin-left: calc(16px + var(--msg-gutter, 0px) + var(--space-md));
+  width: 100%;
   animation: messageSlide 0.2s ease;
 }
 
@@ -1305,5 +1310,5 @@ button:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
 .composer-row .running-indicator { white-space: nowrap; }
 
 @media (max-width: 600px) {
-  .msg-execution, .msg-task-card { margin-left: 0; }
+  .msg-execution { margin-left: 0; }
 }

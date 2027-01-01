@@ -100,4 +100,48 @@ describe('TaskTracker progress-only view', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByText('+10')).toBeNull()
   })
+
+  it('renders compact card with semantic progress bar, clamped goal title, and live feed preview/empty states', () => {
+    const runningTask: AgentTask = {
+      id: 'task-compact',
+      session_id: 'session-1',
+      goal: 'Perform a full authorized penetration test against 198.51.100.10',
+      status: 'running',
+      steps_used: 2,
+      step_budget: 78
+    }
+
+    const { rerender } = render(
+      <TaskTracker liveTask={runningTask} compact onClose={() => {}} />
+    )
+
+    const bar = screen.getByRole('progressbar', { name: 'Görev ilerlemesi' })
+    expect(bar.getAttribute('value')).toBe('2')
+    expect(bar.getAttribute('max')).toBe('78')
+    expect(screen.getByText('2/78 adım')).toBeTruthy()
+    expect(screen.getByText(runningTask.goal).getAttribute('title')).toBe(runningTask.goal)
+    expect(screen.getByText('Canlı olaylar bekleniyor…')).toBeTruthy()
+
+    rerender(
+      <TaskTracker
+        liveTask={runningTask}
+        compact
+        onClose={() => {}}
+        activities={[
+          {
+            id: 'ev-1',
+            task_id: 'task-compact',
+            session_id: 'session-1',
+            kind: 'command',
+            summary: 'Initial port scan to discover open services',
+            timestamp: 1_700_000_000_000
+          }
+        ]}
+      />
+    )
+
+    expect(screen.queryByText('Canlı olaylar bekleniyor…')).toBeNull()
+    expect(screen.getAllByText('Initial port scan to discover open services').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('1 olay').length).toBeGreaterThanOrEqual(1)
+  })
 })

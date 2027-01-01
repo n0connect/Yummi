@@ -85,8 +85,16 @@
 .tt-goal {
   font-size: var(--text-sm);
   color: var(--text-primary);
-  font-weight: 600;
-  line-height: 1.4;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.tt-card-compact .tt-goal {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-clamp: 2;
+  overflow: clip;
 }
 
 .tt-pill {
@@ -169,33 +177,53 @@
 
 /* ─── Progress ────────────────────────────────────────────────────────────── */
 .tt-progress {
-  position: relative;
-  height: 4px;
-  margin: 0 var(--space-lg) 26px;
-  background: var(--bg-elevated);
-  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  margin: 0 var(--space-lg) var(--space-md);
 }
 .tt-progress-bar {
-  height: 100%;
+  flex: 1 1 auto;
+  inline-size: 100%;
+  block-size: 4px;
+  appearance: none;
+  border: 0 solid;
+  background: var(--bg-elevated);
+  border-radius: var(--radius-full);
+  overflow: clip;
+}
+.tt-progress-bar::-webkit-progress-bar {
+  background: transparent;
+}
+.tt-progress-bar::-webkit-progress-value {
   background: linear-gradient(90deg, var(--accent), var(--cyan));
   border-radius: var(--radius-full);
-  transition: width var(--transition-normal);
+  transition: inline-size var(--transition-normal);
+}
+.tt-progress-bar::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--accent), var(--cyan));
+  border-radius: var(--radius-full);
+  transition: inline-size var(--transition-normal);
 }
 .tt-progress-label {
-  position: absolute;
-  right: 0;
-  top: 8px;
-  font-size: 10px;
-  line-height: 1.2;
+  flex: 0 0 auto;
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   font-family: var(--font-mono);
+  white-space: nowrap;
 }
 
 /* ─── Collapsible live feed footer (compact thread card) ──────────────────── */
 .tt-history-details {
   border-top: 1px solid var(--border-subtle);
 }
-.tt-history-details > summary {
+.tt-history-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
   cursor: pointer;
   padding: 10px var(--space-lg);
   color: var(--text-secondary);
@@ -204,13 +232,85 @@
   user-select: none;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
-.tt-history-details > summary:hover {
+.tt-history-summary::-webkit-details-marker {
+  display: none;
+}
+.tt-history-summary::before {
+  content: '';
+  flex-shrink: 0;
+  inline-size: 6px;
+  block-size: 6px;
+  border-inline-end: 1.5px solid currentColor;
+  border-block-end: 1.5px solid currentColor;
+  rotate: -45deg;
+  translate: -1px 0;
+  color: var(--text-muted);
+}
+.tt-history-details[open] > .tt-history-summary::before {
+  rotate: 45deg;
+  translate: 0 -1px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tt-history-summary::before {
+    transition: rotate 0.18s var(--ease), translate 0.18s var(--ease);
+  }
+}
+.tt-history-summary:hover {
   background: var(--wash-faint);
   color: var(--text-primary);
 }
-.tt-history-details[open] > summary {
+.tt-history-summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.tt-history-details[open] > .tt-history-summary {
   border-bottom: 1px solid var(--border-subtle);
-  margin-bottom: var(--space-sm);
+}
+.tt-history-title {
+  flex: 0 0 auto;
+}
+.tt-history-preview {
+  min-inline-size: 0;
+  flex: 1 1 auto;
+  color: var(--text-tertiary);
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tt-history-count {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.tt-history-body {
+  padding-block-start: var(--space-sm);
+}
+.tt-history-empty {
+  margin: 0;
+  padding: var(--space-xs) var(--space-lg) var(--space-md);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.tt-history-details::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+.tt-history-details:not([open])::details-content {
+  block-size: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tt-history-details::details-content {
+    transition: block-size, content-visibility, display;
+    transition-duration: 0.22s;
+    transition-timing-function: var(--ease);
+    transition-behavior: allow-discrete;
+  }
 }
 
 /* ─── Plan timeline ───────────────────────────────────────────────────────── */
