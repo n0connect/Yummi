@@ -11,6 +11,6 @@
 export ROCKYOU='/usr/share/wordlists/rockyou.txt'
 export COMMON_TXT='/usr/share/seclists/Discovery/Web-Content/common.txt'
 export BIG_TXT='/usr/share/seclists/Discovery/Web-Content/big.txt'
-export MEDIUM_TXT='/usr/share/seclists/Discovery/Web-Content/directory-list-2.3-medium.txt'
+export MEDIUM_TXT='/usr/share/seclists/Discovery/Web-Content/DirBuster-2007_directory-list-2.3-medium.txt'
 export USERNAMES='/usr/share/seclists/Usernames/top-usernames-shortlist.txt'
 export PASSWORDS_TOP='/usr/share/seclists/Passwords/Common-Credentials/10k-most-common.txt'
