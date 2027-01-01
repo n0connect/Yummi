@@ -12,6 +12,8 @@ COPY gateway/src ./src
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/gateway/target cargo clean -p yummi-gateway && cargo build --release && cp target/release/yummi-gateway /tmp/yummi-gateway
 
 FROM golang:1.27.5-bookworm AS testbuild
+# Both modules reach shared/ through a replace directive in go.mod.
+COPY shared/ /shared/
 WORKDIR /orchestrator
 COPY orchestrator/ ./
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build go test -c -o /out/research-integration.test ./internal/executor

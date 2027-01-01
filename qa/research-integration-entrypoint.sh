@@ -6,8 +6,8 @@ set -eu
 ip addr add 172.20.0.3/32 dev lo
 mkdir -p /run/yummi /var/lib/yummi/gateway
 sed -i 's@/run/yummi/gateway.sock@/run/yummi/research-gateway.sock@' /etc/yummi/research-gateway.yaml
-printf true > /tmp/yummi_web_search_state
-chmod 0644 /tmp/yummi_web_search_state
+# The policy listener of the test answers with the switch of its own process.
+export YUMMI_WEB_SEARCH_ENABLED=true
 /usr/local/bin/yummi-gateway --config /etc/yummi/research-gateway.yaml >/tmp/research-gateway.log 2>&1 &
 gateway_pid=$!
 trap 'kill "$gateway_pid" 2>/dev/null || true' EXIT INT TERM
