@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -102,6 +103,12 @@ func codeOf(err error) *failureCode {
 func failResult(err error) (*mcp.CallToolResult, any, error) {
 	logFailure("tool call failed", err)
 	text := fmt.Sprintf("%s (%s)", err, codeOf(err).id)
+	var approval *researchEgressError
+	if errors.As(err, &approval) {
+		// The orchestrator reads this request as strict JSON, so no code follows it.
+		request, _ := json.Marshal(approval)
+		text = string(request)
+	}
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil, nil
 }
 

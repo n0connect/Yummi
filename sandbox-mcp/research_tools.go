@@ -223,7 +223,7 @@ func askSearchProvider(ctx context.Context, key string, request searchRequest) (
 	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, newFailure(codeResearchUnavailable, "%s", researchFailure(err, "Web search unavailable: gateway policy, egress approval, DNS, or provider connection failed."))
+		return nil, researchFailure(err, "Web search unavailable: gateway policy, egress approval, DNS, or provider connection failed.")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
@@ -308,7 +308,7 @@ func webFetchHandler(ctx context.Context, _ *mcp.CallToolRequest, args toolspec.
 	req.Header.Set("User-Agent", "Yummi-Research/1.0")
 	resp, err := client.Do(req)
 	if err != nil {
-		return failResult(newFailure(codeResearchUnavailable, "%s", researchFailure(err, "Source fetch blocked or unavailable; check gateway policy/egress approval. Use browser tools for an authorized JavaScript page.")))
+		return failResult(researchFailure(err, "Source fetch blocked or unavailable; check gateway policy/egress approval. Use browser tools for an authorized JavaScript page."))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {

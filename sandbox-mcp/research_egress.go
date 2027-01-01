@@ -74,11 +74,12 @@ func requireResearchEgress(ctx context.Context, target string, ips []netip.Addr)
 	return nil
 }
 
-func researchFailure(err error, fallback string) string {
+// researchFailure keeps a request for an approval and hides every other error
+// behind the fallback, because its text may hold what the provider said.
+func researchFailure(err error, fallback string) error {
 	var approval *researchEgressError
 	if errors.As(err, &approval) {
-		encoded, _ := json.Marshal(approval)
-		return string(encoded)
+		return wrapFailure(codeResearchUnavailable, approval, "web research")
 	}
-	return fallback
+	return newFailure(codeResearchUnavailable, "%s", fallback)
 }

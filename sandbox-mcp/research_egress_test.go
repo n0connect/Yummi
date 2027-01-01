@@ -9,10 +9,12 @@ import (
 func TestResearchFailurePreservesOnlyTypedApproval(t *testing.T) {
 	err := fmt.Errorf("wrapped HTTP error: %w", &researchEgressError{Kind: "egress_approval_required", Target: "1.1.1.1", IPs: []string{"1.1.1.1"}})
 	var actual researchEgressError
-	if json.Unmarshal([]byte(researchFailure(err, "unavailable")), &actual) != nil || actual.Target != "1.1.1.1" || len(actual.IPs) != 1 {
-		t.Fatalf("approval lost across HTTP error: %+v", actual)
+	result, _, callErr := failResult(researchFailure(err, "unavailable"))
+	if text := contentText(t, result, callErr); !result.IsError || json.Unmarshal([]byte(text), &actual) != nil || actual.Target != "1.1.1.1" || len(actual.IPs) != 1 {
+		t.Fatalf("approval lost across HTTP error: %q", text)
 	}
-	if got := researchFailure(fmt.Errorf("provider credential body must remain private"), "unavailable"); got != "unavailable" {
+	result, _, callErr = failResult(researchFailure(fmt.Errorf("provider credential body must remain private"), "unavailable"))
+	if got := contentText(t, result, callErr); got != "unavailable (SB-RES-003)" {
 		t.Fatalf("ordinary error details escaped: %s", got)
 	}
 }
